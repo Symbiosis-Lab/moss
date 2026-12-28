@@ -14,6 +14,7 @@ pub fn spawn_process_hooks(
     project_info: ProjectInfo,
     asked_by: AskedBy,
 ) -> crate::build::ports::spawner::Joining {
+    super::phase::record_count("process_hook_tasks", 1);
     let folder_path = folder_path.to_string();
 
     // The spawner runs it on moss's ONE async runtime; a second runtime would

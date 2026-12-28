@@ -663,6 +663,14 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "已開啟「{folder}」裡的「{name}」",
             AppLanguage::De => "„{name}“ in „{folder}“ geöffnet",
         },
+        // The toast after an open of a folder inside a site went to the whole
+        // site; `{name}` is the site, `{folder}` the folder that was opened.
+        "guard_opened_whole_site" => match lang {
+            AppLanguage::En => "Opened the whole site “{name}”: “{folder}” is part of it, and publishing sends all of it",
+            AppLanguage::ZhHans => "已打开整个网站“{name}”：“{folder}”属于它，发布会发送整个网站",
+            AppLanguage::ZhHant => "已開啟整個網站「{name}」：「{folder}」屬於它，發佈會送出整個網站",
+            AppLanguage::De => "Die ganze Website „{name}“ geöffnet: „{folder}“ gehört dazu, und Veröffentlichen sendet alles",
+        },
         "guard_open_site" => match lang {
             AppLanguage::En => "Open “{name}”",
             AppLanguage::ZhHans => "打开“{name}”",
@@ -682,6 +690,25 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::De => "Anderen Ordner wählen",
         },
         // After an import that brought readers from another platform.
+        "ghost_readers_unavailable" => match lang {
+            AppLanguage::En => "Some imported readers are unavailable. Open Subscribers on the computer that imported the site.",
+            AppLanguage::ZhHans => "部分导入的读者不可用。请在导入网站的电脑上打开“订阅者”。",
+            AppLanguage::ZhHant => "部分匯入的讀者無法使用。請在匯入網站的電腦上打開「訂閱者」。",
+            AppLanguage::De => "Einige importierte Leser sind nicht verfügbar. Öffne die Abonnenten auf dem Computer, auf dem du die Website importiert hast.",
+        },
+        "ghost_readers_retry" => match lang {
+            AppLanguage::En => "Your pages are saved. Reopen the folder to finish importing subscribers.",
+            AppLanguage::ZhHans => "页面已保存。请重新打开文件夹以完成订阅者导入。",
+            AppLanguage::ZhHant => "頁面已儲存。請重新打開資料夾以完成訂閱者匯入。",
+            AppLanguage::De => "Die Seiten sind gespeichert. Öffne den Ordner erneut, um den Import der Abonnenten abzuschließen.",
+        },
+        // A folder that has files takes no second import, so the way back is a new one.
+        "ghost_readers_left_out" => match lang {
+            AppLanguage::En => "Readers were not imported. To bring them, import into a new folder and sign in to Ghost.",
+            AppLanguage::ZhHans => "读者没有导入。要导入读者，请重新导入到新文件夹，并登录 Ghost。",
+            AppLanguage::ZhHant => "讀者沒有匯入。要匯入讀者，請重新匯入到新資料夾，並登入 Ghost。",
+            AppLanguage::De => "Leser wurden nicht importiert. Um sie mitzunehmen, importiere in einen neuen Ordner und melde dich bei Ghost an.",
+        },
         "readers_waiting_one" => match lang {
             AppLanguage::En => "1 reader from your import is waiting to be added to Subscribers.",
             AppLanguage::ZhHans => "导入的 1 位读者正在等待加入订阅者。",

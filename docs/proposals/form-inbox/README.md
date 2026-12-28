@@ -1,16 +1,16 @@
 # Form entries arrive as pages in an inbox folder
 
-- **Status:** In progress.
+- **Status** — The inbox and first-pull filing are implemented. The field selection below requires a reader and service that support typed records. The decision log and review actions are proposals.
 
 ## The problem
 
-A request form's entries come home today as rows: `moss data pull` appends each one to `.moss/data/forms/entries.jsonl` and rewrites `.moss/data/forms/<form>.csv`. That suits a sign-up list. It does not suit the most common use of a public form on a small site: people suggesting an item for a collection (a place for a directory, a report for a tracker, a gift for a guide). There the entry is a draft page, and the work is a person reading it, checking its source, and publishing it or not. A row in a spreadsheet has to be copied by hand into a page; `.moss/` is hidden in Finder, on phones and in a cloud drive's web view, so a curator cannot even see it.
+A request form's complete entries live in `.moss/data/forms/entries.jsonl`. People reviewing suggestions for a directory or a guide need a movable page that contains only what they intend to share. Keep the archive private even when the site source is shared.
 
 Every system that collects contributions from strangers and publishes them after a check keeps the unchecked material unpublished, keeps the rejected material with a reason, and can say who accepted what. A folder of files does the first by itself and none of the others.
 
 ## The design
 
-Each new entry of a request form becomes one markdown page in that form's **inbox**: a folder in the site, beside the collection, that moss never publishes whatever the files in it say. Moving the file into the collection publishes it on the next build. Two folders inside the inbox keep what was set aside: one for **on hold** (plausible, not yet sourced) and one for **rejected**.
+An eligible entry creates one page in the form's **inbox**. The build excludes this folder. A reviewer moves the page into a published collection after checking its contents. Two subfolders keep held and rejected entries separate.
 
 ```
 Melder/                       the collection
@@ -27,12 +27,13 @@ The inbox is declared per form in `.moss/config.toml`:
 
 ```toml
 [forms.melden]
-inbox = "Eingang"                 # written by the first pull, editable
+inbox = "Eingang"
+publish_fields = ["organisation", "description"]
 key = ["organisation", "quelle"]  # optional: refuse a second entry with the same values
 title = "organisation"            # optional: the field a page's file name comes from
 ```
 
-The form itself stays in markdown (`:::form {#melden …}`); config carries only what the scanner must know before it reads any page. The scanner reads only what is declared: there is no implicit default, because a default would silently unpublish any existing folder that happens to carry the name, and a change of site language would republish the inbox. Instead, the first pull that receives an entry for a form with no `inbox` writes `[forms.<name>] inbox = "<Inbox in the site's language>"` (`Inbox`, `Eingang`, `收件箱`, …; `-2` if a folder of that name already exists, and the form name appended when the site has several request forms) and creates the folder in the same step, so the declaration and the folder appear together. The on-hold and rejected folders inside it get localized names the same way (`held = "…"`, `rejected = "…"`, written beside `inbox`).
+The form itself stays in markdown (`:::form {#melden …}`); config carries only what the scanner must know before it reads any page. The scanner reads only what is declared: there is no implicit default, because a default would silently unpublish any existing folder that happens to carry the name, and a change of site language would republish the inbox. Instead, the first pull that files a page for a form with no `inbox` writes `[forms.<name>] inbox = "<Inbox in the site's language>"` (`Inbox`, `Eingang`, `收件箱`, …; `-2` if a folder of that name already exists, and the form name appended when the site has several request forms) and creates the folder in the same step, so the declaration and the folder appear together. The on-hold and rejected folders inside it get localized names the same way (`held = "…"`, `rejected = "…"`, written beside `inbox`).
 
 **Not published, by folder.** The scanner already leaves out one kind of folder named in config: a map layer's `source` folder is read but never published (`LeftOut::LayerSource`, `source_edit/policy.rs`). The inbox gets the same treatment (`LeftOut::FormInbox`), but not by joining the layers' `declared_sources`: that list also feeds the published source copy, which adds every file of each declared folder (`emit/source_copy.rs`), so an inbox there would ship unchecked and rejected entries. A config-owned `unpublished_folders(root) -> Vec<(String, LeftOut)>` returns both kinds and replaces `declared_sources` at its three exclusion callers (the classifier, the scanner, the editor's page-source lookup); at the editor's lookup it only stops an inbox page answering a URL, and the editor still opens it by path; the source copy keeps the layers-only list. The first test written is that a source copy leaves out an inbox entry. No ignore file, no new rule kind. The scanner has no other folder-level exclusion: only dot-folders, `node_modules` and per-page `draft: true`, which does not cascade. A per-file `draft: true` is rejected as the gate because the curator would have to delete it after moving the file, and forgetting to is invisible.
 
@@ -40,15 +41,17 @@ The editor opens inbox pages like any other page, so a curator can correct a typ
 
 ### 2. The page a form entry becomes
 
-Written once, on the pull that first receives the entry, with `create_new`: a file that exists is never overwritten.
+Only compatible clients enforce `publish_fields`. Older clients can still write unselected answers to pages during a pull or publish. Upgrade every client that pulls responses before relying on this setting, and review previously filed pages before moving them.
 
-- **Name:** `<received date>-<slug>.md`, the slug from the `title` field, else the key's fields, else `entry-<seq>`; `-2`, `-3` on a clash. The `title` field's answer is also the page's `title:`, unless the form has a field named `title` of its own; an email or phone field names and titles nothing. Never from an arbitrary first field, which is usually the sender's name and would become a public address once the page is moved.
-- **Frontmatter:** each declared field under its own name, in form order, as quoted YAML strings (a checkbox group as a list); `entry: <seq>`, the entry's number in the log, which ties the file back to its record wherever it moves.
-- **Body:** the form's one long-text field, when it has exactly one; otherwise none.
-- **Left out of the page:** every `email` and `tel` field. Contact details stay in `.moss/data/forms/entries.jsonl`, never in the site's folders, so moving a page can never publish them.
-- **Visitor text is text and links only.** HTML in a value is written escaped, a line that would open a shortcode (`:::`) is escaped, and frontmatter values are always quoted strings, so a submitted value can never become markup, a script or a moss block once the page is published.
+A form opts in with exact field IDs. The complete list must resolve uniquely against one valid form and the stored field names and types. An absent, empty or invalid selection and older records without types stay archive-only. Their sequence is consumed. An unreadable source or a failed write is retried. Editors can change a question label while keeping its ID. Reusing an ID for a different question of the same type cannot be detected and must be avoided.
+
+- **Name** — Use the received date and a slug from the selected title ID, or selected key IDs when no title setting exists. Otherwise use `entry-<seq>`. Append a number on collision. Private keys still participate in duplicate detection.
+- **Frontmatter** — Selected fields in selection order, quoted as YAML strings or a list of checkbox picks. The `entry` number links the file to the archived response.
+- **Body** — Use the one selected long answer as the body. When several are selected they remain in frontmatter.
+- **Private fields** — Never select email, telephone or generated Other text boxes. Newly added fields stay private until selected.
+- **Visitor text** — Escape HTML and Markdown control characters before a visitor’s long answer enters the page.
 - **Held entries:** an entry the form service held goes to the on-hold folder with `reason: "held by the spam check"`. The service marks an entry held without saying why, so every held entry carries the same reason; a person reads it and moves it on.
-- **Filed once:** `.moss/data/forms/filed` holds the number of the last entry that had its turn. A pull files every entry past it, so a filing that failed (a folder it could not make) is retried on the next pull even when nothing new arrived, and a page a person deleted is not filed again.
+- **Filing and retries** — A pull files each archived entry after the sequence in `.moss/data/forms/filed` and records the sequence once the page is written. A failed filing is tried again on the next pull. A missing mark means nothing was filed; one that cannot be read stops filing. A page that already holds the same bytes, `entry` included, is this entry’s own from an interrupted pull and is not written twice. Once the sequence is recorded, a moved, edited or deleted page never returns.
 
 When a form later names a page template, the fields fill that template through the same code `moss new` uses; until then the rule above is the whole mapping.
 
@@ -72,7 +75,7 @@ The log is in `.moss/data/` beside the entries, because it names people and is a
 
 | Route | Default |
 |---|---|
-| A request form's entries | Unpublished, in the inbox, until a person moves the file. Not configurable to public-first. |
+| A request form's entries | Private archive. Only selected answers can enter an unpublished inbox page. |
 | A shared folder visitors write into directly | Out of scope here; it keeps its own rule (a folder that publishes itself when quiet). |
 
 ### 7. The Forms tab

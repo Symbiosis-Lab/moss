@@ -219,6 +219,11 @@ pub fn home_overrides(claims: &[HomeClaim<'_>], root_basename: &str) -> (HashMap
         }
         cands.sort();
         cands.dedup();
+        // `index.fr.md` beside `index.md` is the French edition, not a rival.
+        let is_edition = |path: &String| Path::new(path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| crate::home::lang_suffix(s).is_some());
+        if !cands.iter().all(is_edition) {
+            cands.retain(|path| !is_edition(path));
+        }
         if cands.len() >= 2 {
             let display = if folder.is_empty() { "/" } else { folder.as_str() };
             notices.push(HomeNotice { warn: true, text: format!(
@@ -496,7 +501,8 @@ pub struct UrlCollision {
 pub struct SlugEntry<'a> {
     pub url_path: &'a str,
     pub is_folder: bool,
-    pub lang: crate::i18n::Language,
+    /// The page's content tag, the site's own when it declares none.
+    pub lang_tag: &'a str,
     pub slot_only: bool,
     pub source_path: Option<&'a str>,
     /// The page lies in a plain folder.
@@ -506,8 +512,8 @@ pub struct SlugEntry<'a> {
 /// Resolves duplicate URL paths with language awareness.
 ///
 /// When multiple documents share the same `url_path`, the document whose
-/// language matches `site_lang` keeps the primary slot; folder indexes outrank
-/// both. Within a tier, filesystem order (slice order) is preserved.
+/// language is the site's ([`crate::home::is_site_language`], so `en` on an
+/// `en-US` site) keeps the primary slot; folder indexes outrank both. Within a tier, filesystem order (slice order) is preserved.
 ///
 /// Every loser then *claims* a URL: its preferred one — lang-prefixed when its
 /// language differs from the keeper's, the original otherwise — or, if that is
@@ -524,9 +530,14 @@ pub struct SlugEntry<'a> {
 /// not a collision.
 pub fn resolve_duplicate_slugs(
     documents: &[SlugEntry<'_>],
-    site_lang: crate::i18n::Language,
+    site_lang: &str,
 ) -> (Vec<(usize, String)>, Vec<UrlCollision>) {
     use crate::resolve::output_url::to_pretty_url;
+    let site_edition = crate::home::edition_code(site_lang);
+    let editions: Vec<String> = documents
+        .iter()
+        .map(|d| if crate::home::is_site_language(d.lang_tag, site_lang) { site_edition.clone() } else { crate::home::edition_code(d.lang_tag) })
+        .collect();
     // Each page's address as claims settle it; read and written below.
     let mut url: Vec<String> = documents.iter().map(|d| d.url_path.to_string()).collect();
     let mut moved: Vec<(usize, String)> = Vec::new();
@@ -566,7 +577,7 @@ pub fn resolve_duplicate_slugs(
                 0u8
             } else if documents[i].plain {
                 3
-            } else if documents[i].lang == site_lang {
+            } else if editions[i] == site_edition {
                 1
             } else {
                 2
@@ -575,12 +586,11 @@ pub fn resolve_duplicate_slugs(
 
         let keeper_idx = sorted_indices[0];
         let original_path = url[keeper_idx].clone();
-        let primary_lang = documents[keeper_idx].lang;
         holder.insert(original_path.clone(), keeper_idx);
 
         for &doc_idx in sorted_indices.iter().skip(1) {
-            let preferred = if documents[doc_idx].lang != primary_lang {
-                format!("{}/{}", documents[doc_idx].lang.code(), original_path)
+            let preferred = if editions[doc_idx] != editions[keeper_idx] {
+                format!("{}/{}", crate::home::edition_code(documents[doc_idx].lang_tag), original_path)
             } else {
                 original_path.clone()
             };

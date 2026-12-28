@@ -95,7 +95,7 @@ pub(crate) fn materialize_remote_covers(
                 continue;
             }
         }
-        let encoded = materialize_one(oid, ext, &cover, &original, &stage.objects, &stage.transforms, &scratch_dir, output_dir);
+        let encoded = materialize_one(oid, ext, &cover, &original, &stage.objects, &stage.transforms, &scratch_dir);
         // Rungs that did not land are left out, as an encode failure of one
         // rung always was; the next build sees the set incomplete and tries again.
         match encoded.and_then(|e| Some((stage.place(oid, ext, &cover, &original, (e.width, e.height))?, e))) {
@@ -218,7 +218,6 @@ fn materialize_one(
     objects: &ObjectStore,
     transforms: &TransformCache,
     scratch_dir: &Path,
-    output_dir: &Path,
 ) -> Option<Encoded> {
     let scratch_source = scratch_dir.join(format!("{oid}.{ext}"));
     // `scratch_source`'s name is content-addressed (oid + ext), not a fresh
@@ -253,8 +252,6 @@ fn materialize_one(
         &scratch_source,
         oid,
         &relative_webp,
-        scratch_dir,
-        output_dir,
         objects,
         transforms,
         &ImageCompressionConfig::default(),

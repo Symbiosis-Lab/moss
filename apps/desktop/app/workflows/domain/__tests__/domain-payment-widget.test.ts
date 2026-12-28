@@ -36,10 +36,10 @@ vi.mock('../../../bindings', () => ({
   commands: {
     isStripeConfigured: createTypedMock(1, 'isStripeConfigured'),
     getStripePublishableKey: createTypedMock(1, 'getStripePublishableKey'),
-    initiateDomainPurchase: createTypedMock(1, 'initiateDomainPurchase'),
-    completeDomainPurchase: createTypedMock(3, 'completeDomainPurchase'),
+    initiateDomainPurchase: createTypedMock(2, 'initiateDomainPurchase'),
+    completeDomainPurchase: createTypedMock(4, 'completeDomainPurchase'),
     getStoredPaymentMethod: createTypedMock(0, 'getStoredPaymentMethod'),
-    chargeSavedForDomain: createTypedMock(3, 'chargeSavedForDomain'),
+    chargeSavedForDomain: createTypedMock(4, 'chargeSavedForDomain'),
     getPaymentMethodBilling: createTypedMock(1, 'getPaymentMethodBilling'),
     // Last-registrant cache — best-effort call after successful purchase.
     saveLastRegistrant: vi.fn(() => Promise.resolve({ status: 'ok', data: null })),
@@ -607,7 +607,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, makeDefaultOptions({ countryHint: 'US' }));
@@ -646,13 +646,13 @@ describe('DomainPaymentWidget', () => {
       expect(billing.address.state).toBe('');
     });
 
-    it('calls /register with {name, phone, address1, country} for US (no city)', async () => {
+    it.each([null, 'disk full'])('completes the US purchase for its folder (save error %s)', async (save_error) => {
       mockStripe.confirmPayment.mockResolvedValue({
         paymentIntent: { id: 'pi_test_123', status: 'succeeded', payment_method: 'pm_test_123' },
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error },
       });
 
       const opts = makeDefaultOptions({ countryHint: 'US' });
@@ -669,7 +669,8 @@ describe('DomainPaymentWidget', () => {
         expect(commands.completeDomainPurchase).toHaveBeenCalled();
       });
 
-      const [piId, domain, registrant] = last((commands.completeDomainPurchase as Mock).mock.calls)!;
+      const [piId, domain, registrant, folder] = last((commands.completeDomainPurchase as Mock).mock.calls)!;
+      expect(folder).toBe('/tmp/test-folder');
       expect(piId).toBe('pi_test_123');
       expect(domain).toBe('example.com');
       expect(registrant).toEqual({
@@ -686,7 +687,7 @@ describe('DomainPaymentWidget', () => {
       expect(registrant).not.toHaveProperty('address');
 
       await vi.waitFor(() => {
-        expect(opts.onSuccess).toHaveBeenCalledWith('example.com');
+        expect(opts.onSuccess).toHaveBeenCalledWith('example.com', save_error);
       });
     });
 
@@ -696,7 +697,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, makeDefaultOptions({ countryHint: 'DE' }));
@@ -732,7 +733,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -747,7 +748,7 @@ describe('DomainPaymentWidget', () => {
       await vi.waitFor(() => {
         expect(commands.completeDomainPurchase).toHaveBeenCalled();
       });
-      expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com');
+      expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com', null);
     });
 
     it('rejects unexpected PI status and shows error', async () => {
@@ -802,7 +803,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -872,10 +873,7 @@ describe('DomainPaymentWidget', () => {
       const payload = JSON.parse(submitFailLine!.replace('[PAY] elements.submit failed: ', ''));
       expect(payload.code).toBe('incomplete_number');
       expect(payload.type).toBe('validation_error');
-      // pi16 comes from cached state.paymentIntentId (set by initiateDomainPurchase
-      // mock as 'pi_test_123' — 11 chars, so slice(0,16) returns it unchanged).
-      // Asserting the exact value detects regressions in pi16 derivation.
-      expect(payload.pi16).toBe('pi_test_123');
+      expect(payload).not.toHaveProperty('pi16');
     });
 
     it('logs structured warn line on confirmPayment error (Stripe code/decline_code)', async () => {
@@ -905,9 +903,7 @@ describe('DomainPaymentWidget', () => {
       expect(payload.code).toBe('card_declined');
       expect(payload.decline_code).toBe('generic_decline');
       expect(payload.type).toBe('card_error');
-      // pi16 from cached state.paymentIntentId (confirmedIntent is `never` here
-      // because the discriminated union narrowed on stripeError truthy).
-      expect(payload.pi16).toBe('pi_test_123');
+      expect(payload).not.toHaveProperty('pi16');
     });
 
     it('logs invariant "[PAY] elements.submit ok" on the success path (regression sentinel)', async () => {
@@ -920,7 +916,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -932,6 +928,8 @@ describe('DomainPaymentWidget', () => {
 
       const infoCalls = (logInfo as Mock).mock.calls.map((c) => String(c[0]));
       expect(infoCalls).toContain('[PAY] elements.submit ok');
+      expect(infoCalls.join(' ')).not.toContain('pi_test');
+      expect(commands.getStoredPaymentMethod).toHaveBeenCalledWith(defaultOptions.folderPath);
     });
   });
 
@@ -1133,7 +1131,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -1146,7 +1144,7 @@ describe('DomainPaymentWidget', () => {
       (container.querySelector('.moss-payment-submit') as HTMLButtonElement).click();
 
       await vi.waitFor(() => {
-        expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com');
+        expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com', null);
       });
 
       expect(commands.saveLastRegistrant).toHaveBeenCalledWith('John Doe', '+1 555 123 4567');
@@ -1292,7 +1290,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -1305,14 +1303,15 @@ describe('DomainPaymentWidget', () => {
       (container.querySelector('.moss-payment-submit') as HTMLButtonElement).click();
 
       await vi.waitFor(() => {
-        expect(commands.chargeSavedForDomain).toHaveBeenCalledWith('pm_1', 'example.com', 1);
+        expect(commands.chargeSavedForDomain).toHaveBeenCalledWith('pm_1', 'example.com', 1, '/tmp/test-folder');
       });
 
       await vi.waitFor(() => {
         expect(commands.completeDomainPurchase).toHaveBeenCalled();
       });
 
-      const [piId, domain, registrant] = last((commands.completeDomainPurchase as Mock).mock.calls)!;
+      const [piId, domain, registrant, folder] = last((commands.completeDomainPurchase as Mock).mock.calls)!;
+      expect(folder).toBe('/tmp/test-folder');
       expect(piId).toBe('pi_1');
       expect(domain).toBe('example.com');
       expect(registrant).toEqual({
@@ -1322,7 +1321,7 @@ describe('DomainPaymentWidget', () => {
         country: 'US',
       });
 
-      expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com');
+      expect(defaultOptions.onSuccess).toHaveBeenCalledWith('example.com', null);
       // No lazy PaymentIntent creation when user never clicked "Change".
       expect(commands.initiateDomainPurchase).not.toHaveBeenCalled();
       // The server fetches billing from Stripe; widget never asks seta for it.
@@ -1341,7 +1340,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);
@@ -1376,7 +1375,7 @@ describe('DomainPaymentWidget', () => {
       });
       (commands.completeDomainPurchase as Mock).mockResolvedValue({
         status: 'ok',
-        data: { status: 'success', domain: 'example.com' },
+        data: { status: 'success', domain: 'example.com', save_error: null },
       });
 
       widget = new DomainPaymentWidget(container, defaultOptions);

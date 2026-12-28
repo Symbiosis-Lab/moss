@@ -192,7 +192,9 @@ pub(crate) fn import(
             Ok((edited != page).then_some(edited))
         }).map_err(|e| format!("Cannot update {path}: {e}"))?;
     }
-    write_items(root, None, held, &pages, Vec::new(), report, ScrapeResult::default(), progress).map(|(result, _)| result)
+    let (result, _) = write_items(root, None, held, &pages, Vec::new(), report, ScrapeResult::default())?;
+    super::items::pages_ready(&result.scrape, progress);
+    Ok(result)
 }
 
 #[cfg(test)]

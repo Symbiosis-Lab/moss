@@ -17,7 +17,7 @@ pub struct RowsAsk<'a> {
     /// `list`, `summary`, `lead` (summary whose first item leads), `grid` or
     /// `poster` (a grid with the words over each cover).
     pub style: &'a str,
-    /// `year`, `upcoming` or `none`.
+    /// A property name, `year`, `upcoming` or `none`.
     pub group: &'a str,
     /// The cards arrive in core's final order (an event listing, or upcoming
     /// events soonest first), which nothing here re-sorts or regroups. A sort
@@ -123,6 +123,55 @@ pub fn arrange<'a>(items: &'a [ChildItemProps], ask: &RowsAsk<'_>) -> Arranged<'
     Arranged { pins, folders, articles }
 }
 
+/// The prefix disambiguates a property named after a built-in grouping.
+pub fn group_property(group: &str) -> Option<&str> {
+    match group {
+        "" | "year" | "upcoming" | "none" => None,
+        _ => Some(group.strip_prefix("property:").unwrap_or(group).trim()).filter(|s| !s.is_empty()),
+    }
+}
+
+/// Group on identity, display the label. Never promote arbitrary private
+/// frontmatter to a public heading just because a listing names it.
+pub fn group_values(
+    field: &str,
+    declared: Option<&crate::fields::TypedValue>,
+    kinds: &[crate::terms::kinds::TermKind],
+    lang: Language,
+    typesetting: Option<&str>,
+    raw: impl FnOnce() -> Option<serde_json::Value>,
+) -> Vec<(String, String)> {
+    use crate::fields::{text, TypedValue};
+    if let Some(value) = declared {
+        let link = |p: &crate::fields::PageLink| (p.target.as_str().to_owned(), text::link_name(p).to_owned());
+        return match value {
+            TypedValue::Choice { value, label } => vec![(value.clone(), label.clone())],
+            TypedValue::Page(p) => vec![link(p)],
+            TypedValue::Pages(ps) => ps.iter().map(link).collect(),
+            _ => {
+                let label = text::value_text(value, lang, typesetting);
+                let key = serde_json::to_string(value).unwrap_or_else(|_| label.clone());
+                vec![(key, label)]
+            }
+        };
+    }
+    let kind = kinds.iter().find(|k| k.fields.iter().any(|name| name == field));
+    if kind.is_none() && !crate::schema_fields::shown_in_source(field) {
+        return Vec::new();
+    }
+    let Some(value) = raw() else { return Vec::new() };
+    let values = value.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(&value));
+    values.iter().filter_map(|v| {
+        let name = match v {
+            serde_json::Value::String(s) => s.trim().to_owned(),
+            serde_json::Value::Number(_) | serde_json::Value::Bool(_) => v.to_string(),
+            _ => return None,
+        };
+        let label = kind.and_then(|k| k.published(field, lang.as_bcp47_attr(), &name)?.ok()).unwrap_or(&name);
+        Some((crate::terms::term_fold(&name), label.to_owned()))
+    }).collect()
+}
+
 /// The listing of `items` as its style draws it. `stream`, which draws each
 /// page whole, is the build's own and never reaches here.
 pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
@@ -132,7 +181,7 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
     let arranged = arrange(items, ask);
     let sequence = ask.sort.is_some_and(ResolvedSort::is_sequence);
     if !ask.no_dates && !sequence {
-        return arranged_html(&arranged, items, ask, pictures, lang, typesetting);
+        return grouped_html(&arranged, ask, pictures, lang, typesetting);
     }
     // Stripped after `arrange`, which places a dated folder by its date.
     let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> {
@@ -146,11 +195,47 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
     };
     let (pins, folders, articles) = (undated(&arranged.pins), undated(&arranged.folders), undated(&arranged.articles));
     let undated = Arranged { pins: pins.iter().collect(), folders: folders.iter().collect(), articles: articles.iter().collect() };
-    arranged_html(&undated, items, ask, pictures, lang, typesetting)
+    grouped_html(&undated, ask, pictures, lang, typesetting)
 }
 
-/// [`rows_html`] over cards already [`arrange`]d; `items` are all of them.
-fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
+fn grouped_html(arranged: &Arranged<'_>, ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
+    let draw = |rows: &Arranged<'_>| arranged_html(rows, ask, pictures, lang, typesetting);
+    if group_property(ask.group).is_none() {
+        return draw(arranged);
+    }
+    let mut positions = std::collections::HashMap::new();
+    let mut buckets: Vec<(&str, Vec<&ChildItemProps>)> = Vec::new();
+    let mut missing = Vec::new();
+    for item in arranged.flat() {
+        let mut seen = HashSet::new();
+        for (value, label) in &item.groups {
+            let key = value.trim();
+            if !key.is_empty() && seen.insert(key) {
+                let index = positions.entry(key).or_insert_with(|| {
+                    buckets.push((label, Vec::new()));
+                    buckets.len() - 1
+                });
+                buckets[*index].1.push(item);
+            }
+        }
+        if seen.is_empty() {
+            missing.push(item);
+        }
+    }
+    if buckets.is_empty() {
+        return draw(arranged);
+    }
+    if !missing.is_empty() {
+        buckets.push(("", missing));
+    }
+    buckets.into_iter().map(|(label, articles)| {
+        let heading = if label.is_empty() { String::new() } else { format!("<h2>{}</h2>", crate::media::html_escape(label)) };
+        let cards = draw(&Arranged { pins: vec![], folders: vec![], articles });
+        format!("<section class=\"moss-cards-group\">{heading}{cards}</section>")
+    }).collect()
+}
+
+fn arranged_html(arranged: &Arranged<'_>, ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
     let axis = ask.axis();
     if super::ListVariant::of_grid_style(ask.style).is_some() {
         return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, ask);
@@ -198,7 +283,7 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     // index, styled by the CSS keyed off `data-layout="minimal"`; summary
     // rows are `data-layout="list"`.
     let data_layout = if summary { "list" } else { "minimal" };
-    let holds = ListHolds::of(items.iter().map(ChildItemProps::is_collection));
+    let holds = ListHolds::of(arranged.pins.iter().chain(&arranged.folders).chain(&arranged.articles).map(|item| item.is_collection()));
     let variant = if lead { super::ListVariant::Lead } else { super::ListVariant::Plain };
     cards_container(data_layout, variant, ask.is_embed, ask.placement, super::ListFacts { axis, holds, folder: ask.folder, has_covers: false }, html.trim())
 }

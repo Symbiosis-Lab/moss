@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
+import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, withoutSkipped, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
-import { adoptCopyAt, sendCopies, setPostChannel } from '../../../platform/copies';
+import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
+import { adoptCopyAt, askWhoIsSignedIn, sendCopies, setPostChannel } from '../../../platform/copies';
 
-vi.mock('../../../platform/copies', () => ({ sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
+vi.mock('../../../platform/copies', () => ({ askWhoIsSignedIn: vi.fn(), sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
 
 const copies = (): ReceiptCopies => ({ kind: 'new', post: 'notes/a.md', copies: [{ channel: 'mastodon', name: 'Mastodon', state: 'failed', cause: 'network' }] });
 
@@ -36,10 +37,10 @@ describe('a copy row fix', () => {
     expect(copiesHeadline({ kind: 'new', post: 'notes/a.md', copies: [row] })).toBe(t('copies.sent_one'));
   });
 
-  test('Try again on a draft left as it was asks for that channel again, so a draft moss cannot find is filled anew', () => {
+  test('Try again on a copy that was not confirmed asks for that channel again, which makes a new draft', () => {
     vi.mocked(sendCopies).mockResolvedValue([]);
     const ctx = context();
-    ctx.copies = { kind: 'edit', post: 'notes/a.md', copies: [{ channel: 'linkedin', name: 'LinkedIn', state: 'left-as-it-was', url: 'https://www.linkedin.com/article/edit/1/' }] };
+    ctx.copies = { kind: 'edit', post: 'notes/a.md', copies: [{ channel: 'linkedin', name: 'LinkedIn', state: 'not-confirmed' }] };
     fixCopy('linkedin', 'retry', ctx);
     expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'linkedin', retry: ['linkedin'] }, expect.any(Function));
   });
@@ -49,6 +50,33 @@ describe('a copy row fix', () => {
     const ctx = context();
     fixCopy('mastodon', 'check', ctx);
     expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'mastodon', retry: [] }, expect.any(Function));
+  });
+
+  test("Check on a copy held for an account with no name asks the network who is signed in, then sends", async () => {
+    const calls: string[] = [];
+    vi.mocked(askWhoIsSignedIn).mockImplementation(async () => (calls.push('connect'), true));
+    vi.mocked(sendCopies).mockImplementation(async () => (calls.push('send'), []));
+    const ctx = context();
+    const held = copyFromSent('mastodon', 'Mastodon', [{ channel: 'mastodon', source_path: 'notes/a.md', outcome: 'held', why: 'unnamed_account', reason: '' }], 'notes/a.md');
+    ctx.copies = ctx.current = { kind: 'new', post: 'notes/a.md', copies: [held] };
+    const row = buildCopiesRow(ctx.copies, { openUrl: () => {} }, true);
+    expect(row.querySelector('[data-action="check"]')).not.toBeNull();
+    fixCopy('mastodon', 'check', ctx);
+    expect(ctx.current.copies[0].state, 'the row answers the press before the network does').toBe('sending');
+    await vi.waitFor(() => expect(calls).toEqual(['connect', 'send']));
+    await vi.waitFor(() => expect(ctx.current.copies[0], 'nothing was sent, so it is held as before').toEqual(held));
+  });
+
+  test("Check whose sign-in could not run sends nothing and opens the channel's settings", async () => {
+    vi.mocked(askWhoIsSignedIn).mockResolvedValue(false);
+    const emit = vi.spyOn(eventBus, 'emit');
+    const ctx = context();
+    const held = copyFromSent('mastodon', 'Mastodon', [{ channel: 'mastodon', source_path: 'notes/a.md', outcome: 'held', why: 'unnamed_account', reason: '' }], 'notes/a.md');
+    ctx.copies = ctx.current = { kind: 'new', post: 'notes/a.md', copies: [held] };
+    fixCopy('mastodon', 'check', ctx);
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(Events.OPEN_SETTINGS_MODAL, { section: 'mastodon' }));
+    expect(ctx.current.copies[0]).toEqual(held);
+    expect(sendCopies).not.toHaveBeenCalled();
   });
 
   test('Skip writes the post, as the channel button does, and the row reads skipped', async () => {
@@ -139,6 +167,26 @@ describe('copyFromSent outcomes', () => {
     expect(c.url).toBe('https://bsky.app/p/1');
   });
 
+  test('an open page whose editor took none of the text says so in its row, which stays open', () => {
+    const c = one({ outcome: 'open', refused: { cause: 'content', reason: 'The article was not put into Bluesky' } });
+    expect(c.state).toBe('in-editor');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('The article was not put into Bluesky');
+    expect(one({ outcome: 'open' }).message).toBeUndefined();
+  });
+
+  test('an open page whose fill was refused for no stated reason reads as open, never as advice to try again', () => {
+    const c = one({ outcome: 'open', refused: { cause: 'unknown', reason: 'the editor differs' } });
+    expect(c.state).toBe('in-editor');
+    expect(c.message).toBeUndefined();
+  });
+
+  test('a copy that failed for another reason offers the sign-in when its account is signed out now', () => {
+    const failed = { ...one({ outcome: 'refused', cause: 'unknown', reason: 'x' }), signedOut: true };
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [failed] }, { openUrl: () => {} }, true);
+    expect([...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action)).toEqual(['reconnect', 'retry', 'skip']);
+  });
+
   test('an auth refusal fails with the network\'s own reason', () => {
     const c = one({ outcome: 'refused', cause: 'auth', reason: 'Token expired' });
     expect(c.state).toBe('failed');
@@ -151,16 +199,6 @@ describe('copyFromSent outcomes', () => {
     expect(c.state).toBe('draft-saved');
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
     expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
-  });
-
-  test('a draft moss left as it was says so, and offers the draft and Try again', () => {
-    const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
-    expect(c.state).toBe('left-as-it-was');
-    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
-    expect(row.textContent).toContain('Draft in Bluesky left as it was: Bluesky did not say it is still a draft, so nothing was put in');
-    expect(row.textContent).not.toContain('Draft saved');
-    expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
-    expect(row.querySelector('[data-action="retry"]')).not.toBeNull();
   });
 
   test('a signed-out hold is held, and its row offers Reconnect', () => {
@@ -189,4 +227,38 @@ test.each(['handed_off', 'posted', 'deleted', 'unconfirmed'] as const)('a local 
   expect(message).toContain(rowText());
   expect(message).toContain('couldn’t save');
   expect(message).not.toContain('internal details');
+});
+
+describe('a skipped copy', () => {
+  const answer = (outcome: 'posted' | 'refused') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome, url: 'https://x.example/1', cause: 'network' as const, reason: 'no' }];
+  const stateAfterSkip = (outcome: 'posted' | 'refused') => copyFromSent('xcom', 'X', withoutSkipped(answer(outcome), new Set(['xcom'])), 'notes/a.md').state;
+
+  test('that turns out published shows as posted, not hidden', () => {
+    expect(stateAfterSkip('posted')).toBe('posted');
+  });
+
+  test('that was refused is nothing to act on', () => {
+    expect(stateAfterSkip('refused')).toBe('skipped');
+  });
+});
+
+describe('an unconfirmed copy row', () => {
+  const rowOf = (editor: boolean) => {
+    const copy = copyFromSent('xcom', 'X', [{ channel: 'xcom', source_path: 'notes/a.md', outcome: 'unconfirmed', editor }], 'notes/a.md');
+    return buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
+  };
+  const actions = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action);
+
+  test('of an editor says to check the network, with Try again and adopt', () => {
+    const row = rowOf(true);
+    expect(row.textContent).toContain(t('copies.state.not_confirmed', { name: 'X' }));
+    expect(actions(row)).toEqual(['retry', 'adopt']);
+  });
+
+  test('of an API keeps its own words and buttons', () => {
+    const row = rowOf(false);
+    expect(row.textContent).toContain(t('copies.state.uncertain'));
+    expect(row.textContent).not.toContain(t('copies.state.not_confirmed', { name: 'X' }));
+    expect(actions(row)).toEqual(['check', 'post-anyway', 'adopt']);
+  });
 });

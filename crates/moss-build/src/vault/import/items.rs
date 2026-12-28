@@ -19,6 +19,10 @@ pub(crate) fn base_of(site: Option<&url::Url>) -> url::Url {
 pub(crate) struct HeldPage {
     pub path: String,
     pub state: PageState,
+    /// Whether the page shows an import wrote it, by its `origin:` or `uid:`.
+    /// One found only by the tag it is for may be the person's own, and keeps
+    /// its bytes.
+    pub marked: bool,
 }
 
 /// Where a page of the folder stands in the import under way.
@@ -50,6 +54,11 @@ pub(crate) struct ImportedPages {
     /// Placeholders always listed as kept, by path: those the person has
     /// edited, and an untouched second one for an address that has one above.
     listed_stubs: Vec<String>,
+    /// Every page with a `uid:`, and every tag page by the tag it is for: how a
+    /// source that names no address finds its pages again. With each path,
+    /// whether the page is [`HeldPage::marked`].
+    by_uid: HashMap<String, (String, bool)>,
+    by_tag: HashMap<String, (String, bool)>,
 }
 
 impl ImportedPages {
@@ -61,6 +70,11 @@ impl ImportedPages {
             let (Ok(fields), Ok(relative)) = (crate::editor::filesystem::read_frontmatter_only(path), path.strip_prefix(folder)) else { continue };
             let field = |key: &str| fields.get(key).and_then(moss_core::frontmatter::value_as_string);
             let relative = moss_core::slug::slashed(relative);
+            let marked = field("origin").or_else(|| field("uid")).is_some();
+            for (index, value) in [(&mut held.by_uid, field("uid")), (&mut held.by_tag, field("tag_page"))] {
+                let Some(value) = value else { continue };
+                if index.get(&value).is_none_or(|(p, _)| p.len() > relative.len()) { index.insert(value, (relative.clone(), marked)); }
+            }
             let address = match (field("origin"), fields.contains_key("scrape_error")) {
                 (Some(origin), _) => origin,
                 (None, true) => {
@@ -84,7 +98,7 @@ impl ImportedPages {
             let Some(key) = origin_key(&address) else { continue };
             // Of two pages from one address (copies an older import made), the shorter name.
             if held.pages.get(&key).is_none_or(|p| p.path.len() > relative.len()) {
-                held.pages.insert(key, HeldPage { path: relative, state: PageState::Earlier });
+                held.pages.insert(key, HeldPage { path: relative, state: PageState::Earlier, marked: true });
             }
         }
         held
@@ -110,7 +124,7 @@ impl ImportedPages {
         for page in pages {
             let (Some(key), Some(path)) = (page.identity(), paths.get(&page.source)) else { continue };
             if !paths.kept(path) {
-                self.pages.insert(key, HeldPage { path: path.clone(), state: PageState::Written });
+                self.pages.insert(key, HeldPage { path: path.clone(), state: PageState::Written, marked: true });
             } else if let Some(held) = self.pages.get_mut(&key).filter(|held| held.state == PageState::Earlier) {
                 held.state = PageState::Reached;
                 reached += 1;
@@ -119,9 +133,17 @@ impl ImportedPages {
         reached
     }
 
+    /// Hold the folder's page for the post `uid` or the tag `tag` as the one
+    /// from `address`, unless a page already names that address.
+    pub fn recognise(&mut self, address: &str, uid: Option<&str>, tag: Option<&str>) {
+        let Some(key) = origin_key(address).filter(|key| !self.pages.contains_key(key)) else { return };
+        let path = uid.and_then(|uid| self.by_uid.get(uid)).or_else(|| tag.and_then(|tag| self.by_tag.get(tag)));
+        if let Some((path, marked)) = path.cloned() { self.pages.insert(key, HeldPage { path, state: PageState::Earlier, marked }); }
+    }
+
     /// Hold a page this import wrote and the person has since changed.
     pub fn hold(&mut self, key: String, path: String) {
-        self.pages.insert(key, HeldPage { path, state: PageState::Earlier });
+        self.pages.insert(key, HeldPage { path, state: PageState::Earlier, marked: true });
     }
 
     /// The untouched placeholder an earlier import wrote for the address `key`:
@@ -142,22 +164,27 @@ impl ImportedPages {
 }
 
 /// Write a source's pages and old addresses into `folder`, add the report's
-/// last line, write the report, and send the one `complete` event.
+/// last line and write the report.
 pub(crate) fn write_items(
     folder: &Path, site: Option<&url::Url>, held: &mut ImportedPages, pages: &[PendingPage],
-    redirects: Vec<(String, String)>, mut report: Vec<String>, mut scrape: ScrapeResult, progress: Progress<'_>,
+    redirects: Vec<(String, String)>, mut report: Vec<String>, mut scrape: ScrapeResult,
 ) -> Result<(ImportResult, OutputPaths), String> {
     let scope = UrlScope::new(base_of(site).as_str()).map_err(|e| e.to_string())?;
     let paths = OutputPaths::reserve_with(folder, &scope, pages, held, &Default::default())?;
-    let written = paths.write(folder, pages, &HashMap::new(), true)?;
+    let (written, left_out) = paths.write(folder, pages, &HashMap::new(), true)?;
+    report.extend(left_out.iter().map(|(page, what)| format!("{page}: your own text stays; the export's {what} was not added.")));
     scrape.kept_pages += held.note(pages, &paths);
     scrape.total_pages += written.len();
     add_redirects(folder, site, &paths, redirects, &mut report)?;
     report.push(pages_line(&scrape));
     write_report(folder, &report, &scrape)?;
     scrape.success = true;
-    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true, ..Default::default() });
     Ok((ImportResult { scrape, report, subscribers: None }, paths))
+}
+
+/// Notify the host only once a preview can read the pages and their source metadata.
+pub(crate) fn pages_ready(scrape: &ScrapeResult, progress: Progress<'_>) {
+    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true, ..Default::default() });
 }
 
 /// The report's closing line: what the import wrote and what it left.

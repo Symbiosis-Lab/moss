@@ -271,7 +271,7 @@ for (const theme of ['light', 'dark'] as const) {
           start ??= now;
           // Relative to the row's own box, not the viewport: the title's
           // fade-through and the Live row's own detail text (`"Checking…"`
-          // to `"Home page served the new version"`) are both mid-flight
+          // to `"The pages you changed show the new version"`) are both mid-flight
           // here too, and either can reflow to a different line count on a
           // loaded engine's fonts, resizing the centred `.moss-modal` and
           // moving every row in viewport space with it. None of that is the

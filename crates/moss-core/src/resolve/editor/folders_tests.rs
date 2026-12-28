@@ -78,9 +78,11 @@ fn url_override_folder_resolves_under_its_url_not_its_source_dir() {
 
     assert!(idx.dir_has_markdown_index("annals"), "the URL the build serves");
     assert!(idx.is_dir("annals"), "and it must read as a directory");
-    // The source dir must not also go green: the build emits nothing at
-    // `年鑑/index.html`.
-    assert!(!idx.dir_has_markdown_index("年鑑"));
+    // The build reads a source path through the same override, so it is
+    // the same folder.
+    assert!(idx.dir_has_markdown_index("年鑑"));
+    assert!(idx.is_dir("年鑑"));
+    assert!(!idx.dir_has_markdown_index("年鑑/nope"));
 }
 
 /// A map entry whose source file was deleted or renamed is dead: it must not

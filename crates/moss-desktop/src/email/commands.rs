@@ -17,7 +17,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
-use tauri::Emitter; // Tauri 2 — required for app.emit(...)
+use tauri::{Emitter, Manager}; // Tauri 2 — required for app.emit(...)
 use uuid::Uuid;
 
 use crate::build::features::email::EmailAudience;
@@ -27,6 +27,7 @@ use crate::email::{audience, client::EmailClient, drafts, storage, sync, types::
 use crate::identity::Identity;
 use moss_build::moss_paths::MossPaths;
 use crate::infra::newsletter::publish_guard::{verify_images_published, verify_hosted_pictures_published, verify_page_published};
+use crate::vault::ghost_import::bundle::subscribers::transfer;
 use crate::infra::newsletter::{self, render_email_html, strip_leading_yaml_blocks, ArticleVault};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -123,13 +124,55 @@ fn partial_emitter(app: tauri::AppHandle) -> impl Fn(&PartialResult) + Send + Cl
     }
 }
 
+fn subscriber_folder(open: &Path, requested: &str) -> Result<std::path::PathBuf, String> {
+    let current = open.canonicalize().map_err(|_| "Site unavailable.")?;
+    if current != Path::new(requested).canonicalize().map_err(|_| "Site unavailable.")? {
+        return Err("This site is no longer open.".into());
+    }
+    Ok(current)
+}
+
+#[derive(Serialize, Type)]
+pub struct LocalSubscribers {
+    count: usize,
+    rows: Vec<Subscriber>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn local_ghost_subscribers(
+    app: tauri::AppHandle, webview: tauri::Webview,
+    state: tauri::State<'_, crate::state::AppState>,
+    project_path: String, include_rows: bool,
+) -> Result<LocalSubscribers, String> {
+    crate::system::window_controller::require_app_shell(webview.label(), "Ghost subscribers")?;
+    let session = state.project_path().as_deref().and_then(crate::infra::folder_state::session_for)
+        .ok_or("This site is no longer open.")?;
+    if !session.is_current() || session.cancel.is_cancelled() { return Err("This site is no longer open.".into()); }
+    let folder = subscriber_folder(&session.folder, &project_path)?;
+    let data = app.path().app_data_dir().map_err(|_| "Private storage is unavailable.")?;
+    let _guard = storage::subscriber_mutation();
+    let rows = crate::vault::ghost_import::bundle::subscribers::local_rows(&data, &folder, None)?;
+    if !session.is_current() || session.cancel.is_cancelled() { return Err("This site is no longer open.".into()); }
+    Ok(LocalSubscribers { count: rows.len(), rows: if include_rows { rows } else { Vec::new() } })
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn email_list_subscribers(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
 ) -> Result<Vec<Subscriber>, String> {
-    let path = email_data_dir(&project_path).join("subscribers.csv");
-    storage::subscribers_read(&path).map_err(|e| e.to_string())
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let mut rows = storage::subscribers_read(&MossPaths::new(&folder).data_dir().join("email/subscribers.csv")).map_err(|e| e.to_string())?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    if crate::vault::ghost_import::bundle::subscribers::append_local(&data, &folder, &mut rows).is_err() {
+        let label = crate::infra::app_strings::app_t(crate::infra::app_config::app_language(), "ghost_readers_unavailable");
+        let toast = crate::system::utils::ToastPayload::ack(label.to_string());
+        crate::system::feedback_router::present_toast_feedback(&app, crate::events::MossEvent::ShowToast(toast), true);
+    }
+    Ok(rows)
 }
 
 /// The Forms tab: each subscribe form the server has responses for.
@@ -217,7 +260,8 @@ pub async fn email_add_subscriber(
     scope: String,
 ) -> Result<(), String> {
     log::info!(target: "email", "add_subscriber: scope={scope}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Add {
             id: Uuid::new_v4().to_string(),
@@ -226,6 +270,8 @@ pub async fn email_add_subscriber(
             scope,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -249,11 +295,19 @@ pub async fn email_add_subscriber(
 #[specta::specta]
 pub async fn email_remove_subscriber(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
     email: String,
+    local: bool,
 ) -> Result<(), String> {
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let project_path = folder.to_str().ok_or("Site unavailable.")?.to_owned();
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let email = email.trim().to_lowercase();
     log::info!(target: "email", "remove_subscriber");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
+        if crate::vault::ghost_import::bundle::subscribers::remove_local(&data, &folder, &email, local)? { return Ok(()); }
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Remove {
             id: Uuid::new_v4().to_string(),
@@ -261,6 +315,8 @@ pub async fn email_remove_subscriber(
             email,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -284,12 +340,21 @@ pub async fn email_remove_subscriber(
 #[specta::specta]
 pub async fn email_set_subscriber_scope(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
     email: String,
     scope: String,
 ) -> Result<(), String> {
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let project_path = folder.to_str().ok_or("Site unavailable.")?.to_owned();
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let email = email.trim().to_lowercase();
     log::info!(target: "email", "set_subscriber_scope: scope={scope}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
+        if crate::vault::ghost_import::bundle::subscribers::local_only(&data, &folder, &email)? {
+            return Err("This Ghost subscriber is stored locally.".into());
+        }
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::SetScope {
             id: Uuid::new_v4().to_string(),
@@ -298,6 +363,8 @@ pub async fn email_set_subscriber_scope(
             scope,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -321,12 +388,36 @@ pub async fn email_set_subscriber_scope(
 #[specta::specta]
 pub async fn email_import_subscribers(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
+    project_path: String,
+    rows: Vec<ImportRow>,
+    stated: bool,
+) -> Result<(), String> {
+    use crate::vault::ghost_import::bundle::subscribers;
+    let scoped = rows.iter().any(|r| !r.scope.is_empty());
+    let session = if scoped { None } else { subscribers::transfer::manual_session(webview.label(), Path::new(&project_path))? };
+    let Some(session) = session else {
+        if stated { return Err("This newsletter cannot accept a statement.".into()); }
+        return legacy_import(app, project_path, rows).await;
+    };
+    let data = app.path().app_data_dir().map_err(|_| "Private storage unavailable.")?;
+    subscribers::append_paste(&data, &session.folder, &rows, stated)?;
+    subscribers::transfer::resume(&app, &session);
+    if session.is_current() && !session.cancel.is_cancelled() {
+        crate::events::emit_moss_event(&app, crate::events::MossEvent::LocalSubscribersChanged);
+    }
+    Ok(())
+}
+
+pub(crate) async fn legacy_import(
+    app: tauri::AppHandle,
     project_path: String,
     rows: Vec<ImportRow>,
 ) -> Result<(), String> {
     let row_count = rows.len();
     log::info!(target: "email", "import_subscribers: count={row_count}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Import {
             id: Uuid::new_v4().to_string(),
@@ -335,6 +426,8 @@ pub async fn email_import_subscribers(
             mode: ImportMode::Trusted,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         sync::full_sync(
@@ -363,6 +456,15 @@ pub async fn email_get_send_record(
 ) -> Result<Option<SentRecord>, String> {
     let path = email_data_dir(&project_path).join("sent.jsonl");
     storage::sent_latest_for_article(&path, &article_id).map_err(|e| e.to_string())
+}
+
+/// The letters not known to be sent, for the status line to take up after a restart.
+#[tauri::command]
+#[specta::specta]
+pub fn email_unfinished_sends(project_path: String) -> Result<Vec<SentRecord>, String> {
+    let mut sends = storage::sent_read(&email_data_dir(&project_path).join("sent.jsonl")).map_err(|e| e.to_string())?;
+    sends.retain(|send| send.status == SentStatus::InFlight);
+    Ok(sends)
 }
 
 /// Lamp inputs for the channel rail: whether a draft exists + whether this
@@ -547,6 +649,107 @@ pub async fn email_preview_render(
     Ok(render.body_html)
 }
 
+/// The id a send goes out under, and whether it needs a local record.
+///
+/// A letter that has a record keeps its id, so the server answers for that send and
+/// mails nobody twice: one under way is followed, and a finished one answers `deduped`,
+/// which the composer shows (another computer can have sent the letter while this
+/// composer was open). Its record stays as it is: a second, newer line would show a
+/// sent letter as still sending.
+fn send_id_for(newest: Option<SentRecord>, aud: &Audience) -> Result<(String, bool), String> {
+    if matches!(aud, Audience::Test(_)) {
+        return Ok((Uuid::new_v4().to_string(), false));
+    }
+    match newest {
+        None => Ok((Uuid::new_v4().to_string(), true)),
+        Some(r) if r.status == SentStatus::Unknown => {
+            Err("A newer moss scheduled or changed this send. Update moss to manage it.".to_string())
+        }
+        Some(r) => Ok((r.send_id, false)),
+    }
+}
+
+/// Days a send would take. `uploading` readers are not on the service yet; a letter to one
+/// language section does not go to them. `None` when the server gives no answer.
+pub(crate) async fn send_days(client: &EmailClient, audience: &Audience, left_out: &[String], uploading: &[String]) -> Option<u32> {
+    let left: std::collections::HashSet<String> = left_out.iter().map(|email| email.trim().to_lowercase()).collect();
+    let waiting = if audience::reaches_imported(audience) {
+        uploading.iter().filter(|email| !left.contains(*email)).count()
+    } else {
+        0
+    };
+    match client.estimate_send(&audience::wire_audience(audience, left_out), waiting).await {
+        Ok(estimate) => Some(estimate.days),
+        Err(e) => {
+            log::info!(target: "email", "send_days: no estimate: {e}");
+            None
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn email_send_days(app: tauri::AppHandle, project_path: String, audience: Audience, left_out: Vec<String>) -> Option<u32> {
+    let client = make_client(&project_path).ok()?;
+    let uploading = transfer::awaited::uploading(&app, Path::new(&project_path), false).unwrap_or_default();
+    send_days(&client, &audience, &left_out, &uploading).await
+}
+
+/// Posts one letter to the readers the service has. It fixes the recipients when the letter arrives,
+/// so `uploaded`, the readers still going up from this computer, comes first.
+pub(crate) async fn deliver(
+    client: &EmailClient,
+    args: &SendArticleArgs,
+    aud: &Audience,
+    uploaded: impl std::future::Future<Output = Result<(), String>>,
+    emit_rejected: impl Fn(&RejectedOp) + Send + Clone,
+    emit_partial: impl Fn(&PartialResult) + Send + Clone,
+    build: impl FnOnce(String) -> ArticleSend,
+) -> Result<SendResult, String> {
+    let data_dir = email_data_dir(&args.project_path);
+    // Drain the outbox first so the send uses the latest server-side subscriber state.
+    // The upload cannot finish while the outbox holds a change.
+    sync::full_sync(client, &data_dir, emit_rejected, emit_partial).await.map_err(|e| e.to_string())?;
+    let uploaded = if matches!(aud, Audience::Test(_)) { Ok(()) } else { uploaded.await };
+
+    let sent_path = data_dir.join("sent.jsonl");
+    let newest = storage::sent_latest_for_article(&sent_path, &args.article_id).map_err(|e| e.to_string())?;
+    if let Err(e) = uploaded {
+        log::warn!(target: "email", "send_article: the wait for uploading readers failed: {e}");
+        // The send history is the service's own, read just now: without a record there, nothing was sent.
+        return Err(match newest {
+            Some(_) => audience::not_accepted(aud),
+            None if [transfer::awaited::UPLOADING, transfer::awaited::NOT_ONLINE].contains(&e.as_str()) => e,
+            None => transfer::awaited::UNCHECKED.into(),
+        });
+    }
+    let (send_id, is_new) = send_id_for(newest, aud)?;
+    let send = build(send_id.clone());
+
+    if is_new {
+        let in_flight = SentRecord {
+            send_id: send_id.clone(),
+            article_id: args.article_id.clone(),
+            audience: send.audience.clone(),
+            status: SentStatus::InFlight,
+            recipient_count: None,
+            // String form (RFC 3339, seconds, Z suffix) matches Subscriber.subscribed_at
+            // and the server's /sent endpoint's `sent_at` wire shape.
+            sent_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            left_out: if matches!(send.audience, Audience::Except(_)) { args.left_out.clone() } else { vec![] },
+            audience_size: None,
+        };
+        storage::sent_append(&sent_path, &in_flight).map_err(|e| e.to_string())?;
+    }
+
+    let result = client.send_article(&send).await.map_err(|e| audience::send_error(e, &send.audience))?;
+
+    if !matches!(aud, Audience::Test(_)) {
+        sync::record_send_result(&sent_path, &send_id, &result).map_err(|e| e.to_string())?;
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn email_send_article(
@@ -561,7 +764,6 @@ pub async fn email_send_article(
     );
     let outcome = async {
         let prepared = prepare_send(&args)?;
-        let data_dir = email_data_dir(&args.project_path);
         // Audience source: explicit args.audience overrides config. The modal
         // commands (`email_send_test`, `email_send_draft`) always pass
         // Some(...) so a config drift between modal-open and dispatch can't
@@ -576,65 +778,12 @@ pub async fn email_send_article(
             }
         };
         let client = make_client(&args.project_path)?;
-
-        // Drain outbox first so the send uses the latest server-side subscriber state.
-        sync::full_sync(
-            &client,
-            &data_dir,
-            rejected_emitter(app.clone()),
-            partial_emitter(app.clone()),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
         let site_id = site_id_for_folder(Path::new(&args.project_path))?;
-        let sent_path = data_dir.join("sent.jsonl");
-
-        // An in-flight record (a crash, a dropped network, a send the server is still
-        // finishing) reuses its send_id, so the server dedupes or attaches to the send;
-        // a fresh id would mail its readers again. A confirmed record means the
-        // UI's emailable-once gate was bypassed: refuse rather than double-send.
-        let send_id = if matches!(aud, Audience::Test(_)) {
-            Uuid::new_v4().to_string()
-        } else {
-            match storage::sent_latest_for_article(&sent_path, &args.article_id)
-                .map_err(|e| e.to_string())?
-            {
-                None => Uuid::new_v4().to_string(),
-                Some(r) if r.status == SentStatus::InFlight => r.send_id,
-                Some(r) => return Err(match r.status {
-                    SentStatus::Unknown => "A newer moss scheduled or changed this send. Update moss to manage it.",
-                    _ => "Article already emailed (UI gate bypassed?). Refusing to re-send.",
-                }.to_string()),
-            }
-        };
-
-        let send = build_article_send(site_id, send_id.clone(), &args, &aud, prepared);
-
-        // A retry appends a redundant line; harmless, since reads take the
-        // latest and sent_confirm matches by send_id.
-        if !matches!(aud, Audience::Test(_)) {
-            let in_flight = SentRecord {
-                send_id: send_id.clone(),
-                article_id: args.article_id.clone(),
-                audience: send.audience.clone(),
-                status: SentStatus::InFlight,
-                recipient_count: None,
-                // String form (RFC 3339, seconds, Z suffix) matches Subscriber.subscribed_at
-                // and the server's /sent endpoint's `sent_at` wire shape.
-                sent_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                left_out: if matches!(send.audience, Audience::Except(_)) { args.left_out.clone() } else { vec![] },
-                audience_size: None,
-            };
-            storage::sent_append(&sent_path, &in_flight).map_err(|e| e.to_string())?;
-        }
-
-        let result = client.send_article(&send).await.map_err(|e| audience::send_error(e, &send.audience))?;
-
-        if !matches!(aud, Audience::Test(_)) {
-            sync::record_send_result(&sent_path, &result).map_err(|e| e.to_string())?;
-        }
-        Ok(result)
+        let uploaded = transfer::readers_uploaded(&app, Path::new(&args.project_path), audience::reaches_imported(&aud));
+        deliver(&client, &args, &aud, uploaded, rejected_emitter(app.clone()), partial_emitter(app.clone()), |send_id| {
+            build_article_send(site_id, send_id, &args, &aud, prepared)
+        })
+        .await
     }
     .await;
     match &outcome {
@@ -1441,14 +1590,51 @@ mod helper_tests {
             left_out: vec![],
             audience_size: Some(120),
             state,
+            days_left: None,
+            held_reason: None,
         };
 
-        sync::record_send_result(&sent, &answer(Some(SendState::Sending))).unwrap();
+        sync::record_send_result(&sent, "s1", &answer(Some(SendState::Sending))).unwrap();
         assert_eq!(storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap().status, SentStatus::InFlight);
 
-        sync::record_send_result(&sent, &answer(None)).unwrap();
+        sync::record_send_result(&sent, "s1", &answer(None)).unwrap();
         let latest = storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap();
         assert_eq!((latest.status, latest.recipient_count), (SentStatus::Confirmed, Some(100)));
+    }
+
+    #[test]
+    fn a_letter_with_a_record_keeps_its_id_and_gets_no_second_line() {
+        let with = |status| Some(SentRecord { status, ..in_flight("s1") });
+        assert!(send_id_for(None, &Audience::All).unwrap().1);
+        for status in [SentStatus::InFlight, SentStatus::Confirmed] {
+            assert_eq!(send_id_for(with(status), &Audience::All).unwrap(), ("s1".to_string(), false));
+        }
+        assert!(send_id_for(with(SentStatus::Unknown), &Audience::All).is_err());
+
+        let (id, line) = send_id_for(with(SentStatus::Confirmed), &Audience::Test("me@example.com".into())).unwrap();
+        assert!(id != "s1" && !line);
+    }
+
+    #[test]
+    fn a_letter_another_computer_is_sending_is_recorded_under_that_send() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sent = tmp.path().join("sent.jsonl");
+        storage::sent_append(&sent, &in_flight("mine")).unwrap();
+        let theirs = SendResult {
+            recipient_count: 100,
+            send_id: "theirs".into(),
+            deduped: false,
+            left_out: vec![],
+            audience_size: Some(1846),
+            state: Some(SendState::Sending),
+            days_left: None,
+            held_reason: None,
+        };
+        sync::record_send_result(&sent, "mine", &theirs).unwrap();
+        // What following the send does once seta reports it sent.
+        storage::sent_confirm(&sent, "theirs", 1846).unwrap();
+        let latest = storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap();
+        assert_eq!((latest.send_id.as_str(), latest.status, latest.recipient_count), ("theirs", SentStatus::Confirmed, Some(1846)));
     }
 
     #[test]
@@ -1470,13 +1656,27 @@ mod helper_tests {
                 .mock("GET", "/api/sites/site-test/email/sends/s1")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{"send_id":"s1","state":"sending","recipient_count":60,"audience_size":120,"attempts":0}"#)
+                .with_body(r#"{"send_id":"s1","article_id":"posts/hello","audience":{"type":"except","value":{"base":{"type":"all"},"addresses":["c@example.com"]}},"state":"sending","days_left":3,"recipient_count":60,"audience_size":1000,"attempts":2,"next_attempt_at":"2026-11-15T10:00:00.000Z"}"#)
                 .create_async()
                 .await;
             let p = email_send_progress(project.clone(), "s1".into()).await.unwrap();
-            assert_eq!((p.state, p.recipient_count), (SendState::Sending, 60));
+            assert_eq!((p.state, p.recipient_count, p.days_left), (SendState::Sending, 60, Some(3)));
             assert_eq!(storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap().status, SentStatus::InFlight);
+            let unfinished = email_unfinished_sends(project.clone()).unwrap();
+            assert_eq!(unfinished.iter().map(|send| send.send_id.as_str()).collect::<Vec<_>>(), ["s1"]);
             sending.remove_async().await;
+
+            let held = server
+                .mock("GET", "/api/sites/site-test/email/sends/s1")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(r#"{"send_id":"s1","state":"failed","held_reason":"60 of 600 addresses bounced","recipient_count":600,"audience_size":1000}"#)
+                .create_async()
+                .await;
+            let p = email_send_progress(project.clone(), "s1".into()).await.unwrap();
+            assert_eq!(p.held_reason.as_deref(), Some("60 of 600 addresses bounced"));
+            assert_eq!(email_unfinished_sends(project.clone()).unwrap().len(), 1, "a restart asks about it again");
+            held.remove_async().await;
 
             server
                 .mock("GET", "/api/sites/site-test/email/sends/s1")
@@ -1486,6 +1686,7 @@ mod helper_tests {
                 .create_async()
                 .await;
             email_send_progress(project.clone(), "s1".into()).await.unwrap();
+            assert!(email_unfinished_sends(project.clone()).unwrap().is_empty());
             std::env::remove_var("MOSS_SETA_URL");
         });
         let latest = storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap();

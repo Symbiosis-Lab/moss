@@ -7,12 +7,12 @@
  * more). Singular like a context menu: opening a new popover closes the live
  * one, and `closeActiveInputPopover` lets a surface tear it down on unmount.
  *
- * Positioning, clamping and dismissal reuse the context-menu primitives so
- * the popover behaves like the menu that opened it.
+ * Dismissal reuses the context menu's helper, so the popover behaves like the
+ * menu that opened it.
  */
 
 import { armOutsideDismiss } from './dismiss-outside';
-import { clampIntoViewport } from './ctx-menu';
+import { mountOverlay, placeOverlay, pointAnchor } from '../overlay-layer';
 
 export interface InputPopoverOptions {
   /** Caption above the field. */
@@ -64,11 +64,8 @@ export function openInputPopover(opts: InputPopoverOptions): InputPopoverHandle 
   errorEl.style.cssText = 'font-size:10px;color:var(--moss-color-danger,#d63031);margin-top:4px;padding:0 2px;display:none';
   overlay.appendChild(errorEl);
 
-  overlay.style.position = 'fixed';
-  overlay.style.left = `${opts.at.x}px`;
-  overlay.style.top = `${opts.at.y}px`;
-  document.body.appendChild(overlay);
-  requestAnimationFrame(() => clampIntoViewport(overlay));
+  mountOverlay(overlay);
+  const placement = placeOverlay(overlay, pointAnchor(opts.at.x, opts.at.y), 'bottom', { align: 'start', gap: 0 });
 
   let closed = false;
   let disarmOutside: (() => void) | null = null;
@@ -80,6 +77,7 @@ export function openInputPopover(opts: InputPopoverOptions): InputPopoverHandle 
       if (closed) return;
       closed = true;
       if (active === handle) active = null;
+      placement.stop();
       overlay.remove();
       document.removeEventListener('keydown', onDocEsc);
       disarmOutside?.();

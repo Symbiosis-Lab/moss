@@ -17,6 +17,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 // ── Mocks (hoisted) ──────────────────────────────────────────────────────────
 
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("../../platform/invoke", () => ({ invoke }));
+
 vi.mock("../../bindings", () => ({
   commands: {
     emailSiteLangs: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
@@ -26,12 +29,13 @@ vi.mock("../../bindings", () => ({
     emailSyncSubscribers: vi.fn().mockResolvedValue({ status: "ok", data: true }),
     emailSubscribersCacheAge: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     emailGetReplyTo: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    readersToAdd: async () => ({ status: 'ok', data: { count: 0, when: 'daily_limit', not_added: [] } }),
     pendingImportMembers: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     newsletterStatus: vi.fn().mockResolvedValue({ status: "ok", data: { service: null, seta: null } }),
     getInstalledPluginConfigs: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
     getIdentity: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     emailRemoveSubscriber: vi.fn(),
-    emailImportSubscribers: vi.fn(),
+    subscriberStatementAvailable: async () => false, emailImportSubscribers: vi.fn(),
     emailSetSubscriberScope: vi.fn(),
     getDeploymentStatus: vi.fn().mockResolvedValue({ status: "ok", data: { has_deployment: true, url: "https://example.mosspub.com" } }),
   },
@@ -168,7 +172,7 @@ describe("SubscribersSection inline errors", () => {
 
   // ── 3. emailRemoveSubscriber error ────────────────────────────────────────
 
-  it("remove failure: writes to inline slot, does NOT call UIUtils.showToast", async () => {
+  it.each(["confirmed", "queued", "uncertain", "held"])("keeps %s removal on its original list and reports errors inline", async (status) => {
     // Render with a subscriber so the Remove button exists.
     (commands.emailListSubscribers as ReturnType<typeof vi.fn>).mockResolvedValue({
       status: "ok",
@@ -176,7 +180,7 @@ describe("SubscribersSection inline errors", () => {
         {
           email: "bob@example.com",
           scope: "en",
-          status: "confirmed",
+          status,
           subscribedAt: new Date().toISOString(),
           legacyPreScope: false,
         },
@@ -184,10 +188,9 @@ describe("SubscribersSection inline errors", () => {
     });
     await (section as any).refresh();
 
-    (commands.emailRemoveSubscriber as ReturnType<typeof vi.fn>).mockResolvedValue({
-      status: "error",
-      error: "not found in DB",
-    });
+    const ipc = await vi.importActual<typeof import("../../bindings")>("../../bindings");
+    vi.mocked(commands.emailRemoveSubscriber).mockImplementation(ipc.commands.emailRemoveSubscriber);
+    invoke.mockReset().mockRejectedValue("not found in DB");
 
     // Simulate the remove button click path.
     const row = container.querySelector<HTMLElement>("tr[data-email]");
@@ -198,6 +201,9 @@ describe("SubscribersSection inline errors", () => {
     // Allow async ops to settle.
     await new Promise((r) => setTimeout(r, 30));
 
+    expect(invoke).toHaveBeenCalledWith("email_remove_subscriber", {
+      projectPath: "/test/project", email: "bob@example.com", local: status === "queued" || status === "uncertain",
+    });
     expect(UIUtils.showToast).not.toHaveBeenCalled();
     const slot = getErrorSlot(container);
     expect(slot).not.toBeNull();

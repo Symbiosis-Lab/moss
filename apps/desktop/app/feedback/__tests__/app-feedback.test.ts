@@ -611,13 +611,45 @@ describe("app-feedback: send-logs confirmation is a one-liner", () => {
     // Rust sends the result as a fresh toast over the spinner's id.
     await deliver("ShowToast", {
       what: "Logs sent: LOG-WXYZ-0001", severity: "ShippedDegraded", ack: true, actions: null,
-      duration: "5000", persistent: false, dismissible: true, id: "send-logs", dot: "green",
+      duration: null, persistent: true, dismissible: null, id: "send-logs", dot: "green",
     });
 
     const toast = container.querySelector('[data-toast-id="send-logs"]')!;
     expect(toast.querySelector(".moss-toast-message .moss-copy-btn")).not.toBeNull();
     // `.moss-toast-actions` is grid-row 2 — its presence IS the second line.
     expect(toast.querySelector(".moss-toast-actions")).toBeNull();
+  });
+
+  test("the app ticket remains copyable after ten seconds and closes on request", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      await mountAppFeedback("preview");
+      const open = (folder_path: string) => {
+        for (const cb of mockPlainListeners.get("build-config-changed") ?? []) cb({ payload: { folder_path } });
+      };
+      open("/first");
+      await deliver("ShowToast", {
+        what: "Sending logs…", severity: "ShippedDegraded", ack: true, actions: null,
+        duration: null, persistent: true, dismissible: null, id: "send-logs", dot: "yellow",
+      });
+      open("/next");
+      await deliver("ShowToast", {
+        what: "Logs sent: TICKET-9", severity: "ShippedDegraded", ack: true, actions: null,
+        duration: null, persistent: true, dismissible: null, id: "send-logs", dot: "green",
+      });
+      open("/next");
+      await vi.advanceTimersByTimeAsync(10000);
+      container.querySelector<HTMLButtonElement>(".moss-copy-btn")!.click();
+      expect(writeText).toHaveBeenCalledWith("TICKET-9");
+      container.querySelector<HTMLButtonElement>(".moss-toast-close")!.click();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(container.textContent).not.toContain("TICKET-9");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   test("a ShowToast with an inline_link renders the host link (generic wire shape)", async () => {

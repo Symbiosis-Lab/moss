@@ -74,7 +74,6 @@ pub mod reason;
 pub use reason::BuildReason;
 pub mod cloud_ledger;
 pub(crate) mod cloud_prefetch;
-pub mod cloud_provider;
 pub mod cloud_readiness;
 pub mod icloud;
 pub mod markdown;
@@ -537,7 +536,7 @@ fn collect_native_slots_for_documents(
     }
     let channels_config = crate::plugins::discovery::get_channels_config(folder_path)
         .unwrap_or_default();
-    let email_channel_installed = channels_config.is_installed("email");
+    let email_footer = channels_config.email_footer();
     let matters_domain = crate::build::features::comment::resolve_matters_domain(
         &crate::build::site_config::resolve_environment(folder_path),
         None,
@@ -554,9 +553,9 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_footer={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
-        email_channel_installed,
+        email_footer,
         comments_enabled,
         cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
@@ -601,7 +600,7 @@ fn collect_native_slots_for_documents(
         || services_config.email.is_some()
         || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
-        || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
+        || crate::build::features::should_inject_subscribe_assets(&pages, email_footer)
         || has_footer_file
         || crate::build::footer::has_cached_folder_slots(folder_path)
         || pages.iter().any(|p| !p.features.block_assets.is_empty()))
@@ -630,7 +629,7 @@ fn collect_native_slots_for_documents(
     crate::build::features::generate_native_slots(
         &services_config,
         folder_path,
-        email_channel_installed,
+        email_footer,
         &matters_domain,
         &native_article_map,
         &pages,
@@ -914,13 +913,14 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // CRITICAL (C3 / regression cce38aa0fc): in GUI mode the preview SERVER
     // reads the app-MANAGED cell, so the build must run against that SAME Arc —
     // otherwise showing staging at build completion writes a disconnected Arc
-    // the server never sees. Share the managed Arc (GUI) or a fresh one (CLI).
-    // The CLI case is NOT "no live server" — `moss build --serve` runs one here,
-    // so the fresh Arc is handed to `start_preview_server` below.
+    // the server never sees. Share the managed Arc (GUI), else the one this
+    // folder's server already reads (a CLI rebuild), else a fresh one, which the
+    // CLI's first build hands to the server it starts below.
     let shared_dir = config
         .host
         .site_dir
         .clone()
+        .or_else(|| crate::build::lifecycle::served_cell(&lifecycle_paths))
         .unwrap_or_else(|| crate::moss_paths::Served::of(&lifecycle_paths, initial_serve_dir.clone()).into_cell());
     let standalone_state = SiteDirectoryState { current_dir: shared_dir };
     // Points the cell here only if it names nothing or another folder: every
@@ -990,6 +990,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     // Below the server launch: a serving build that stops has already put the
     // sealed generation on screen.
+    use incremental_gates::AtEntry;
     let at_entry = match incremental_gates::stop_at_entry(config, pass, &mut last_seal, options.clone(), port_now()).await {
         Ok(outcome) => return Ok(outcome),
         Err(at_entry) => at_entry,
@@ -1009,7 +1010,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         crate::system::build_records::records().install_publish_preflight(
             &folder_path, types::PublishPreflightProjection {
                 build_generation, missing_references: Vec::new(), unresolved_inputs: evidence.unresolved_structural(),
-                drafts_linked: Vec::new(), remote_pictures: Vec::new(),
+                drafts_linked: Vec::new(), remote_pictures: Vec::new(), unlinked_folders: Vec::new(),
             },
         );
         if matches!(&failure, scan::scan::ScanFailure::Storage(unavailable) if unavailable.pending.is_some()) {
@@ -1039,75 +1040,33 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     drop(_scan_trace);
 
-    // Derive plugin wait behavior from PluginMode
     let skip_plugins = matches!(pass.plugins, PluginMode::Skip);
     let skip_process = matches!(pass.plugins, PluginMode::SlotsOnly);
-
-    // Honor PluginMode::NonBlocking's contract ("Fire process hooks, don't wait
-    // — preview mode") on the LIVE-PREVIEW path (NonBlocking + a running server).
-    // There the process hook (e.g. the whole Matters sync, minutes long) runs
-    // DETACHED: the first build below paints immediately on pre-hook content and
-    // the file watcher fills articles in progressively as the download lands —
-    // instead of the preview sitting blank until the entire sync finishes and
-    // then dumping every article at once.
-    //
-    // Everything else still AWAITS inline:
-    //  - Blocking (moss build / publish): derivations and the enhance hook
-    //    must read complete process output
-    //    (e.g. comment.json). The detached path preserves this via the file
-    //    watcher — its final debounce batch re-runs the pipeline (enhance
-    //    included) on the complete on-disk output (see the detached branch below).
-    //  - A NonBlocking build with no server (rare, non-preview) stays one-shot.
-    let detach_process =
-        matches!(pass.plugins, PluginMode::NonBlocking) && config.start_server;
-    let wait_process = !detach_process;
-
-    // Execute process hooks (unless plugins are skipped or SlotsOnly).
-    // SlotsOnly skips process hooks — they fetch external data (e.g., Matters sync)
-    // and should only run on the initial build, not on every file-edit rebuild.
-    // Whether plugins run is a Config decision, never a routing fork:
-    // a missing `AppHandle` is not a licence to build a plugin-less site behind
-    // the user's back. The process path needs no app.
-    let process_hooks_handle: Option<crate::build::ports::spawner::Joining> =
-        if !skip_plugins && !skip_process {
-            Some(spawn_process_hooks(
-                &folder_path,
-                config.host.plugins.clone(),
-                &*config.host.spawner,
-                project_info.clone(),
-                if detach_process { crate::plugins::hook_state::AskedBy::Person } else { crate::plugins::hook_state::AskedBy::Build },
-            ))
-        } else { None };
-
-    if let Some(handle) = process_hooks_handle {
-        if wait_process {
-            let _trace = PhaseTrace::start("process_hooks_await");
-            // Blocking build: wait for the hook, so derivations and the enhance
-            // hook read its complete output under `.moss/`.
-            let await_start = std::time::Instant::now();
-            progress::announce_process_hook_wait(&config.progress, port_now());
-            if let Err(e) = handle.await {
-                log::info!("process hook task failed: {}", e);
-            }
-            let waited_ms = await_start.elapsed().as_millis();
-            progress::announce_process_hook_done(&config.progress, waited_ms, port_now());
-            // This build renders what the hook wrote under `.moss/`, so it
-            // proves from a measurement taken after it.
-            last_seal.remeasure(config.source(), options);
-        } else {
-            // Live preview (NonBlocking + running server): honor the contract —
-            // do NOT await. `spawn_process_hooks` already runs the hook in its
-            // own detached task, and dropping a `Spawner::spawn` handle detaches
-            // rather than aborts (the underlying runtime aborts only via an
-            // explicit `.abort()`), so dropping it here lets the run complete. The first build below paints the
-            // shell immediately; the file watcher then rebuilds as the hook's
-            // output lands, and its FINAL batch re-runs the enhance hook on the
-            // COMPLETE process output — the watcher watches `.moss/data/social/`,
-            // where a build-started hook writes its comment data.
-            // This preserves the invariant that made Blocking await, without
-            // blocking the preview on the entire sync.
+    if !skip_plugins && !skip_process {
+        use crate::plugins::hook_state::AskedBy;
+        // Only live preview can let the watcher pick up a hook's writes later.
+        let detach = matches!(pass.plugins, PluginMode::NonBlocking) && config.start_server;
+        // Preview still starts the person-triggered sync. A checked one-shot pass has no hooks.
+        let handle = (config.start_server || at_entry == AtEntry::Bypassed).then(|| spawn_process_hooks(
+            &folder_path, config.host.plugins.clone(), &*config.host.spawner, project_info.clone(),
+            if detach { AskedBy::Person } else { AskedBy::Build },
+        ));
+        if detach {
             log::info!("[diag] preview-wait: process hooks detached — preview paints now, watcher fills as sync lands");
             drop(handle);
+        } else {
+            let _trace = PhaseTrace::start("process_hooks_await");
+            let await_start = std::time::Instant::now();
+            progress::announce_process_hook_wait(&config.progress, port_now());
+            if let Some(handle) = handle {
+                last_seal.invalidate_sources();
+                if let Err(e) = handle.await {
+                    log::info!("process hook task failed: {}", e);
+                }
+            }
+            progress::announce_process_hook_done(&config.progress, await_start.elapsed().as_millis(), port_now());
+            // Discovery can change .moss even without a hook.
+            last_seal.measure_moss(config.source(), options);
         }
     }
 
@@ -1219,7 +1178,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // having gone three months with no implementation in any plugin, bundled
     // or WIP.
     let listing_host = (!skip_plugins).then(|| crate::build::emit::listing_style::ListingHost::new(&config.host.plugins, &folder_path));
-    let refresh_comments_first = config.exits_after_build && !skip_process && at_entry == incremental_gates::AtEntry::Build { comments_refreshed: false };
+    let refresh_comments_first = config.exits_after_build && !skip_process && at_entry != AtEntry::Build { comments_refreshed: true };
     let make_slot_resolver = |folder_path_for_slots: String,
                               cached_domain_config_for_slots: crate::config::deployment::DomainDeploymentConfig,
                               project_structure_for_slots: ProjectStructure|
@@ -1340,7 +1299,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let seal_evidence = crate::build::inputs::SealEvidence::of_render(&folder_path, !cancelled && unresolved_inputs.is_empty() && unready_derivations.pending == 0, &missing_references, &drafts_linked, &remote_pictures);
     crate::system::build_records::records().install_publish_preflight(
         &folder_path,
-        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures },
+        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures, unlinked_folders: scan::sort_inference::unlinked_folders(&build_documents) },
     );
 
     // Beside the other seal-time gate records: how many derived-text blocks
@@ -2077,7 +2036,7 @@ async fn advertise_sealed(
     // here because it is the only thing in this phase that needs one — see
     // `degrade::repair_staged_html` for the four sources and why their order
     // is what it is.
-    let (mut presence_verdict, rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
+    let (mut presence_verdict, mut rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
         mp,
         stage_dir,
         &mut sealed,
@@ -2110,19 +2069,17 @@ async fn advertise_sealed(
             }
         }
     }
-    let selected_preview_ready = selected_requirement.as_ref().is_some_and(|requirement| {
-        sealed.preview_readiness_with_outputs(requirement, stage_dir)
-            == crate::build::manifest::PreviewReadiness::Usable
+    let revealed = render.as_ref().zip(selected_requirement.as_ref()).filter(|(render, request)| {
+        sealed.preview_readiness_with_outputs(request, stage_dir) == crate::build::manifest::PreviewReadiness::Usable
+            && render.reveal_if_latest()
     });
-    let revealed = active_session.is_some()
-        && selected_preview_ready
-        && render.as_ref().is_some_and(crate::build::lifecycle::Render::reveal_if_latest);
-    if revealed {
+    if let Some((render, request)) = revealed {
+        rewritten.extend(render.restored_output(&request.url_path, sealed.site_hashes_view()));
         if ports.events.shell_listening()
             && crate::build::cloud_readiness::take_gate(folder_path)
         {
             let remaining = sealed.unresolved_inputs().len();
-            let provider = crate::build::cloud_provider::detect_from_path(mp.project_root());
+            let provider = crate::build::cloud_readiness::provider::detect_from_path(mp.project_root());
             ports.events.cloud_sync(&crate::build::ports::reporter::CloudSync {
                 folder: folder_path,
                 phase: "home_ready",
@@ -2229,7 +2186,7 @@ async fn advertise_sealed(
     // A render revealed only now announced nothing yet, so every change counts.
     // Staging is what the preview serves, whatever the ship verdict. A render
     // the preview never serves sends none.
-    if sealed.was_shown() || revealed {
+    if sealed.was_shown() || revealed.is_some() {
         let changed = watch::changed_after_show(view, &previous_hashes.unwrap_or_default(), |key| sealed.landed_after_show(key), rewritten);
         if !changed.is_empty() {
             let mut event = crate::types::events::FileChangeEvent::new();

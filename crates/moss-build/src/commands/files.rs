@@ -212,6 +212,9 @@ pub struct SaveEditorContentArgs {
     pub expected_hash: String,
     #[serde(default)]
     pub keep_displaced: bool,
+    /// The `order` the page was read with; a field put back returns to its place.
+    #[serde(default)]
+    pub order: Vec<String>,
 }
 
 /// Writes the page if the disk still holds `expected_hash`, or merges what
@@ -220,9 +223,9 @@ pub async fn save_editor_content(
     host: &dyn CommandHost,
     a: SaveEditorContentArgs,
 ) -> Result<crate::editor::content::SaveResult, String> {
-    let path = lossy(&resolve(host, &a.file_path)?);
+    let path = lossy(&super::resolve_document(host, &a.file_path)?);
     let r = host.saving(&path, &mut || {
-        crate::editor::content::persist_editor_content(&path, &a.frontmatter, &a.body, &a.expected_hash, a.keep_displaced)
+        crate::editor::content::persist_editor_content(&path, &a.frontmatter, &a.body, &a.expected_hash, a.keep_displaced, &a.order)
     })?;
     if matches!(r, crate::editor::content::SaveResult::Saved { .. }) {
         host.changed(super::Change::Wrote(std::path::Path::new(&path)));

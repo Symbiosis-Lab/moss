@@ -15,7 +15,7 @@
 
 import { lookupAsset } from './asset-registry.generated';
 
-export type EditorFileType = 'markdown' | 'html' | 'javascript' | 'css' | 'json' | 'toml' | 'plain';
+export type EditorFileType = 'markdown' | 'html' | 'javascript' | 'css' | 'json' | 'toml' | 'csv' | 'plain';
 
 export function detectFileType(filePath: string): EditorFileType {
   const ext = filePath.split('.').pop()?.toLowerCase();
@@ -26,6 +26,7 @@ export function detectFileType(filePath: string): EditorFileType {
     case 'css': return 'css';
     case 'json': return 'json';
     case 'toml': return 'toml';
+    case 'csv': return 'csv';
     default: return 'plain';
   }
 }

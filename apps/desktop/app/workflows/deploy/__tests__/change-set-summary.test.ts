@@ -18,6 +18,7 @@ function counts(overrides: Partial<CompositionCounts> = {}): CompositionCounts {
     restyled: 0,
     flatUpload: 0,
     flatRemove: 0,
+    assets: 0,
     removedAssets: 0,
     removedAddresses: 0,
     ...overrides,
@@ -70,20 +71,20 @@ describe("formatChangeSetTooltip", () => {
     // With no counts to report, the tooltip says what the button will do
     // and where it will send the site.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), false, "seta"),
-    ).toBe("Publish new site to seta");
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), false, "moss hosting"),
+    ).toBe("Publish new site to moss hosting");
 
     // The two causes are NOT the same sentence. Only one of them is a new
     // site; calling a year-old site "new" because this laptop has not seen it
     // would be false in the one direction the author cannot correct here.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), true, "seta"),
-    ).toBe("Publish to seta");
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), true, "moss hosting"),
+    ).toBe("Publish to moss hosting");
 
     // A nonzero flatUpload means the server DID answer, so it takes the
     // ordinary degraded phrasing rather than the no-record sentence.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 3 }), false, "seta"),
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 3 }), false, "moss hosting"),
     ).not.toContain("Publish new site to");
 
     // A classified all-zero set genuinely IS the "nothing will change" claim
@@ -135,6 +136,13 @@ describe("formatChangeSetTooltip", () => {
     // Same answer with a prior generation — the removals are the whole change
     // either way, so the flag does not move it.
     expect(formatChangeSetTooltip(removalOnly, true)).toBe("3 to remove");
+  });
+
+  test("a change no page shows is named by its files", () => {
+    expect(formatChangeSetTooltip(counts({ assets: 1 }))).toBe("1 file to upload");
+    expect(formatChangeSetTooltip(counts({ assets: 2, removedAssets: 1 }))).toBe("2 files to upload · 1 to remove");
+    // A page edit already says what publishing is for; the files it drags along stay out.
+    expect(formatChangeSetTooltip(counts({ edited: 1, assets: 1847 }))).toBe("1 edited");
   });
 
   test("a removal-only publish is not reported as nothing to publish", () => {
@@ -228,6 +236,7 @@ describe("formatUploadingTooltip — the same numbers, in the present tense", ()
     // "0 files uploading" would be a claim, and a false one.
     expect(formatUploadingTooltip(counts())).toBe("Publishing…");
     expect(formatUploadingTooltip(counts({ removedAssets: 2 }))).toBe("2 removing");
+    expect(formatUploadingTooltip(counts({ assets: 1 }))).toBe("1 file uploading");
   });
 
   test("the running publish's own numbers outrank the forecast", () => {
@@ -276,6 +285,10 @@ describe("isNothingToPublish", () => {
     for (const key of ["added", "edited", "deleted", "restyled"] as const) {
       expect(isNothingToPublish(counts({ [key]: 1 }))).toBe(false);
     }
+  });
+
+  test("a changed file with no page behind it counts", () => {
+    expect(isNothingToPublish(counts({ assets: 1 }))).toBe(false);
   });
 
   test("assets leaving the site count, even when no page changed", () => {

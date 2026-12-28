@@ -120,7 +120,7 @@ fn availability_fixed_capacity_is_ten_native_calls_and_deduplicates_wedges() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     *gate.0.lock().unwrap() = true;
     gate.1.notify_all();
-    wait_until(|| pool.snapshot().in_flight == 0 && pool.snapshot().waiting == 0);
+    wait_until(|| { let snapshot = pool.snapshot(); snapshot.in_flight == 0 && snapshot.waiting == 0 });
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn availability_returned_refusals_yield_workers_to_a_healthy_third_operation() {
     while !healthy.load(Ordering::SeqCst) && start.elapsed() < Duration::from_millis(250) { std::thread::sleep(Duration::from_millis(1)); }
     let progressed_before_release = healthy.load(Ordering::SeqCst);
     release.store(true, Ordering::SeqCst);
-    wait_until(|| pool.snapshot().in_flight == 0 && pool.snapshot().waiting == 0);
+    wait_until(|| { let snapshot = pool.snapshot(); snapshot.in_flight == 0 && snapshot.waiting == 0 });
     assert!(progressed_before_release, "returned provider errors must yield both reserved workers");
 }
 
@@ -328,13 +328,12 @@ fn availability_deferred_operation_hard_failure_wakes_its_owner() {
     });
     let result = await_operation_in(&pool, root.path(), OperationPolicy::SourceWalk, true, Duration::from_millis(20), session.owner(), &|| {}, operation.clone());
     assert_eq!(result.unwrap_err().pending, Some(Settled::TimedOut));
-    wait_until(|| pool.snapshot().in_flight == 0 && pool.snapshot().waiting == 0);
-    let arrivals = pool.take_structural_arrivals(root.path());
-    assert_eq!(arrivals.wake_count(), 1, "a terminal hard error must settle prior Pending");
-    let event = receive.recv_timeout(Duration::from_secs(1)).unwrap();
+    let event = receive.recv_timeout(2 * super::super::POLL_INTERVAL + Duration::from_secs(2)).unwrap();
     assert!(matches!(event, crate::types::events::MossEvent::SourceStructureSettled {
         folder_path, path, outcome: crate::types::events::SourceStructureOutcome::Failed,
     } if folder_path == root.path().to_string_lossy() && path == root.path().to_string_lossy()));
+    let arrivals = pool.take_structural_arrivals(root.path());
+    assert_eq!(arrivals.wake_count(), 1, "a terminal hard error must settle prior Pending");
     let resumed = await_operation_in(&pool, root.path(), OperationPolicy::SourceWalk, true, Duration::from_secs(1), session.owner(), &|| panic!("hard errors never wait"), operation).unwrap_err();
     assert_eq!(resumed.pending, None);
     assert_eq!(resumed.failure.raw_os_error(), Some(libc::EACCES));

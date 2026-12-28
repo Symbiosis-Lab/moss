@@ -81,7 +81,7 @@ function replaceLinkDestination(view: EditorView, at: number, target: string, in
 /** Replace the path, only if it still reads what it read when the card was
  *  built: the reference form is fetched first, and the author may have typed
  *  meanwhile. */
-function replaceImagePath(view: EditorView, path: { from: number; to: number }, target: string, insert: string): void {
+function replacePath(view: EditorView, path: { from: number; to: number }, target: string, insert: string): void {
   if (path.to > view.state.doc.length || view.state.doc.sliceString(path.from, path.to) !== target) return;
   view.dispatch({ changes: { ...path, insert } });
 }
@@ -105,7 +105,7 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
     label: t('problem.fix_use', { ref: root ? toRelative(absolutePath, root) : baseName(absolutePath) }),
     run: async (view) => {
       const ref = await refForPath(absolutePath);
-      if (ref) replaceImagePath(view, path, target, ref);
+      if (ref) replacePath(view, path, target, ref);
     },
   }] : []);
   const useCandidates = (): CardAction[] =>
@@ -124,13 +124,10 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
       fixes: useCandidates(),
     };
   }
-  const provenance = env.resolved?.provenance;
-  if (env.resolved && provenance === 'case-mismatch') {
+  // A path found by search, or from the folder's root, publishes correctly and is no problem.
+  if (env.resolved?.provenance === 'case-mismatch') {
     const name = baseName(env.resolved.absolute_path);
     return { ...base, consequence: 'warns', sentence: t('problem.image_case', { name }), fixes: useFile(env.resolved.absolute_path) };
-  }
-  if (env.resolved && provenance === 'separator-fallback') {
-    return { ...base, consequence: 'warns', sentence: t('problem.image_separator'), fixes: useFile(env.resolved.absolute_path) };
   }
   return null;
 }
@@ -164,19 +161,38 @@ function linkProblem(env: Envelope, target: string, from: number, to: number, co
 export function referenceProblems(state: EditorState, inputs: ProblemInputs): { problems: Problem[]; answered: Array<{ from: number; to: number }> } {
   const problems: Problem[] = [];
   const answered: Array<{ from: number; to: number }> = [];
-  for (const { target, from, to, nodeFrom, nodeTo } of extractImageTargets(state)) {
-    const env = target ? inputs.resolvedCache.get(target, true) : undefined;
-    if (!env) continue;
-    answered.push({ from, to });
-    const problem = imageProblem(env, target, { from, to }, { from: nodeFrom, to: nodeTo }, inputs);
-    if (problem) problems.push(problem);
-  }
-  for (const { target, from, to, nodeFrom, nodeTo } of extractLinkTargets(state)) {
-    const env = target ? inputs.resolvedCache.get(target, false) : undefined;
-    if (!env) continue;
-    answered.push({ from, to });
-    const problem = linkProblem(env, target, from, to, { from: nodeFrom, to: nodeTo }, inputs);
-    if (problem) problems.push(problem);
+  for (const embed of [true, false]) {
+    const targets = embed ? extractImageTargets(state) : extractLinkTargets(state);
+    for (const { target, wiki, from, to, nodeFrom, nodeTo } of targets) {
+      const env = target ? inputs.resolvedCache.get(target, embed, wiki) : undefined;
+      if (!env) continue;
+      const construct = { from: nodeFrom, to: nodeTo };
+      // Other files, found or missing, carry candidates too and are reported below.
+      const note = wiki && !env.resolved && (env.kind.kind === 'transclusion' || env.kind.kind === 'link');
+      const shown = note ? env.candidates[0] : undefined;
+      if (shown) {
+        // A wiki alias is display text. Mark and edit the destination the pointer acts on.
+        const site = !embed && referenceSiteAt(state, nodeFrom);
+        const path = site ? { from: site.targetFrom, to: site.targetTo } : { from, to };
+        answered.push(path);
+        const hash = target.indexOf('#');
+        const fragment = hash < 0 ? '' : target.slice(hash);
+        problems.push({
+          ...path, construct, title: target, consequence: 'warns',
+          sentence: t(env.candidates.length > 1 ? 'problem.note_ambiguous' : 'problem.note_folder', { winner: shown }),
+          fixes: env.candidates.map((candidate) => ({
+            label: t('problem.fix_use', { ref: candidate }),
+            run: (view) => replacePath(view, path, target, `/${candidate}${fragment}`),
+          })),
+        });
+        continue;
+      }
+      answered.push({ from, to });
+      const problem = embed
+        ? imageProblem(env, target, { from, to }, construct, inputs)
+        : linkProblem(env, target, from, to, construct, inputs);
+      if (problem) problems.push(problem);
+    }
   }
   return { problems, answered };
 }

@@ -177,7 +177,7 @@ pub(crate) fn plain_folders(root: &Path) -> PlainFolders {
 }
 
 /// The pages a build of `root` scans, in its walk's order.
-fn site_pages(root: &Path, plain: &PlainFolders) -> Vec<FileInfo> {
+pub(crate) fn site_pages(root: &Path, plain: &PlainFolders) -> Vec<FileInfo> {
     let walk = classify::SiteWalk::new(root, plain);
     walkdir::WalkDir::new(root).sort_by(nfc_name_order).into_iter()
         .filter_entry(|e| walk.left_out(e).is_none())

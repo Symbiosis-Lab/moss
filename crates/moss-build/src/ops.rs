@@ -217,8 +217,9 @@ impl BuildArgs {
 }
 
 /// The last line of a build that ends: the folder to upload, for a person
-/// on stderr and, under `--json`, as `{"output": ...}` on stdout.
-fn report_output(folder: &str, json: bool, unwritten: bool, code: i32) -> i32 {
+/// on stderr and, under `--json`, as `{"output": ..., "problems": [...]}` on
+/// stdout, each problem the line stderr printed for it.
+fn report_output(folder: &str, json: bool, problems: &[String], unwritten: bool, code: i32) -> i32 {
     let paths = crate::moss_paths::MossPaths::new(std::path::Path::new(folder));
     let generation = paths.current_generation_id().ok().filter(|_| !unwritten);
     let output = match generation.map(|id| crate::build::manifest::public_output::public_output(&paths, &id)).transpose() {
@@ -227,7 +228,7 @@ fn report_output(folder: &str, json: bool, unwritten: bool, code: i32) -> i32 {
     };
     match (output, json) {
         (Some(output), true) => {
-            println!("{}", serde_json::json!({ "output": output }));
+            println!("{}", serde_json::json!({ "output": output, "problems": problems }));
             code
         }
         (Some(output), false) => {
@@ -352,7 +353,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
         // and the watcher's admission probe all reach for it to take the
         // per-folder stage-write lock. `--serve --watch` — the one CLI shape
         // with concurrent builds — is exactly the shape that needs it.
-        let session = crate::system::folder_session::registry().open(std::path::Path::new(&run.folder_path)).await;
+        let mut session = crate::system::folder_session::registry().open(std::path::Path::new(&run.folder_path)).await;
         // A watched folder's encodes share the folder-open core budget from the
         // first build on, though the watch itself starts only after that build.
         if run.flags.serve && run.flags.watch {
@@ -376,7 +377,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
             let on_conflict = if run.flags.watch { serve::ownership::OnConflict::StandBy } else { serve::ownership::OnConflict::Refuse };
             let yield_notify = yield_requested.clone();
             let host_serve = std::mem::take(&mut run.serve);
-            let watch_root = watch::headless::absolute_watch_root(&run.folder_path);
+            let watch_root = run.folder_path.clone();
             let launch: Arc<dyn Fn(String, Option<crate::moss_paths::ServedCell>) -> crate::build::ServerFuture + Send + Sync> =
                 Arc::new(move |moss_dir, cell| {
                 let slot = slot.clone();
@@ -447,6 +448,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 // The build that exits writes its site before the pipeline
                 // returns, so the record is final here.
                 let unwritten = exits_after_build && crate::system::build_records::records().last_build_failed(&run.folder_path);
+                let problem_lines = crate::build::cli_output::printed_since_take();
                 let problems = finish_cli_build(&msg, &run.folder_path, run.flags.strict, unwritten);
                 let missing_packs = crate::system::build_records::records().pack_misses(&run.folder_path);
                 for file in &missing_packs {
@@ -523,10 +525,16 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                                     break;
                                 }
                                 let Some(launch) = &launch_server_fn else { break };
+                                // Stopping the watch cancelled the session: on it no sweep runs
+                                // and no build reaches the preview.
+                                session = crate::system::folder_session::registry().open(folder).await;
                                 // The stop dropped the worker; the server records its port on the new one.
                                 watch::headless::register_worker(&run.folder_path, &session, &run.host_ports, watch_plugins);
-                                let moss_dir = crate::moss_paths::MossPaths::new(folder).root().to_string_lossy().into_owned();
-                                match launch(moss_dir, None).await {
+                                // Rebuilds move the adopted cell, so the new server must serve from it.
+                                let paths = crate::moss_paths::MossPaths::new(folder);
+                                let cell = crate::moss_paths::Served::initial(&paths).into_cell();
+                                let _ = crate::build::lifecycle::adopt_server(&paths, &cell);
+                                match launch(paths.root().to_string_lossy().into_owned(), Some(cell)).await {
                                     // The port can differ from the first one, and a host reads this line to find the page.
                                     Ok(port) => cli_eprintln!("{}", serve::ownership::preview_ready_line(&format!("http://localhost:{port}"))),
                                     Err(e) => {
@@ -548,7 +556,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 } else {
                     0
                 };
-                if exits_after_build { report_output(&run.folder_path, run.flags.json, unwritten, code) } else { code }
+                if exits_after_build { report_output(&run.folder_path, run.flags.json, &problem_lines, unwritten, code) } else { code }
             }
             Err(e) => report_failure(&e, run.flags.json),
         }

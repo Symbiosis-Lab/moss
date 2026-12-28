@@ -49,6 +49,57 @@ describe('ChipBar', () => {
     document.body.innerHTML = '';
   });
 
+  test('Tab reaches every chip in reading order, then the add button, and Enter opens the one it is on', () => {
+    const { store } = makeStore({ title: 'One', draft: false, subtitle: 'Two' });
+    const bar = new ChipBar(makeSchema({ title: { type: 'string' }, draft: { type: 'boolean' }, subtitle: { type: 'string' } }), store);
+    bar.render(container);
+    const shown = [...container.querySelectorAll<HTMLElement>('.chip')];
+    const tabStops = [...container.querySelectorAll<HTMLElement>('*')].filter((el) => el.tabIndex >= 0);
+    expect(shown).toHaveLength(3);
+    expect(tabStops).toEqual([...shown, container.querySelector('.chip-unified-btn')]);
+
+    const title = tabStops.find((el) => el.dataset.key === 'title')!;
+    title.focus();
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.querySelector<HTMLInputElement>('.pop .pop-input')?.value).toBe('One');
+  });
+
+  test('a chip given the keyboard answers Enter and keeps it across a redraw; without the chip, the add button takes it', () => {
+    const { store } = makeStore({ title: 'One', draft: false });
+    const bar = new ChipBar(makeSchema({ title: { type: 'string' }, draft: { type: 'boolean' } }), store);
+    bar.render(container);
+    bar.focusField('draft');
+    const first = document.activeElement as HTMLElement;
+    expect(first.dataset.key).toBe('draft');
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(store.getValues().draft).toBe(true);
+    expect(document.activeElement).not.toBe(first);
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('draft');
+    bar.focusField('access');
+    expect(document.activeElement).toBe(container.querySelector('.chip-unified-btn'));
+  });
+
+  test.each(['Escape', 'Enter'])('a chip opened with Enter and closed with %s has the keyboard again; a click elsewhere leaves it there', async (key) => {
+    const { store } = makeStore({ title: 'One' });
+    const bar = new ChipBar(makeSchema({ title: { type: 'string' } }), store);
+    bar.render(container);
+    const press = (k: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    const open = async () => {
+      bar.focusField('title');
+      press('Enter');
+      await vi.waitFor(() => expect(document.activeElement?.closest('.pop')).not.toBeNull());
+    };
+    await open();
+    press(key);
+    expect(document.querySelector('.pop')).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('title');
+    await open();
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await vi.waitFor(() => expect(document.querySelector('.pop')).toBeNull());
+    expect(document.activeElement).toBe(document.body);
+  });
+
   test('only renders chips for schema fields that have values', () => {
     const schema = makeSchema({
       title: { type: 'string', widget: 'text-input', priority: 10 },

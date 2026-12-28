@@ -20,6 +20,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash } from './disk-hash';
 
 // As editor.html does: the desktop's host record, then the editor. After a
@@ -69,6 +70,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
     copyFilesToProject: vi.fn(),
   };
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -161,6 +163,7 @@ function resetMocks(): void {
   mockCommands.copyFilesToProject.mockReset();
   mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {} } });
   MockChipBar.mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -256,6 +259,8 @@ async function invokeFlush(token = 'tok-1'): Promise<boolean | undefined> {
   return (done!.payload as { ok?: boolean }).ok;
 }
 
+await loadEditorOnce();
+
 describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -287,6 +292,62 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
     expect(await invokeFlush()).toBe(true);
 
     expect(JSON.stringify(mockCommands.saveEditorContent.mock.calls)).toContain('/ide');
+  });
+
+  test('a link typed in an open field is saved by the flush', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockImplementation(() => {
+      MockChipBar.mock.calls.at(-1)![1].setField('link', 'https://example.org/new', { immediate: true });
+      return true;
+    });
+
+    expect(await invokeFlush()).toBe(true);
+    expect(mockCommands.saveEditorContent.mock.calls.at(-1)![1]).toMatchObject({ link: 'https://example.org/new' });
+  });
+
+  test('a typed link that cannot be saved stops the first close, and only that one', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockReturnValueOnce(false);
+
+    expect(await invokeFlush()).toBe(false);
+    expect(await invokeFlush()).toBe(true);
+  });
+
+  describe.each([
+    ['hidden', ['hide']],
+    ['hidden after losing focus', ['blur', 'hide']],
+  ])('a window %s with a link in it that cannot be saved', (_how, events) => {
+    test('refuses the close, says what was not saved, and leaves the file its address', async () => {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+      const { ChipBar } = await vi.importActual<typeof import('../chip-bar')>('../chip-bar');
+      const schema = { frontmatter: { fields: { form: { widget: 'text-input', type: 'string', format: 'url' } } } };
+      type Args = ConstructorParameters<typeof ChipBar>;
+      MockChipBar.mockImplementation(((_schema: Args[0], ...rest: unknown[]) =>
+        new ChipBar(schema as unknown as Args[0], ...(rest as [Args[1]]))) as never);
+      mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {}, unread: [] } } as never);
+      document.body.insertAdjacentHTML('beforeend', '<div id="moss-toast-container"></div>');
+      await boot();
+      const store = MockChipBar.mock.calls.at(-1)![1];
+      store.setField('form', 'https://example.org/apply', { immediate: true });
+      document.querySelector<HTMLElement>('.chip[data-key="form"]')!.click();
+      const input = document.querySelector<HTMLInputElement>('.pop .pop-input')!;
+      input.value = 'https://example.org/my form';
+      input.dispatchEvent(new Event('input'));
+      await new Promise((armed) => setTimeout(armed));
+
+      for (const event of events) {
+        if (event === 'blur') window.dispatchEvent(new Event('blur'));
+        else {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      }
+
+      expect(await invokeFlush()).toBe(false);
+      expect(document.querySelector('.moss-toast')?.textContent).toContain('https://example.org/my form');
+      expect(store.getValues().form).toBe('https://example.org/apply');
+      expect(await invokeFlush()).toBe(true);
+    });
   });
 
   test('a window blur saves and leaves a pending insert pending', async () => {

@@ -8,6 +8,7 @@
  */
 
 import { suppressTooltips } from "../../components/tooltip";
+import { mountOverlay } from "../overlay-layer";
 
 export abstract class BaseModal {
   /**
@@ -156,8 +157,8 @@ export abstract class BaseModal {
     this.wireAriaLabel();
 
     // Append to DOM
-    document.body.appendChild(this.backdrop);
-    document.body.appendChild(this.container);
+    mountOverlay(this.backdrop);
+    mountOverlay(this.container);
 
     // Show
     this.backdrop.classList.add("visible");

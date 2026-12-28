@@ -258,8 +258,8 @@ fn resolve_url(href: &str, origin: &Option<String>) -> String {
     }
 }
 /// `build.nosync/cache/link-meta/`: entries written before the fetched half
-/// moved into the site folder, and under `covers/`
-/// what each build derives from a picture.
+/// moved into the site folder, under `covers/` what each build derives from a
+/// picture, and under `slow/` the addresses whose last fetch timed out.
 fn cache_dir(moss_dir: &Path) -> std::path::PathBuf {
     MossPaths::from_moss_dir(moss_dir.to_path_buf()).cache_link_meta()
 }
@@ -351,6 +351,36 @@ fn is_settled(moss_dir: &Path, url: &str) -> bool {
         link_snapshot::Entry::InCloud => true,
         link_snapshot::Entry::Absent => old_entry(moss_dir, url).is_some(),
     }
+}
+
+/// How long a build that ends does not wait again for an address that used up
+/// its timeout.
+const SLOW_FOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Written when a fetch of `url` used up its timeout; the time it was written
+/// says when. Kept on this machine only: another network may reach the address.
+fn slow_path(moss_dir: &Path, url: &str) -> std::path::PathBuf {
+    cache_dir(moss_dir).join("slow").join(link_snapshot::url_key(url))
+}
+
+pub(crate) fn note_slow(moss_dir: &Path, url: &str) {
+    if let Err(e) = crate::build::io_utils::write_output(&slow_path(moss_dir, url), url.as_bytes()) {
+        log::info!(target: "link-meta", "could not note a slow address: {e}");
+    }
+}
+
+/// A time ahead of the clock says nothing, so the address is asked again.
+fn is_slow(moss_dir: &Path, url: &str) -> bool {
+    let noted = std::fs::metadata(slow_path(moss_dir, url)).and_then(|m| m.modified());
+    noted.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < SLOW_FOR))
+}
+
+/// For a publish: it asks for every card it lacks, whatever
+/// timed out before, since what it leaves out goes live. Its first fetch notes
+/// an address that times out again, so it waits for one only once.
+pub(crate) fn forget_slow(mp: &MossPaths) {
+    // allow:unlink notes of slow addresses, which the next fetch writes again
+    let _ = std::fs::remove_dir_all(mp.cache_link_meta().join("slow"));
 }
 
 /// Saves what a fetch brought back into the site folder.
@@ -710,9 +740,9 @@ const FETCH_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
 /// `on_cold` hears how many need the network, before any request, so a
 /// caller can say why it is waiting.
 ///
-/// Callers: a build that exits when done, before its render (so the render
-/// reads a warm cache), and the background fetch an interactive build asks
-/// for once it returns (`features::sync::fetch_link_meta_in_background`).
+/// Callers: [`fetch_for_ending_build`], and the background fetch an
+/// interactive build asks for once it returns
+/// (`features::sync::fetch_link_meta_in_background`).
 ///
 /// # Visibility
 ///
@@ -722,18 +752,22 @@ pub(crate) fn fetch_all_link_meta_parallel(urls: &[&str], moss_dir: &Path, on_co
     fetch_all_link_meta_parallel_bounded(urls, moss_dir, FETCH_BUDGET, std::time::Duration::from_secs(10), on_cold)
 }
 
+/// [`fetch_all_link_meta_parallel`] for a build that exits when done: it holds
+/// the command up, so an address that timed out within [`SLOW_FOR`] is left
+/// out. Its card stays listed as waiting for the first build after that and
+/// for a publish ([`settle`], [`forget_slow`]).
+pub(crate) fn fetch_for_ending_build(urls: &[&str], moss_dir: &Path, on_cold: impl FnOnce(usize)) {
+    let worth_waiting: Vec<&str> = urls.iter().copied().filter(|url| !is_slow(moss_dir, url)).collect();
+    fetch_all_link_meta_parallel(&worth_waiting, moss_dir, on_cold);
+}
+
 /// The worker pool behind [`fetch_all_link_meta_parallel`], with the budget
 /// and per-request timeout as parameters so tests can shrink them.
-/// Enforces `budget` in the ORCHESTRATOR, not per request. A prior version
-/// of this function used `std::thread::scope`, which JOINS every worker
-/// before returning — so a single stuck fetch (ureq's own timeout is
-/// unreliable, and a blackholed public host can stall ~30s past whatever
-/// timeout it was given) held the whole call hostage regardless of
-/// `per_request_timeout`, defeating `budget` entirely. This version spawns
-/// detached workers (plain `std::thread::spawn`, never joined) that each
-/// send a completion signal over a channel as they finish; the orchestrator
-/// only waits on that channel via `recv_timeout`, so it returns at the
-/// deadline no matter how long a straggler worker keeps running.
+/// Enforces `budget` in the ORCHESTRATOR, not per request: ureq's own timeout
+/// is unreliable, and a blackholed public host can stall ~30s past it. The
+/// workers are detached, never joined, and each sends a completion signal over
+/// a channel as it finishes; the orchestrator waits only on that channel, so it
+/// returns at the deadline no matter how long a straggler keeps running.
 ///
 /// A straggler is ABANDONED for this build's purposes: its result never
 /// reaches this function's return value, so the render that follows never
@@ -783,7 +817,11 @@ fn fetch_all_link_meta_parallel_bounded(
                     Err(_) => break,
                 };
                 let Some(url) = next else { break };
+                let started = Instant::now();
                 let _ = fetch_link_meta_with_timeout(&url, &moss_dir, per_request_timeout);
+                if started.elapsed() >= per_request_timeout && !is_settled(&moss_dir, &url) {
+                    note_slow(&moss_dir, &url);
+                }
                 // A send error means the receiver was already dropped (the
                 // orchestrator returned at its deadline) — that IS the
                 // abandonment this function provides; nothing to do about it.
@@ -854,10 +892,16 @@ pub struct Settled {
 /// Bring the link cards of the current generation up to date, synchronously:
 /// fetch the ones it showed with no entry, with the full budget, including any
 /// a background fetch already gave up on. When `fetched` is not zero the
-/// generation is stale: a publish rebuilds it, and a build does not end at its
-/// entry. `None` when the list is absent or unreadable, so which cards are
-/// waiting is not known.
+/// generation is stale and a publish rebuilds it. `None` when the list is
+/// absent or unreadable, so which cards are waiting is not known.
 pub fn settle(mp: &MossPaths) -> Option<Settled> {
+    forget_slow(mp);
+    settle_for_ending_build(mp)
+}
+
+/// [`settle`] for a build about to end at its entry, which goes on to render
+/// when `fetched` is not zero.
+pub(crate) fn settle_for_ending_build(mp: &MossPaths) -> Option<Settled> {
     let listed: Vec<String> = serde_json::from_slice(&std::fs::read(waiting_path(&mp.hashes())).ok()?).ok()?;
     if listed.is_empty() {
         return Some(Settled::default());
@@ -865,7 +909,7 @@ pub fn settle(mp: &MossPaths) -> Option<Settled> {
     let moss_dir = mp.root();
     let refs: Vec<&str> = listed.iter().map(String::as_str).collect();
     // A slow site can hold this up to the full budget; say why.
-    fetch_all_link_meta_parallel(&refs, moss_dir, |cold| crate::build::cli_output::eprint_status_line(format_args!("Fetching {cold} link previews…")));
+    fetch_for_ending_build(&refs, moss_dir, |cold| crate::build::cli_output::eprint_status_line(format_args!("Fetching {cold} link previews…")));
     let fetched = refs.iter().filter(|u| is_settled(moss_dir, u)).count();
     log::info!(target: "link-meta", "{fetched} of {} waiting link cards fetched", listed.len());
     Some(Settled { fetched, waiting: listed.len() - fetched })
@@ -905,7 +949,7 @@ pub fn read_link_meta_from_cache(urls: &[&str], moss_dir: &Path, evidence: Optio
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -1114,6 +1158,64 @@ mod tests {
         let after = (std::fs::read(&card_path).unwrap(), std::fs::metadata(&card_path).unwrap().modified().unwrap());
         assert_eq!(after, before, "the entry is not written, so no watch event rebuilds the page");
         assert!(!is_settled(&tmp, url), "it is asked for again next time");
+    }
+
+    /// A page that answers every visitor, and how many it had.
+    pub(crate) fn spawn_counted_page() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/page", listener.local_addr().unwrap());
+        let visits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = visits.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = stream.read(&mut [0u8; 2048]);
+                let html = "<html><head><title>Answered</title></head></html>";
+                let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html\r\n\r\n{html}", html.len()).as_bytes());
+            }
+        });
+        (url, visits)
+    }
+
+    /// Holds whether or not the fetch connected before its time ran out.
+    #[test]
+    fn an_address_that_uses_up_its_timeout_is_noted_as_slow() {
+        let (_site, tmp) = site_moss();
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/page", silent.local_addr().unwrap());
+        fetch_all_link_meta_parallel_bounded(&[&url], &tmp, std::time::Duration::from_secs(30), std::time::Duration::from_millis(200), |_| {});
+        assert!(is_slow(&tmp, &url));
+    }
+
+    #[test]
+    fn a_build_that_ends_does_not_wait_again_for_an_address_that_timed_out_and_a_publish_does() {
+        let (_site, tmp) = site_moss();
+        let (url, visits) = spawn_counted_page();
+        note_slow(&tmp, &url);
+        let mp = list_waiting(&tmp, &url);
+        assert_eq!(settle_for_ending_build(&mp), Some(Settled { fetched: 0, waiting: 1 }));
+        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 0, "the build asked again");
+        assert_eq!(settle(&mp), Some(Settled { fetched: 1, waiting: 0 }), "a publish asks for every waiting card");
+    }
+
+    #[test]
+    fn an_address_that_timed_out_long_ago_is_asked_again() {
+        let (_site, tmp) = site_moss();
+        let (url, _visits) = spawn_counted_page();
+        note_slow(&tmp, &url);
+        let note = std::fs::File::options().write(true).open(slow_path(&tmp, &url)).unwrap();
+        note.set_modified(std::time::SystemTime::now() - SLOW_FOR).unwrap();
+        assert_eq!(settle_for_ending_build(&list_waiting(&tmp, &url)), Some(Settled { fetched: 1, waiting: 0 }));
+    }
+
+    #[test]
+    fn an_address_that_fails_at_once_is_not_noted_as_slow() {
+        let (_site, tmp) = site_moss();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let url = format!("http://{closed}/page");
+        fetch_all_link_meta_parallel(&[&url], &tmp, |_| {});
+        assert!(!is_slow(&tmp, &url));
     }
 
     #[test]

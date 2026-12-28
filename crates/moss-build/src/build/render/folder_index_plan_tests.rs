@@ -175,7 +175,7 @@ fn draft_translation_pair_cannot_publish_a_generated_language_edition() {
     }).map(|doc| doc.url_path.as_str()).collect();
     assert_eq!(with_switcher, BTreeSet::from(["about/index.html", "zh-hans/about/index.html"]),
         "authored draft translations keep their links; no generated root publishes their edition");
-    assert!(output.join("zh-hans/index.html").exists(), "the existing served index survives");
+    assert!(!output.join("zh-hans/index.html").exists(), "the edition holds only a draft");
 }
 
 #[test]
@@ -184,7 +184,8 @@ fn draft_only_language_tree_cannot_publish_a_generated_language_edition() {
     write(root.path(), "index.md", "---\ntitle: Garden\nlang: en\n---\nAn English homepage.");
     write(root.path(), "zh-hans/notes/story.md", "---\ntitle: 故事\nlang: zh-hans\ndraft: true\n---\n这是故事草稿。");
     let (output, documents) = build(root.path());
-    assert!(output.join("zh-hans/index.html").exists(), "draft exclusion must not delete served paths");
+    assert!(!output.join("zh-hans/index.html").exists(), "the edition holds only a draft");
+    assert!(output.join("zh-hans/notes/story/index.html").exists(), "the draft itself is in the preview");
     for doc in &documents {
         let html = fs::read_to_string(output.join(&doc.url_path)).unwrap();
         assert!(!html.contains("nav-lang-toggle"), "a draft-only edition cannot add a root fallback on {}", doc.url_path);

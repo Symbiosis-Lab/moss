@@ -1,5 +1,6 @@
-//! The app's half of the removed-address gate: the commands behind
-//! the publish check's Redirect and "Publish anyway".
+//! The app's half of the publish check: the commands behind Redirect and
+//! "Publish anyway" for a removed address, and the two answers for a folder
+//! whose pages don't link to the previous and next page.
 
 use moss_build::build::manifest::change_set::PendingRemoval;
 use moss_build::deploy::ProposedRedirect;
@@ -51,6 +52,19 @@ pub async fn accept_removed_addresses(folder: String, paths: Vec<String>) -> Res
     Ok(moss_build::system::build_records::records().accept_unexplained_removals(&folder, &paths))
 }
 
+/// Write `series:` on `home`, the home page of a folder the last build named
+/// as unlinked: `true` shows the links between its pages, `false` goes without
+/// them. Any other file is refused, since the caller names the path.
+#[tauri::command]
+#[specta::specta]
+pub async fn answer_unlinked_folder(folder: String, home: String, links: bool) -> Result<(), String> {
+    let projection = moss_build::system::build_records::records().publish_preflight(&folder);
+    if !projection.is_some_and(|p| p.unlinked_folders.iter().any(|f| f.home == home)) {
+        return Err(format!("{home} is not waiting for an answer"));
+    }
+    moss_build::vault::fs::set_series(std::path::Path::new(&folder), &home, links)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +109,26 @@ mod tests {
         let (site, folder) = moved_site();
         assert!(add_redirect(folder, "/old/".into(), "/elsewhere/".into()).await.is_err());
         assert_eq!(std::fs::read_to_string(site.path().join(".moss/config.toml")).unwrap(), MINE);
+    }
+
+    #[tokio::test]
+    async fn an_answer_goes_on_the_home_the_build_named_and_nowhere_else() {
+        let site = tempfile::tempdir().unwrap();
+        let folder = site.path().to_string_lossy().to_string();
+        std::fs::create_dir(site.path().join("Walks")).unwrap();
+        let walks = site.path().join("Walks/Walks.md");
+        std::fs::write(&walks, "---\ntitle: Walks # mine\norder: [b, a]\n---\n\nWalks.\n").unwrap();
+        std::fs::write(site.path().join("index.md"), "Home.\n").unwrap();
+        let named = moss_build::build::types::UnlinkedFolder { folder: "Walks".into(), home: "Walks/Walks.md".into(), step_in: None };
+        moss_build::system::build_records::records().install_publish_preflight(&folder, moss_build::build::types::PublishPreflightProjection {
+            build_generation: 1, missing_references: vec![], unresolved_inputs: vec![], drafts_linked: vec![], remote_pictures: vec![], unlinked_folders: vec![named],
+        });
+        for (links, line) in [(true, "series: true"), (false, "series: false")] {
+            answer_unlinked_folder(folder.clone(), "Walks/Walks.md".into(), links).await.unwrap();
+            assert_eq!(std::fs::read_to_string(&walks).unwrap(), format!("---\ntitle: Walks # mine\norder: [b, a]\n{line}\n---\n\nWalks.\n"));
+        }
+        assert!(answer_unlinked_folder(folder, "index.md".into(), true).await.is_err());
+        assert_eq!(std::fs::read_to_string(site.path().join("index.md")).unwrap(), "Home.\n");
     }
 
     /// The command is only worth having if the shared publish gate then lets the

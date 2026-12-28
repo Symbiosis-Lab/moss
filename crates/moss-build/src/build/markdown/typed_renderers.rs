@@ -75,7 +75,7 @@ fn hero_href_is_video(href: &str) -> bool {
 /// The frames a hero's picture is cropped by, its desktop shape read at a 1440px window:
 /// an opening box's height share, held down by the author's cap; a closing box's cap.
 /// An uncapped closing picture is drawn whole on a desktop.
-fn hero_frames(closing: bool, cap: Option<&moss_core::media::MaxHeight>) -> Vec<(moss_core::media::FrameKind, Option<f64>)> {
+pub(crate) fn hero_frames(closing: bool, cap: Option<&moss_core::media::MaxHeight>) -> Vec<(moss_core::media::FrameKind, Option<f64>)> {
     use moss_core::media::{frame::HERO_BOX_HEIGHT_RATIO, FrameKind};
     const REFERENCE_WIDTH: f32 = 1440.0;
     let cap = cap.map(|c| f64::from(c.px(REFERENCE_WIDTH)));

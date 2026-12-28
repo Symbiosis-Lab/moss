@@ -382,7 +382,8 @@ export function initSidenotes(arrive = true): void {
       const d = target - from;
       const t0 = performance.now();
       const step = (now: number) => {
-        const p = Math.min(1, (now - t0) / 420);
+        // A frame that began before the tap carries a `now` earlier than t0.
+        const p = Math.min(1, Math.max(0, (now - t0) / 420));
         h = from + d * (1 - Math.pow(1 - p, 3.2));
         apply();
         if (p < 1) anim = requestAnimationFrame(step);

@@ -50,16 +50,11 @@ fn render_with(sent: &[Sent], advice: bool) -> String {
     let mut out = String::new();
     for s in sent {
         let line = match &s.outcome {
-            Outcome::Sending | Outcome::Open | Outcome::Unchanged => continue,
+            Outcome::Sending | Outcome::Open { .. } | Outcome::Unchanged => continue,
             Outcome::AlreadyPosted { url } => format!("already posted to {}, which cannot edit it: {url}", s.channel),
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
             Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
             Outcome::Updated { url } => format!("updated on {}: {url}", s.channel),
-            Outcome::LeftAsItWas { open_url } => format!(
-                "left as it is on {}, as moss couldn't tell if it's published{}",
-                s.channel,
-                open_url.as_deref().map(|u| format!(": {u}")).unwrap_or_default()
-            ),
             Outcome::HandedOff { text, open_url, .. } if text.is_empty() => {
                 format!("waiting for you to publish it on {}: {}", s.channel, open_url.as_deref().unwrap_or_default())
             }
@@ -74,8 +69,8 @@ fn render_with(sent: &[Sent], advice: bool) -> String {
                 s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
                 if advice { format!(". To try again, run moss publish --retry-copies={}", s.channel) } else { String::new() }
             ),
-            Outcome::Unconfirmed { reason } if !advice => format!("unconfirmed on {}: {reason}", s.channel),
-            Outcome::Unconfirmed { reason } => format!(
+            Outcome::Unconfirmed { reason, .. } if !advice => format!("unconfirmed on {}: {reason}", s.channel),
+            Outcome::Unconfirmed { reason, .. } => format!(
                 "unconfirmed on {}: {reason}. If the copy is there, add its address to syndicated: (for a thread, the first post's: moss tracks only that one). If it is not, run moss publish --retry-copies={}; any part of a thread that did get through is posted a second time",
                 s.channel, s.channel
             ),

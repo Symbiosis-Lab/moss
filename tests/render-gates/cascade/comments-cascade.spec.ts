@@ -10,6 +10,10 @@
  *   2. The comment section itself still renders (`.moss-comments` element
  *      exists) — confirming the layer wrapping doesn't break rendering.
  *
+ *   3. What an installed plugin's sheet sets, a block's or a listing style's,
+ *      beats a theme's plain element rule, and gives way to a theme's
+ *      `!important` rule that names the plugin's element.
+ *
  * Run via:
  *   npx playwright test -c playwright/comments-cascade.config.ts
  */
@@ -19,12 +23,7 @@ import { test, expect } from "../../support/browser-test";
 // hello.md renders at /hello/index.html.
 const ARTICLE_PAGE = "hello/";
 
-// One navigation, both assertions: they read the same render, and the fixture
-// site is built once for the whole gate. Loading the page a second time to
-// check `.moss-comments` proved nothing the first load had not already fixed.
-test("user CSS in @layer themes beats native comments CSS in @layer plugins", async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   // The baked page links Artalk from the configured comment server
   // (example.com in the fixture), and a classic <script src> blocks
   // DOMContentLoaded — so every navigation sat waiting out a connection to a
@@ -36,6 +35,14 @@ test("user CSS in @layer themes beats native comments CSS in @layer plugins", as
       ? route.continue()
       : route.abort(),
   );
+});
+
+// One navigation, both assertions: they read the same render, and the fixture
+// site is built once for the whole gate. Loading the page a second time to
+// check `.moss-comments` proved nothing the first load had not already fixed.
+test("user CSS in @layer themes beats native comments CSS in @layer plugins", async ({
+  page,
+}) => {
   await page.goto(ARTICLE_PAGE, { waitUntil: "domcontentloaded" });
 
   // The comment section is baked into the static HTML; layer wrapping must not
@@ -61,3 +68,16 @@ test("user CSS in @layer themes beats native comments CSS in @layer plugins", as
     ".comment-author computed color must be rgb(0, 128, 0) — user @layer themes beats @layer plugins",
   ).toBe("rgb(0, 128, 0)");
 });
+
+for (const [kind, path, selector] of [
+  ["block", "panel/", "demo-panel h1"],
+  ["listing style", "board/", ".demo-board h1"],
+]) {
+  test(`over a plugin's ${kind}, a theme's plain rule loses and its !important rule wins`, async ({ page }) => {
+    await page.goto(path);
+    const heading = page.locator(selector);
+    // The plugin's own size: the theme's plain `h1 { font-size: 85px }` loses.
+    await expect(heading).toHaveCSS("font-size", "60px");
+    await expect(heading).toHaveCSS("letter-spacing", "3px");
+  });
+}

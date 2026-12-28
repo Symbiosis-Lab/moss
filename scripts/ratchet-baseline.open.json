@@ -11,20 +11,19 @@
         "crates/moss-build/src/build/folder_embed.rs": 900,
         "crates/moss-build/src/build/markdown/pipeline.rs": 1300,
         "crates/moss-build/src/build/media/ffmpeg.rs": 900,
-        "crates/moss-build/src/build/media/image.rs": 1700,
+        "crates/moss-build/src/build/media/image.rs": 1600,
         "crates/moss-build/src/build/media/pipeline.rs": 1200,
         "crates/moss-build/src/build/media/video.rs": 1400,
         "crates/moss-build/src/build/pipeline.rs": 1400,
-        "crates/moss-build/src/build/render/blocking.rs": 2100,
+        "crates/moss-build/src/build/render/blocking.rs": 2200,
         "crates/moss-build/src/build/render/html.rs": 900,
         "crates/moss-build/src/build/scan/scan.rs": 1000,
         "crates/moss-build/src/build.rs": 1200,
         "crates/moss-core/src/ast/parser.rs": 1500,
         "crates/moss-core/src/ast/shortcode_extract.rs": 1500,
         "packages/moss-api/src/testing/mock-tauri.ts": 900,
-        "crates/moss-core/src/contract/custom_props.rs": 1000,
         "packages/moss-ui/src/ui/editor/chip-bar.ts": 1700,
-        "packages/moss-ui/src/ui/editor/editor-main.ts": 1900,
+        "packages/moss-ui/src/ui/editor/editor-main.ts": 2000,
         "packages/moss-ui/src/ui/editor/tree/controller.ts": 1100,
         "packages/moss-ui/src/ui/preview/navigation-manager.ts": 900,
         "packages/moss-ui/src/ui/preview/preview-manager.ts": 1200,
@@ -37,8 +36,8 @@
         "apps/desktop/app/settings/sections/geo-paths.ts": 1200,
         "apps/desktop/app/workflows/deploy/deploy-handler.ts": 1400,
         "apps/desktop/app/editor/email-composer-surface.ts": 900,
-        "apps/desktop/app/workflows/publication/publication-manager.ts": 900,
-        "crates/moss-core/src/ast/render.rs": 900
+        "crates/moss-core/src/ast/render.rs": 900,
+        "apps/desktop/app/workflows/publication/publication-manager.ts": 900
       },
       "oversized": {
         "crates/moss-build/src/build.rs": "Crate root: dozens of submodule declarations plus the single run_pipeline entry point (zero-flicker staging, seal, ship, generation GC) that the rest of build/ hangs off of; deliberately free of any GUI-framework dependency via the HostPorts ports. run_pipeline_body (about 440 code lines) is most of it: one scan, the process hooks, the native process phase, then the build. The scan is a single value now, so the phases can move to their own file.",
@@ -76,8 +75,8 @@
         "crates/moss-build/src": 45,
         "crates/moss-build/src/build": 83,
         "crates/moss-build/src/build/media": 22,
-        "crates/moss-build/src/deploy": 24,
-        "crates/moss-build/src/js-src/bridge": 20,
+        "crates/moss-build/src/deploy": 25,
+        "crates/moss-build/src/js-src/bridge": 21,
         "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
         "crates/moss-core/src": 52,
@@ -85,18 +84,18 @@
         "crates/moss-core/src/resolve": 20,
         "crates/moss-build/src/ops/serve": 19,
         "crates/moss-build/src/js-src/site/maps/places-explorer": 18,
-        "crates/moss-build/src/vault/import/scrape": 19,
+        "crates/moss-build/src/vault/import/scrape": 20,
         "crates/moss-build/src/cli": 26,
         "crates/moss-build/src/build/components": 10,
         "crates/moss-build/src/build/emit": 22,
         "crates/moss-build/src/assets/js": 18,
         "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
-        "packages/moss-ui/src/ui": 19,
-        "packages/moss-ui/src/ui/editor": 96,
+        "packages/moss-ui/src/ui": 20,
+        "packages/moss-ui/src/ui/editor": 94,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
-        "crates/moss-build/src/vault/import": 25,
+        "crates/moss-build/src/vault/import": 26,
         "crates/moss-build/src/system": 16,
         "packages/obsidian-moss/src": 16,
         "crates/moss-build/src/build/feeds": 16,
@@ -109,7 +108,8 @@
         "apps/desktop/app": 23,
         "apps/desktop/app/platform": 23,
         "apps/desktop/app/settings/sections": 22,
-        "apps/desktop/app/workflows/deploy": 23
+        "apps/desktop/app/workflows/deploy": 23,
+        "crates/moss-build/src/syndication": 15
       },
       "oversized": {
         "crates/moss-core/src": "Flat by charter: pure, zero-I/O leaf modules (parse, schema, contract, resolve) that are named-scanned, not navigated. ast/ and resolve/ are the two clusters that earned subdirectories. (carried over from the desktop baseline's open/crates/moss-core/src entry, dated pre-2026-09-16.)",
@@ -123,7 +123,7 @@
       "letter": "e",
       "disposition": "permanent",
       "armed": true,
-      "value": 54
+      "value": 51
     },
     "direct_deps_per_crate": {
       "letter": "f",
@@ -135,7 +135,7 @@
         "crates/moss-core/Cargo.toml": 8,
         "crates/moss-bindings/Cargo.toml": 5,
         "crates/moss-server/Cargo.toml": 2,
-        "crates/moss-desktop/Cargo.toml": 63
+        "crates/moss-desktop/Cargo.toml": 62
       }
     },
     "lines_per_function": {
@@ -147,7 +147,6 @@
         "crates/moss-build/src/build/features.rs::generate_native_slots": 300,
         "crates/moss-build/src/build/markdown/pipeline.rs::process_markdown_file": 650,
         "crates/moss-build/src/build/markdown/typed_renderers.rs::render_hero_html_typed": 350,
-        "crates/moss-build/src/build/media/image.rs::convert_single_image": 250,
         "crates/moss-build/src/build/media/image.rs::run_image_conversion": 350,
         "crates/moss-build/src/build/media/image.rs::dispatch_image_conversions_at": 250,
         "crates/moss-build/src/build/media/video.rs::convert_single_video": 250,
@@ -155,13 +154,13 @@
         "crates/moss-build/src/build/parse_cache.rs::begin": 300,
         "crates/moss-build/src/build/pipeline.rs::run_notebook_processing": 350,
         "crates/moss-build/src/build/pipeline.rs::build_inner": 700,
-        "crates/moss-build/src/build/render/blocking.rs::generate_blocking_content_for_build": 1800,
+        "crates/moss-build/src/build/render/blocking.rs::generate_blocking_content_for_build": 1850,
         "crates/moss-build/src/build/render/html.rs::render_page": 550,
         "crates/moss-build/src/build/render/incremental/verdict.rs::compute": 250,
         "crates/moss-build/src/build/scan/scan.rs::scan_folder_with_dedup_emit_with_error": 350,
         "crates/moss-build/src/engine.rs::engine_loop": 250,
         "crates/moss-build/src/engine/host_fns.rs::dispatch_command_core": 300,
-        "crates/moss-build/src/ops/serve/router.rs::start_server": 400,
+        "crates/moss-build/src/ops/serve/router.rs::start_server": 350,
         "crates/moss-build/src/ops/watch/sweep/tick.rs::run": 400,
         "crates/moss-build/src/vault/import/scrape/run.rs::scrape_into": 350,
         "crates/moss-core/src/ast/hooks.rs::render_shortcode": 350,
@@ -177,8 +176,7 @@
         "packages/moss-ui/src/ui/editor/editor-main.ts::loadFileBody": 250,
         "packages/moss-ui/src/ui/editor/versions-surface.ts::renderVersionsSurface": 400,
         "crates/moss-build/src/build/parse_cache/persist.rs::split": 250,
-        "crates/moss-desktop/src/domain/orchestrator.rs::run_orchestrator": 250,
-        "crates/moss-desktop/src/infra/app_strings.rs::app_t": 700,
+        "crates/moss-desktop/src/infra/app_strings.rs::app_t": 750,
         "crates/moss-desktop/src/lib.rs::run": 400,
         "apps/desktop/app/app.ts::initialize": 300,
         "apps/desktop/app/editor/email-composer-surface.ts::renderComposer": 450,
@@ -210,7 +208,7 @@
       "letter": "i",
       "disposition": "permanent",
       "armed": true,
-      "value": 102
+      "value": 97
     },
     "raw_env_reads": {
       "letter": "j",
@@ -223,7 +221,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-linux-x86_64": 71036368
+        "moss-linux-x86_64": 69915744
       }
     },
     "inline_separators": {
@@ -236,7 +234,7 @@
       "letter": "d",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 105
+      "value": 103
     },
     "host_fn_parity": {
       "letter": "m",
@@ -262,7 +260,7 @@
       "letter": "p",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 82
+      "value": 84
     },
     "raw_pulldown_parser": {
       "letter": "q",
@@ -280,7 +278,7 @@
         "crates/moss-build/src/syndication/shape.rs:306": 1,
         "crates/moss-build/src/cli/agents/skill_package.rs:223": 1,
         "crates/moss-build/src/cli/doctor.rs:93": 1,
-        "crates/moss-build/src/build/render/page_chrome.rs:371": 1
+        "crates/moss-build/src/build/render/page_chrome.rs:381": 1
       }
     },
     "raw_z_index": {
@@ -310,10 +308,10 @@
         "crates/moss-core/src/page.rs:267": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:307": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:310": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:2114": 1,
-        "crates/moss-core/src/frontmatter/members.rs:232": 1,
-        "crates/moss-core/src/frontmatter/members.rs:233": 1,
-        "crates/moss-core/src/page/excerpt.rs:369": 1
+        "crates/moss-core/src/page/excerpt.rs:369": 1,
+        "crates/moss-core/src/frontmatter/members.rs:263": 1,
+        "crates/moss-core/src/frontmatter/members.rs:264": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2112": 1
       }
     },
     "app_host_surface": {
@@ -394,7 +392,7 @@
       "letter": "ai",
       "disposition": "permanent",
       "armed": true,
-      "value": 15
+      "value": 14
     },
     "duplicated_selectors": {
       "letter": "aj",

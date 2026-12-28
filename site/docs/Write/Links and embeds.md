@@ -23,6 +23,8 @@ To make a new page, type `[[` and its name, then choose **Create page**. Hold **
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
 - `[[Analytics#^skipped]]` goes to one paragraph you named.
 
+If two pages share a name, write the folder too, as in `[[Library/Hours]]`. For the page in the same folder, write `[[./Hours]]`. Embeds take the same paths.
+
 To link to another site, select some words and paste the address over them.
 
 ### Name a paragraph or a list

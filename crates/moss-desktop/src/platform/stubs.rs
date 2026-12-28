@@ -26,6 +26,11 @@ pub fn refresh_services_registration() {}
 /// No AppKit terminate delegate on this platform.
 pub fn install_terminate_delegate(_app: &tauri::AppHandle) {}
 
+/// moss's own menu bar, whose Select All needs this, is macOS-only.
+pub fn send_select_all_to_first_responder() -> bool {
+    false
+}
+
 /// The divider drag stays on the shell's relayed moves here.
 pub fn install_divider_drag(_app: &tauri::AppHandle) {}
 

@@ -109,7 +109,7 @@ describe('renderSubscriptionContent — trial branches', () => {
     document.body.removeChild(root);
   });
 
-  it('active trial with 5 days remaining shows "seta trial: 5 days remaining"', async () => {
+  it('active trial with 5 days remaining shows "moss hosting trial: 5 days remaining"', async () => {
     mockCheckSubscriptionStatus.mockResolvedValue({
       status: 'ok',
       data: { plan: 'trial', active: true, daysRemaining: 5, storageMb: 500, bandwidthMb: 1000 },
@@ -120,14 +120,14 @@ describe('renderSubscriptionContent — trial branches', () => {
     await flushPromises(); // drain background poll microtasks
 
     const subField = root.querySelector('[data-field="subscription"]');
-    expect(subField?.querySelector('.moss-field-body')?.textContent).toBe('seta trial: 5 days remaining');
+    expect(subField?.querySelector('.moss-field-body')?.textContent).toBe('moss hosting trial: 5 days remaining');
   });
 
   it.each([
-    ['en', 'Your seta trial has ended.'],
-    ['zh-hans', '你的 seta 试用期已结束。'],
-    ['zh-hant', '你的 seta 試用期已結束。'],
-  ] as const)('inactive trial names seta when its trial ends, with no link (%s)', async (locale, text) => {
+    ['en', 'Your moss hosting trial has ended.'],
+    ['zh-hans', '你的青苔托管试用期已结束。'],
+    ['zh-hant', '你的青苔託管試用期已結束。'],
+  ] as const)('inactive trial says the moss hosting trial ended, with no link (%s)', async (locale, text) => {
     setLocale(locale);
     mockCheckSubscriptionStatus.mockResolvedValue({
       status: 'ok',

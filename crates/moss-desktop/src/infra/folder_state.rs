@@ -62,9 +62,6 @@ pub struct DesktopFolderState {
     /// every publish, so a verdict from the previous publish never gates a new
     /// article's Send button.
     latest_moss_verdict: Mutex<Option<moss_build::types::events::PublishVerdict>>,
-
-    /// The running Ghost import, if any.
-    pub ghost_import: Mutex<Option<Arc<crate::vault::ghost_browser::Active>>>,
 }
 
 impl DesktopFolderState {

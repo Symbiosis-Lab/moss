@@ -11,7 +11,7 @@ import { mossConfirm } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 type Result<T> = { status: 'ok'; data: T } | { status: 'error'; error: string };
 
 export interface WaitingReadersDeps {
-  pending: () => Promise<Result<{ id: string; readers: number } | null>>;
+  pending: () => Promise<Result<{ id: string; readers: number; needs_sign_in?: boolean; withdrawals?: number } | null>>;
   add: (id: string) => Promise<Result<number>>;
   discard: (id: string) => Promise<Result<null>>;
   /** After Add: the list now holds the new subscribers. */
@@ -23,13 +23,16 @@ export async function mountWaitingReaders(slot: HTMLElement, deps: WaitingReader
   slot.hidden = true;
   const pending = await deps.pending();
   if (pending.status === 'error') return deps.onError(pending.error);
-  if (!pending.data || pending.data.readers === 0) return;
-  const { id, readers } = pending.data;
-
+  if (!pending.data) return;
+  const { id, readers, withdrawals = 0, needs_sign_in } = pending.data;
   const text = document.createElement('p');
-  text.textContent = readers === 1 ? t('launcher.import.readers_waiting_one')
-    : t('launcher.import.readers_waiting_other', { count: readers });
-  const add = button(t('subscribers.waiting_add'), 'moss-btn-primary');
+  const lines: string[] = [];
+  if (readers) lines.push(readers === 1 ? t('launcher.import.readers_waiting_one')
+    : t('launcher.import.readers_waiting_other', { count: readers }));
+  if (withdrawals) lines.push(t('subscribers.withdrawals', { count: withdrawals }));
+  text.textContent = needs_sign_in ? t('subscribers.waiting_sign_in')
+    : lines.join(' ') || t('subscribers.none_eligible');
+  const add = button(t(withdrawals ? 'subscribers.apply_import' : 'subscribers.waiting_add'), 'moss-btn-primary');
   const discard = button(t('subscribers.waiting_discard'), 'moss-btn-secondary');
   const settle = async (run: () => Promise<Result<unknown>>, done?: () => void) => {
     add.disabled = discard.disabled = true;
@@ -51,7 +54,8 @@ export async function mountWaitingReaders(slot: HTMLElement, deps: WaitingReader
   });
   const actions = document.createElement('div');
   actions.className = 'moss-subscribers__waiting-actions';
-  actions.append(add, discard);
+  if (!needs_sign_in && (readers || withdrawals)) actions.append(add);
+  actions.append(discard);
   slot.replaceChildren(text, actions);
   slot.hidden = false;
 }

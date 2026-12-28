@@ -65,7 +65,7 @@ static LINK_SPAN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("valid regex")
 });
 
-pub use moss_core::terms::index::{TermIndex, TermNavEntry, TermSite};
+pub use moss_core::terms::index::{nav_terms, TermIndex, TermNavEntry, TermSite};
 
 /// This doc's values for a name-list field. A name outside the five built-ins
 /// is site-declared, read from the page's own frontmatter like `author:`.
@@ -78,10 +78,16 @@ pub(crate) fn field_names(doc: &ParsedDocument, field: &str) -> Vec<String> {
         "editor" => doc.editor.clone(),
         "jury" => doc.jury.clone(),
         "location" => doc.location.clone(),
-        declared => raw_frontmatter_value(doc, declared)
-            .and_then(|v| moss_core::frontmatter_union::normalize_name_list(&v).ok())
-            .unwrap_or_default(),
+        declared => doc.raw_frontmatter.get(declared).map(raw_names).unwrap_or_default(),
     }
+}
+
+/// The names a raw frontmatter value lists; none when it is no name list.
+pub(crate) fn raw_names(value: &serde_json::Value) -> Vec<String> {
+    serde_json::from_value::<serde_yaml::Value>(value.clone())
+        .ok()
+        .and_then(|v| moss_core::frontmatter_union::normalize_name_list(&v).ok())
+        .unwrap_or_default()
 }
 
 /// A raw frontmatter value as the YAML value the shared normalizers take.

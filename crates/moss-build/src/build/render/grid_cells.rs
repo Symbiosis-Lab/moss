@@ -122,31 +122,30 @@ impl CellLink<'_> {
     }
 }
 
-/// Read a grid cell's structure off its typed blocks.
-///
-/// The accepted shapes, and nothing else:
-///
-/// 1. `[LinkCard]` — the whole cell is one markdown link spanning block
-///    content (`[![poster](p.png) ### Title](/show/)`).
-/// 2. `[Paragraph]` opening with a link, with nothing after it, or a
-///    soft-wrapped plain-text description.
-/// 3. `[Paragraph, Paragraph]` — as (2), with the description as its own
-///    paragraph.
-/// 4. `[List]` with exactly ONE item, unwrapped to (2) or (3). Grids predate
-///    `+++` cell dividers and were authored as markdown lists
-///    (`:::grid 3` / `- [My Folder](articles/my-folder)`), which the old
-///    scanner accepted because it matched the first `<a href=` anywhere in the
-///    cell. A list with two or more items is NOT a link cell: the old scanner
-///    replaced such a cell with a card for its first link and silently dropped
-///    the rest, which is a bug rather than a shape worth reproducing.
-///
-/// A cell with two links, a heading, a nested container, or any styled
-/// description is [`GridCell::Opaque`]. The old scanner's equivalent test was
-/// "exactly one `<a href=` in the cell, and the cell opens with `<p><a`" — the
-/// same rule, asked of the data instead of the markup.
+/// The importer needs this decision before resolution. A bare address is
+/// already a link by this point, and a single list item can stand for a cell.
+pub(crate) fn link_cell(blocks: &[Block]) -> Option<&Block> {
+    let link = match moss_core::ast::without_marks(blocks).as_slice() {
+        [block @ Block::LinkCard { .. }] => return Some(*block),
+        [block @ Block::Paragraph(_)] => *block,
+        [block @ Block::Paragraph(_), Block::Paragraph(desc)] if is_plain_prose(desc) => *block,
+        [Block::List { items, .. }] => return match items.as_slice() {
+            [only] => link_cell(only),
+            _ => None,
+        },
+        _ => return None,
+    };
+    let Block::Paragraph(inlines) = link else { return None };
+    let [Inline::Link { .. }, tail @ ..] = inlines.as_slice() else { return None };
+    // Same-line words after a link are prose, not a card subtitle.
+    let described = is_plain_prose(tail)
+        && matches!(tail.first(), Some(Inline::Text(t)) if t.starts_with('\n'));
+    (tail.is_empty() || described).then_some(link)
+}
+
 pub(crate) fn classify_cell(blocks: &[Block]) -> GridCell<'_> {
-    match moss_core::ast::without_marks(blocks).as_slice() {
-        [Block::LinkCard { url, children }] => match resolved(url) {
+    match link_cell(blocks) {
+        Some(Block::LinkCard { url, children }) => match resolved(url) {
             Some(r) => GridCell::Link(CellLink {
                 href: &r.href,
                 kind: r.kind,
@@ -162,37 +161,19 @@ pub(crate) fn classify_cell(blocks: &[Block]) -> GridCell<'_> {
             }),
             None => GridCell::Opaque,
         },
-        [Block::Paragraph(inlines)] => leading_link(inlines),
-        [Block::Paragraph(inlines), Block::Paragraph(desc)] if is_plain_prose(desc) => {
-            leading_link(inlines)
-        }
-        [Block::List { items, .. }] => match items.as_slice() {
-            [only] => classify_cell(only),
-            _ => GridCell::Opaque,
-        },
+        Some(Block::Paragraph(inlines)) => leading_link(inlines),
         _ => GridCell::Opaque,
     }
 }
 
-/// A paragraph is a link cell when it OPENS with a link and carries nothing
-/// after it but a soft-wrapped plain-text description.
 fn leading_link(inlines: &[Inline]) -> GridCell<'_> {
-    let [Inline::Link { url, children, is_wikilink, has_pothole, .. }, tail @ ..] = inlines else {
+    let Some(Inline::Link { url, children, is_wikilink, has_pothole, .. }) = inlines.first() else {
         return GridCell::Opaque;
     };
     // A standard `[text](url)` link has no synthesized-default text, so its
     // text always came from the author. A `[[wikilink]]` only counts as
     // authored when it carried an explicit `|alias`.
     let has_authored_title = !is_wikilink || *has_pothole;
-    // A soft break renders as a literal `\n`, which is what made the old
-    // scanner's "newline right after `</a>`" test work. `[A](a/) desc` (same
-    // line) is deliberately NOT a link cell — the text reads as prose beside a
-    // link, not as a card subtitle.
-    let described = is_plain_prose(tail)
-        && matches!(tail.first(), Some(Inline::Text(t)) if t.starts_with('\n'));
-    if !(tail.is_empty() || described) {
-        return GridCell::Opaque;
-    }
     match resolved(url) {
         Some(r) => GridCell::Link(CellLink {
             href: &r.href,

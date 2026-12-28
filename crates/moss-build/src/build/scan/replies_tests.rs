@@ -76,3 +76,16 @@ fn a_loop_of_replies_ends_where_it_closes() {
     assert_eq!(thread_of(&docs, 0), vec![(0, 0), (1, 1)]);
     assert_eq!(thread_of(&docs, 1), thread_of(&docs, 0), "one thread, one order");
 }
+
+#[test]
+fn the_parent_of_a_reply_is_the_nearest_matching_note() {
+    let docs = [
+        note("notes/a.md", "2026-01-01", None),
+        note("archive/a.md", "2026-01-01", None),
+        note("notes/b.md", "2026-01-02", page("a")),
+        note("notes/c.md", "2026-01-02", page("./a")),
+    ];
+    let links = Replies::build(&docs, &graph(&docs));
+    assert_eq!(links.parent(2), Some(0));
+    assert_eq!(links.parent(3), Some(0));
+}

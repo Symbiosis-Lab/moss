@@ -52,11 +52,14 @@ pub(crate) struct Seta {
     pub accepts_gzip: bool,
     /// How many sends an open answer invites at once.
     pub concurrency: u32,
+    /// Entries the server stores already, as from a generation it served: an
+    /// open never asks for them.
+    pub holds: Vec<String>,
 }
 
 impl Default for Seta {
     fn default() -> Self {
-        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None, accepts_gzip: true, concurrency: 6 }
+        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None, accepts_gzip: true, concurrency: 6, holds: Vec::new() }
     }
 }
 
@@ -177,7 +180,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             if deploy != state.deploy {
                 state.deploy = deploy;
                 state.files = files.len();
-                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
+                state.needed = files.iter().filter(|(_, e)| !seta.holds.contains(e)).map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
             }
             take_parts(req, &mut state.needed);
             Reply::Json(200, answer_for(state))
@@ -192,6 +195,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             state.needed.remove(&file);
             Reply::Json(204, serde_json::json!({}))
         }
+        "GET" if rest == "manifest" => Reply::Json(200, serde_json::json!({ "files": {} })),
         "GET" if rest == "generation" => match &seta.generation {
             Some(g) => Reply::Json(200, g.clone()),
             None => Reply::Json(404, serde_json::json!({ "error": "Not found" })),
@@ -725,6 +729,78 @@ async fn a_one_page_edit_against_an_older_seta_reads_every_stream_back() {
     ]);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_signed_open_binds_only_an_audience_to_the_uploaded_commerce_bytes() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    use sha2::{Digest, Sha256};
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    for (audience, already_live) in [(true, false), (true, true), (false, false)] {
+        let seta = DeployStandIn::serve(Seta { already_live, ..Seta::default() }, Box::new(|r, n| {
+            if r.path_and_query == "/api/sites" {
+                return Some(Reply::Json(201, serde_json::json!({ "id": SITE })));
+            }
+            (is_open(r) && n == 0).then(|| Reply::Json(404, serde_json::json!({ "error": "Site not found" })))
+        })).await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut commerce = serde_json::json!({"site_id": SITE, "subscribe": {"turnstile": true}});
+        if audience {
+            commerce["subscribe"]["audience"] = serde_json::json!({"scope": "", "channel": "email"});
+        }
+        let bytes = serde_json::to_vec_pretty(&commerce).unwrap();
+        let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, &bytes)], &[]);
+        let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+        let seen = seta.requests();
+        assert_published(&result, &seen);
+        let opens: Vec<_> = seen.iter().filter(|r| is_open(r)).collect();
+        assert_eq!(opens.len(), 2);
+        let signer = opens[0].signer();
+        let entry = last_opened(&seen)[COMMERCE_PATH].as_str().unwrap().to_string();
+        let sent = seen.iter().filter(|r| is_deploy_send(r)).flat_map(parts).find(|(name, _)| name == &entry);
+        assert_eq!(sent.map(|(_, data)| data), (!already_live).then(|| bytes.clone()));
+        let digest = audience.then(|| serde_json::Value::String(hex::encode(Sha256::digest(&bytes))));
+        for open in opens {
+            assert_eq!(open.signer(), signer);
+            assert_eq!(manifest_part(open).get("commerce_sha256"), digest.as_ref());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changed_commerce_bytes_are_rejected_before_open() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, b"{}")], &[]);
+    let at = MossPaths::new(dir.path()).generation_dir(sealed.generation_id()).join(COMMERCE_PATH);
+    std::fs::write(at, br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#).unwrap();
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    assert!(matches!(result, Err(ref e) if e.contains(COMMERCE_PATH)), "{result:?}");
+    assert!(!seta.requests().iter().any(is_open));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drift_reopen_cannot_add_an_audience_to_a_sealed_publish() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, b"{}")], &[]);
+    let at = MossPaths::new(dir.path()).generation_dir(sealed.generation_id()).join(COMMERCE_PATH);
+    let seta = DeployStandIn::start(4 << 20, Box::new(move |r, n| {
+        if n == 0 && is_open(r) {
+            std::fs::write(&at, br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#).unwrap();
+        }
+        None
+    })).await;
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    assert!(matches!(result, Err(ref e) if e.contains(COMMERCE_PATH)), "{result:?}");
+    let seen = seta.requests();
+    assert_eq!(seen.iter().filter(|r| is_open(r)).count(), 1);
+    assert!(seta.opened().get("commerce_sha256").is_none());
+    assert!(!seen.iter().any(is_deploy_send));
+}
+
 /// A folder whose `state.toml` names a site the server never registered: the
 /// open is answered "Site not found", so the publish registers that id and
 /// opens again, and the site goes live rather than the publish ending in a 404.
@@ -752,9 +828,10 @@ async fn a_site_the_server_never_registered_is_registered_and_published() {
 }
 
 /// A folder whose last publish served each `(path, entry)` of `served` as
-/// rendition `k1`, and a build that encoded each again as other bytes; returns
-/// the entries the build made, in order.
-fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)]) -> (SealedManifest, Vec<String>) {
+/// rendition `k1`, and a build that encoded each again as other bytes and made
+/// the image variants `images`; returns the entries the build made for
+/// `served`, in order.
+fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)], images: &[(&str, &[u8])]) -> (SealedManifest, Vec<String>) {
     use crate::build::coordinator::{apply, EmitMessage};
     let mut pending = PendingManifest::for_build(SiteHashes::default(), crate::build::cloud_ledger::InputEvidence::new(dir));
     pending.register(&ServedPath::from_source("index.html").unwrap(), b"<h1>home</h1>", HashBucket::Files);
@@ -763,11 +840,14 @@ fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)]) -> (SealedManifest
         pending.register(&ServedPath::from_source(path).unwrap(), bytes, HashBucket::VideoOutputs);
         apply(&mut pending, EmitMessage::Derived { rel_path: (*path).into(), key: "k1".into() });
     }
+    for (path, bytes) in images {
+        pending.register(&ServedPath::from_source(path).unwrap(), bytes, HashBucket::ImageVariants);
+    }
     let sealed = pending.seal();
     let gen_dir = MossPaths::new(dir).generation_dir(sealed.generation_id());
     std::fs::create_dir_all(&gen_dir).unwrap();
     std::fs::write(gen_dir.join("index.html"), b"<h1>home</h1>").unwrap();
-    for (path, bytes) in &encodes {
+    for (path, bytes) in encodes.iter().map(|(p, b)| (*p, b.as_slice())).chain(images.iter().copied()) {
         std::fs::write(gen_dir.join(path), bytes).unwrap();
     }
     let mut record = crate::build::manifest::change_set::PublishedSnapshot::from_sealed(&sealed, &crate::config::deployment::slot_for("moss", Some(SITE)).unwrap(), "2026-01-01T00:00:00Z".into());
@@ -799,7 +879,7 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
         })
     })).await;
     let dir = tempfile::tempdir().unwrap();
-    let (sealed, encoded) = re_encoded(dir.path(), &[("clip.mp4", &served)]);
+    let (sealed, encoded) = re_encoded(dir.path(), &[("clip.mp4", &served)], &[]);
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
@@ -811,19 +891,24 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
     assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), "kept");
 }
 
-/// The host lost the renditions the record names: each goes with its own
-/// bytes, and the record names those. Four of them, since the transfer's
-/// drift self-heal would quietly correct up to three entries and then refuse
-/// the rest as a systemic mismatch.
+/// The server's only generation is an older build, and the folder's record
+/// names a newer one that never landed there: each kept rendition goes with
+/// its own bytes and the record names those, the image variant the server
+/// lacks goes too, nothing it holds is sent, and the new build goes live. Four
+/// renditions, since the transfer's drift self-heal would quietly correct up
+/// to three entries and then refuse the rest as a systemic mismatch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes() {
+async fn a_server_that_lost_the_newest_build_gets_every_rendition_it_lacks() {
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let entry = |bytes: &[u8]| crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes));
+    let (kept_image, new_image): (&[u8], &[u8]) = (b"an image variant the older build served", b"an image variant only the newer builds made");
+    let older = Seta { holds: vec![entry(b"<h1>home</h1>"), entry(kept_image)], ..Seta::default() };
+    let seta = DeployStandIn::serve(older, Box::new(|_, _| None)).await;
     let dir = tempfile::tempdir().unwrap();
     let paths = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"];
     let served: Vec<String> = (0..paths.len()).map(|i| crate::types::content::file_entry(&format!("{:016x}", 0xaa + i))).collect();
     let pairs: Vec<(&str, &str)> = paths.iter().zip(&served).map(|(p, e)| (*p, e.as_str())).collect();
-    let (sealed, encoded) = re_encoded(dir.path(), &pairs);
+    let (sealed, encoded) = re_encoded(dir.path(), &pairs, &[("kept.800.webp", kept_image), ("new.800.webp", new_image)]);
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
@@ -835,6 +920,11 @@ async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes(
         assert!(sent.contains(entry), "{path}'s encode was never sent");
         assert_eq!(recorded_rendition(dir.path(), path), (entry.clone(), "k1".to_string()));
     }
+    assert!(sent.contains(&entry(new_image)), "the image variant the server lacks was never sent");
+    assert!(!sent.contains(&entry(kept_image)) && !sent.contains(&entry(b"<h1>home</h1>")), "sent what the server holds: {sent:?}");
+    let files: std::collections::HashMap<String, String> = serde_json::from_value(last_opened(&seen)).unwrap();
+    let live = crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id();
+    assert_eq!(live, crate::build::assets::paths::compute_manifest_generation_id(&files), "the new build is not what went live");
 }
 
 /// The bytes the sends of `seen` put on the wire: what `sent_kb` counts.

@@ -2,7 +2,7 @@
 import { test, expect } from '../../support/browser-test';
 
 // These tests verify the theme toggle stays right-aligned across breakpoints.
-// Serve tests/fixtures/collection-site/expected on port 8767 before running.
+// Serve crates/moss-build/tests/fixtures/snapshot-sites/collection-site/expected on port 8767 before running.
 // This fixture has NO nav links — only site-name and toggle.
 
 const BASE = 'http://localhost:8767/';

@@ -122,7 +122,7 @@ const ROOT = '/root';
 
 interface Harness {
   flow: CreateFlow;
-  tree: CreateFlowTree & { refreshAndRender: ReturnType<typeof vi.fn>; revealNewFile: ReturnType<typeof vi.fn>; startCreate: ReturnType<typeof vi.fn> };
+  tree: CreateFlowTree & { refreshAndRender: ReturnType<typeof vi.fn>; startCreate: ReturnType<typeof vi.fn> };
   deps: CreateFlowDeps & { renameEntry: ReturnType<typeof vi.fn>; setTitleField: ReturnType<typeof vi.fn>; setHeadingSaved: ReturnType<typeof vi.fn>; createTranslation: ReturnType<typeof vi.fn> };
   setCurrentPath(p: string | null): void;
   statusEl(): HTMLElement;
@@ -157,7 +157,6 @@ function makeHarness(anchor: { path: string; isDir: boolean } = { path: 'posts',
   const tree = {
     createAnchor: anchor,
     refreshAndRender: vi.fn(async () => {}),
-    revealNewFile: vi.fn(),
     startCreate: vi.fn(async () => {}),
   };
   const renameEntry = vi.fn(async (oldAbs: string, newAbs: string) => {
@@ -254,7 +253,6 @@ describe('CreateFlow.newPage', () => {
 
     expect(mockCreateFile).toHaveBeenCalledWith(`${ROOT}/posts`, 'untitled.md');
     expect(h.tree.refreshAndRender).toHaveBeenCalled();
-    expect(h.tree.revealNewFile).toHaveBeenCalledWith('posts/untitled.md');
     expect(h.selectedEvents).toEqual([{ filePath: 'posts/untitled.md', isNewFile: true }]);
   });
 
@@ -264,7 +262,6 @@ describe('CreateFlow.newPage', () => {
 
     expect(mockCreateFile).not.toHaveBeenCalled();
     expect(mockInstantiateTemplate).toHaveBeenCalledWith('tpl-1', `${ROOT}/docs`, 'untitled.md');
-    expect(h.tree.revealNewFile).toHaveBeenCalledWith('docs/untitled.md');
     expect(h.selectedEvents).toEqual([{ filePath: 'docs/untitled.md', isNewFile: true }]);
     // The H1-commit rename session is live, same as a blank page.
     h.setCurrentPath('docs/untitled.md');
@@ -622,19 +619,19 @@ describe('the ＋▾ menu', () => {
 
 // The create latch stays held through the actual open, rather than an event dispatch.
 describe('revealAndOpenNewEntry', () => {
-  test('refreshes, reveals and awaits the editor open in order', async () => {
+  test('refreshes and awaits the editor open in order', async () => {
     const order: string[] = [];
     let settle!: () => void;
-    const tree = { refreshAndRender: async () => { order.push('refresh'); }, revealNewFile: () => { order.push('reveal'); } };
+    const tree = { refreshAndRender: async () => { order.push('refresh'); } };
     const pending = revealAndOpenNewEntry(tree, 'proj.md', async () => {
       order.push('open');
       await new Promise<void>((resolve) => { settle = resolve; });
       order.push('opened');
     });
-    await vi.waitFor(() => expect(order).toEqual(['refresh', 'reveal', 'open']));
+    await vi.waitFor(() => expect(order).toEqual(['refresh', 'open']));
     settle();
     await pending;
-    expect(order).toEqual(['refresh', 'reveal', 'open', 'opened']);
+    expect(order).toEqual(['refresh', 'open', 'opened']);
   });
 });
 
@@ -665,7 +662,7 @@ describe('folder templates', () => {
     await openMenu(h, [PRODUCTION]);
     row('Production — in work').click();
     await vi.waitFor(() => expect(mockInstantiateTemplate).toHaveBeenCalledWith('tpl-prod', `${ROOT}/work`, 'untitled.md'));
-    expect(h.tree.revealNewFile).toHaveBeenCalledWith('work/untitled.md');
+    expect(h.selectedEvents).toEqual([{ filePath: 'work/untitled.md', isNewFile: true }]);
     h.flow.destroy();
   });
 

@@ -67,7 +67,7 @@ body.controls-trailing .moss-panel-chrome__reserve { width: 0; }
   white-space: nowrap;
 }
 .moss-panel-chrome__actions .moss-icon-button { width: 28px; height: 28px; flex-shrink: 0; }
-.moss-panel-chrome__public, .moss-panel-chrome__skip { font-size: 11px; padding: 0 4px; }
+.moss-panel-chrome__public, .moss-panel-chrome__skip, .moss-panel-chrome__published { font-size: 11px; padding: 0 4px; }
 body.moss-panel-fills .moss-panel-chrome__actions {
   padding-right: var(--moss-titlebar-height);
 }
@@ -289,6 +289,10 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-subscribers__waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-sm); margin: var(--moss-space-xs) 0 var(--moss-space-sm); font-size: var(--moss-size-sm); }
 .moss-subscribers__waiting[hidden] { display: none; }
 .moss-subscribers__waiting p { margin: 0; flex: 1 1 auto; }
+.moss-subscribers__not-added { margin-bottom: var(--moss-space-sm); font-size: var(--moss-size-sm); }
+.moss-subscribers__not-added ul { margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow-y: auto; }
+.moss-subscribers__not-added li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--moss-space-md); padding: var(--moss-space-xs) 0; overflow-wrap: anywhere; }
+.moss-subscribers__not-added li > :last-child { color: var(--moss-color-text-secondary); }
 .moss-subscribers__waiting-actions { display: flex; gap: var(--moss-space-xs); }
 
 /* Subscribers › Newsletter service: one labelled line per row; the steps and
@@ -380,3 +384,49 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-forms__qa { padding: 10px 0; border-bottom: 1px solid var(--moss-border-light); }
 .moss-forms__qa dt { margin-bottom: 4px; font-size: 12px; color: var(--moss-color-text-secondary); }
 .moss-forms__qa dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+
+.moss-import-progress {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  align-items: center;
+  width: min(320px, 85%);
+  margin-inline: auto;
+  font-size: var(--moss-size-sm);
+}
+
+.moss-import-progress p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.moss-import-progress time {
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline-start: 12px;
+  color: var(--moss-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.moss-import-progress [role="progressbar"],
+.moss-import-progress button {
+  grid-column: 1 / -1;
+}
+
+.moss-import-progress button {
+  justify-self: center;
+  margin-top: 16px;
+}
+
+/* The transfer occupies the slot without a browser document to reload. */
+body:has(.moss-import-progress) .moss-panel-chrome[data-login=""] [data-action="reload"] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moss-import-progress .moss-progress-bar-fill.indeterminate {
+    animation: none;
+  }
+}

@@ -32,7 +32,7 @@ fn casper() -> StyleFacts {
         line_height: Some(1.6),
         heading_weight: Some(800),
         content_width_px: Some(1200.0),
-        font_faces: Vec::new(),
+        ..Default::default()
     }
 }
 

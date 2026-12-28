@@ -191,13 +191,14 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
     Derived { index, pages, problems }
 }
 
-/// A page reached only by its link joins no term: the term's page would name
-/// the page, or the term, to the whole site.
+/// A draft, or a page reached only by its link, joins no term: the term's page
+/// would name the page, or the term, to the whole site.
 fn joins_terms<P: SitePage>(doc: &P) -> bool {
-    doc.search_engines() != Some(false) && doc.hidden_home().is_none()
+    doc.draft() != Some(true) && doc.search_engines() != Some(false) && doc.hidden_home().is_none()
 }
 
-fn sluggable(name: &str) -> bool {
+/// Whether a name can have a term page: punctuation alone has no slug.
+pub fn sluggable(name: &str) -> bool {
     name.chars().any(char::is_alphanumeric)
 }
 
@@ -269,7 +270,9 @@ struct Claim {
 /// keeps its plain pages.
 fn resolve_claims<P: SitePage>(pages: &[P], kinds: &[TermKind], named: &HashSet<&str>, index: &mut TermIndex, problems: &mut Vec<String>) {
     let mut claims: Vec<(Claim, String, String)> = Vec::new();
-    for doc in pages {
+    // A draft stands for no name: links to the term would lead to a page that
+    // is not on the site.
+    for doc in pages.iter().filter(|doc| doc.draft() != Some(true)) {
         let url = to_pretty_url(doc.url_path());
         for kind in kinds {
             for claim in claims_in(doc, kind, kinds, problems) {

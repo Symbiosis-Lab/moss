@@ -30,8 +30,7 @@ pub const COMMERCE_PATH: &str = "_moss/commerce.json";
 /// Every form of every page, in page order, repeated names included; and every
 /// subscribe form that asks questions, with its page's edition scope and URL
 /// path. Each page is parsed once for both.
-fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>, Gates) {
-    let scopes = crate::build::features::email::site_scopes(documents);
+fn site_forms(documents: &[ParsedDocument], scopes: &[String]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>, Gates) {
     let mut forms = Vec::new();
     let mut subscribes = Vec::new();
     let mut gates = Gates::new();
@@ -46,7 +45,7 @@ fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String,
             gates.extend(found.iter().filter_map(|f| Some((f.entry_name()?.to_string(), gate.to_string()))));
         }
         forms.extend(found);
-        let scope = crate::build::features::email::detect_page_scope(&d.url_path, &scopes);
+        let scope = crate::build::features::email::detect_page_scope(&d.url_path, scopes);
         subscribes.extend(moss_core::ast::question_subscribes_recursive(&ast).into_iter().map(|s| (scope.clone(), d.url_path.clone(), s)));
     }
     (forms, subscribes, gates)
@@ -118,7 +117,7 @@ fn subscribe_fields(subscribes: &[(String, String, FormShortcode)]) -> (serde_js
     (serde_json::Value::Object(fields), problems)
 }
 
-fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>, gates: &Gates) -> String {
+fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>, gates: &Gates, audience: bool) -> String {
     let hosted = site_id.is_some();
     let mut seen = HashSet::new();
     let described: serde_json::Map<String, serde_json::Value> = forms
@@ -145,6 +144,8 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
         }
         if let Some(newsletter) = newsletter {
             out["subscribe"]["newsletter"] = newsletter;
+        } else if audience {
+            out["subscribe"]["audience"] = serde_json::json!({"scope": "", "channel": "email"});
         }
     }
     if let Some(booking) = booking {
@@ -197,6 +198,11 @@ fn destination(service: &Result<String, String>, hosted: bool) -> Result<serde_j
     }
 }
 
+/// A single hosted audience can exist without a public signup form.
+fn default_audience(installed: bool, provider: Option<&Result<String, String>>, editions: &[String], forms: &HashSet<&str>) -> bool {
+    installed && provider.is_none() && editions.is_empty() && forms.iter().all(|scope| scope.is_empty())
+}
+
 /// The stage hook: reports the site's form problems and writes the description.
 /// Every build of a folder with a site on moss's service writes it, naming the
 /// site's id, so the service can tell the site's own address from any other.
@@ -205,14 +211,17 @@ pub fn emit(
     endpoint: Result<&str, FormsOff>,
     booking: Option<&Result<BookingService, String>>,
     newsletter: Option<&Result<String, String>>,
+    email_installed: bool,
     site_id: Option<&str>,
     output_dir: &Path,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
-    let (forms, subscribes, gates) = site_forms(documents);
+    let editions = crate::build::features::email::site_scopes(documents);
+    let (forms, subscribes, gates) = site_forms(documents, &editions);
     let (subscribe_fields, disagreements) = subscribe_fields(&subscribes);
-    let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     let scopes: HashSet<&str> = subscribes.iter().map(|(scope, _, _)| scope.as_str()).collect();
+    let audience = default_audience(email_installed, newsletter, &editions, &scopes);
+    let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     for problem in problems(&forms, &scopes, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
@@ -224,7 +233,7 @@ pub fn emit(
         return Ok(());
     }
     BuildContext::for_render(output_dir, pending)
-        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id, &gates).into_bytes(), HashBucket::Files)
+        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id, &gates, audience).into_bytes(), HashBucket::Files)
         .map_err(|e| format!("Failed to emit {COMMERCE_PATH}: {e}"))
 }
 

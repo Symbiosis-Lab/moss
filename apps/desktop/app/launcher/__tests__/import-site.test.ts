@@ -21,7 +21,7 @@ function setup() {
 }
 
 describe('the launcher import door', () => {
-  it('shows the host before consent, then Ghost and Bring it in, then uses the one import entry', async () => {
+  it('shows the host before consent and goes straight to the folder on Continue', async () => {
     const { host, door, deps, submit } = setup();
     door.offer('https://writer.example/');
     expect(host.querySelector('p')!.textContent).toBe('writer.example');
@@ -30,13 +30,35 @@ describe('the launcher import door', () => {
     submit(); await flush();
     expect(deps.inspect).toHaveBeenCalledExactlyOnceWith('https://writer.example/', true);
     expect(host.textContent).toContain('writer.example · Ghost');
-    expect(host.textContent).toContain('Bring it in');
-    expect(deps.pickTarget).not.toHaveBeenCalled();
-    submit(); await flush();
+    expect(deps.pickTarget).toHaveBeenCalledTimes(1);
     expect(deps.start).toHaveBeenCalledExactlyOnceWith('https://writer.example/', true, '/Sites/Writer',
       { kind: 'ghost', host: 'writer.example', title: null, admin: 'https://writer.example/ghost/', local: false }, expect.any(Function));
     expect(host.textContent).not.toContain('sign in at');
     expect(door.isOpen).toBe(false);
+  });
+
+  it('continues directly on a pasted local Ghost address including its port', async () => {
+    const { door, deps, submit } = setup();
+    const from = 'http://192.168.1.5:23929/';
+    vi.mocked(deps.inspect).mockResolvedValue({ kind: 'ghost', host: '192.168.1.5', title: null, admin: from + 'ghost/', local: true });
+    door.offer(from); submit(); await flush();
+    expect(deps.start).toHaveBeenCalledOnce();
+  });
+
+  it.each(['http://writer.example/ghost/', 'https://writer.example:8443/ghost/', 'https://other.example/ghost/'])('pauses for a different sign-in origin %s', async admin => {
+    const { host, door, deps, submit } = setup();
+    vi.mocked(deps.inspect).mockResolvedValue({ kind: 'ghost', host: 'writer.example', title: null, admin, local: false });
+    door.offer('https://writer.example/'); submit(); await flush();
+    expect(deps.pickTarget).not.toHaveBeenCalled();
+    expect(host.querySelector('p')!.textContent).toContain('sign in at ' + new URL(admin).origin);
+    submit(); await flush();
+    expect(deps.start).toHaveBeenCalledOnce();
+  });
+
+  it('still asks before opening the picker for an address supplied by another app', async () => {
+    const { door, deps, submit } = setup();
+    door.offer('https://writer.example/', false, true); submit(); await flush();
+    expect(deps.pickTarget).not.toHaveBeenCalled();
   });
 
   it('rejects credentials and non-web schemes before recognition', async () => {
@@ -66,7 +88,7 @@ describe('the launcher import door', () => {
 
   it('keeps the folder picker and imports behind exclusion and honours picker cancellation', async () => {
     const { door, deps, submit, unavailable } = setup();
-    door.offer('https://writer.example'); submit(); await flush();
+    door.offer('https://writer.example');
     vi.mocked(deps.pickTarget).mockResolvedValue(null);
     submit(); await flush();
     expect(deps.start).not.toHaveBeenCalled();
@@ -83,7 +105,15 @@ describe('the launcher import door', () => {
     const { host, door, deps, submit } = setup();
     vi.mocked(deps.inspect).mockResolvedValue({ kind: 'ghost', host: 'writer.example', title: null, admin: 'https://writer.ghost.io/ghost/', local: false });
     door.offer('https://writer.example/'); submit(); await flush();
-    expect(host.querySelector('p')!.textContent).toBe('writer.example · Ghost · sign in at writer.ghost.io');
+    expect(host.querySelector('p')!.textContent).toBe('writer.example · Ghost · sign in at https://writer.ghost.io');
+  });
+
+  it('shows both origins when only the homepage redirects', async () => {
+    const { host, door, deps, submit } = setup();
+    vi.mocked(deps.inspect).mockResolvedValue({ kind: 'ghost', host: 'blog.example', title: null, admin: 'https://writer.example/ghost/', local: false });
+    door.offer('https://writer.example/'); submit(); await flush();
+    expect(deps.pickTarget).not.toHaveBeenCalled();
+    expect(host.querySelector('p')!.textContent).toBe('blog.example · Ghost · sign in at https://writer.example');
   });
 
   it("says when the site is on the person's own network", async () => {
@@ -122,7 +152,6 @@ describe('the launcher import door', () => {
       let answered: unknown;
       vi.mocked(deps.start).mockImplementation(async (_source, _typed, _path, _found, waiting) => { answered = await waiting(12); });
       door.offer('https://writer.example/'); submit(); await flush();
-      submit(); await flush();
       expect(host.querySelector('p')!.textContent).toBe('12 readers from your last import are waiting');
       const [primary, secondary] = host.querySelectorAll('.launcher__actions button');
       expect(host.querySelector<HTMLButtonElement>('.launcher__choose-file')!.hidden).toBe(true);

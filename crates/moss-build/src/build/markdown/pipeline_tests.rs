@@ -3935,14 +3935,14 @@ fn schema_type_mismatch_warns_at_build() {
     );
 }
 
-/// Enum violations are `Error`s and reach the build for the same reason.
+/// Depth has a closed set of values. Grouping may name a site's own property.
 #[test]
 fn schema_enum_violation_warns_at_build() {
     let warnings =
-        schema_frontmatter_warnings("index.md", &fm_of("title: Hi\nchildren_group: sideways"));
+        schema_frontmatter_warnings("index.md", &fm_of("title: Hi\nchildren_group: 階段\nchildren_depth: sideways"));
     assert_eq!(warnings.len(), 1, "got: {warnings:?}");
     assert!(
-        warnings[0].contains("'children_group'") && warnings[0].contains("sideways"),
+        warnings[0].contains("'children_depth'") && warnings[0].contains("sideways"),
         "warning must name the field and the bad value, got: {}",
         warnings[0]
     );
@@ -3953,6 +3953,14 @@ fn schema_enum_violation_warns_at_build() {
 #[test]
 fn children_style_is_judged_by_the_listing_pass_not_the_static_schema() {
     let warnings = schema_frontmatter_warnings("index.md", &fm_of("title: Hi\nchildren_style: carousel"));
+    assert!(warnings.is_empty(), "got: {warnings:?}");
+}
+
+/// `access` may name one of the site's lists, which this static schema cannot
+/// know; the build's list check refuses a name with no list file.
+#[test]
+fn a_page_for_a_list_builds_without_an_access_warning() {
+    let warnings = schema_frontmatter_warnings("apply.md", &fm_of("title: Apply\naccess: applicants"));
     assert!(warnings.is_empty(), "got: {warnings:?}");
 }
 

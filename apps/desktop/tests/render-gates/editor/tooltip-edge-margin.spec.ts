@@ -9,7 +9,7 @@ import { mountEditorChrome } from './harness/mount';
  * ../../crates/moss-desktop/src/editor/panel.rs) with zero margin against the window's own
  * top/left/bottom edges and zero gap at the seam with the sibling preview
  * webview — there is no shared canvas past those edges for a portal
- * tooltip's pixels to land on. `computeTooltipPosition` (tooltip.ts)
+ * tooltip's pixels to land on. `overlayPosition` (overlay-layer.ts)
  * reserves `EDGE_MARGIN = 8` when it clamps `left`/`top` against the
  * viewport, matching the two existing precedents for this exact class of
  * problem (`ctx-menu.ts`'s `VIEWPORT_EDGE_PADDING`, `cm-slash-menu.ts`'s
@@ -170,7 +170,7 @@ for (const edge of ['left', 'right', 'center-left', 'center-right', 'top', 'bott
 /**
  * RENDER GATE — the arrow points at the trigger, not at the middle of the box.
  *
- * `computeTooltipPosition` centres the box on the trigger and then clamps it
+ * `overlayPosition` centres the box on the trigger and then clamps it
  * into the visible band; tooltip.css pinned the arrow at 50% of the box, which
  * names the trigger only when that clamp did not fire. In a 390px pane it
  * fires for any trigger within half a tooltip-width of an edge — for example the

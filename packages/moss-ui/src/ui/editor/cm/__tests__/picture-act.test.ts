@@ -3,12 +3,11 @@ import { markdown } from '@codemirror/lang-markdown';
 import { forceParsing } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { focusPointExtension } from '../focus-point';
+import { embedPopoverExtension } from '../embed/popover/embed-popover';
+import { closePopover } from '../embed/popover/popover-shell';
 import { pictureActExtension } from '../picture-act';
-import { blockEmbedsExtension } from '../../cm-block-embeds';
-import { pictureAtCaretField } from '../picture-context';
+import { refsResolvedEffect } from '../../cm-reference-resolver';
 import { MARKDOWN_EXTENSIONS } from '../source-extensions';
-import { HERO_FRAME } from '../../session/instrument-events';
 import { EDITOR_PICTURE_ACT, type PictureAct } from '../../session/editor-position';
 
 const handlers = new Map<string, (payload: unknown) => void>();
@@ -19,18 +18,17 @@ const host = {
     return () => { handlers.delete(name); };
   },
 };
-const IMAGE = { url: '/photo.jpg', width: 2000, height: 1000 };
+const IMAGE_ENVELOPE = { kind: { kind: 'image' }, resolved: { absolute_path: '/site/a.png', request_url: '/a.png', mime_type: 'image/png', width: 2000, height: 1000, size_bytes: 1 } };
 
 let view: EditorView | null = null;
 afterEach(() => { view?.destroy(); view = null; document.body.innerHTML = ''; handlers.clear(); });
 
-function open(doc: string) {
+function open(doc: string, resolved: (text: string) => unknown = () => IMAGE_ENVELOPE) {
   const replace = vi.fn(async () => {});
   const reveal = vi.fn();
-  const resolveImage = () => IMAGE;
   view = new EditorView({
-    state: EditorState.create({ doc, extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), pictureAtCaretField,
-      focusPointExtension({ path: () => 'p.md', resolveImage, host }), blockEmbedsExtension({ resolveImage }),
+    state: EditorState.create({ doc, extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }),
+      embedPopoverExtension({ resolved: { get: (text) => resolved(text) as never }, open: () => {}, setWidth: () => {}, picture: { pictures: async () => [], frames: async () => [] } }),
       pictureActExtension({ host, replace, reveal })] }),
     parent: document.body,
   });
@@ -44,11 +42,6 @@ function open(doc: string) {
   return { view, replace, reveal, row, selected };
 }
 
-const settle = async () => {
-  await new Promise((r) => setTimeout(r, 0));
-  for (let i = 0; i < 2; i++) await new Promise<void>((r) => requestAnimationFrame(() => r()));
-};
-
 describe('a picture row in the editor', () => {
   test('acts on the picture clicked of two on a line, and on none when the line no longer has it', () => {
     const { replace, reveal, row } = open('Intro\n\n![First](a.png) ![Second](b.png)\n\nWords.');
@@ -56,7 +49,7 @@ describe('a picture row in the editor', () => {
     expect(replace).toHaveBeenCalledTimes(1);
     expect((replace.mock.calls[0] as unknown[])[1]).toMatchObject({ target: 'b.png' });
     row(3, 'reveal', 0);
-    expect(reveal).toHaveBeenLastCalledWith('a.png');
+    expect(reveal).toHaveBeenLastCalledWith(expect.objectContaining({ target: 'a.png', wiki: false }));
     row(3, 'replace', 2);
     row(5, 'reveal', 0);
     expect(replace).toHaveBeenCalledTimes(1);
@@ -93,22 +86,31 @@ describe('a picture row in the editor', () => {
     expect(view.state.doc.toString()).toBe(typed);
   });
 
-  test("Set focus point puts the keyboard on the cropped picture's dot once it is drawn", async () => {
+  test("Frame picture opens the picture's popover on the picture clicked", () => {
     const { row } = open('Intro\n\n![A room|](a.png)\n\nWords.');
     row(3, 'focus');
-    handlers.get(HERO_FRAME)!({ line: 3, width: 500, height: 500 });
-    await settle();
-    expect(document.activeElement).toBe(document.querySelector('.cm-focus-point-dot'));
+    expect(document.querySelector('.moss-popover .moss-picture-stage')).not.toBeNull();
   });
 
-  test('asked for, the dot is drawn where this width shows the picture whole', async () => {
-    const { row, view } = open('Intro\n\n![A room|](a.png)\n\nWords.');
-    view.dispatch({ selection: { anchor: view.state.doc.line(3).from } });
-    handlers.get(HERO_FRAME)!({ line: 3, width: 1000, height: 500 });
-    await settle();
-    expect(document.querySelector('.cm-focus-point-dot')?.isConnected ?? false).toBe(false);
+  test('Frame picture before the page\'s references are resolved opens the popover once they are, and a change to the page in between drops it', async () => {
+    const known = new Set<string>();
+    const { row, view } = open('Intro\n\n![A room|](a.png)\n\nWords.', (text) => (known.has(text) ? IMAGE_ENVELOPE : undefined));
+    const stage = () => document.querySelector('.moss-popover .moss-picture-stage');
     row(3, 'focus');
-    await settle();
-    expect(document.activeElement).toBe(document.querySelector('.cm-focus-point-dot'));
+    expect(stage()).toBeNull();
+    known.add('a.png');
+    view.dispatch({ effects: refsResolvedEffect.of() });
+    await Promise.resolve();
+    expect(stage()).not.toBeNull();
+
+    closePopover(view);
+    expect(stage()).toBeNull();
+    known.clear();
+    row(3, 'focus');
+    view.dispatch({ changes: { from: 0, insert: 'x' } });
+    known.add('a.png');
+    view.dispatch({ effects: refsResolvedEffect.of() });
+    await Promise.resolve();
+    expect(stage()).toBeNull();
   });
 });

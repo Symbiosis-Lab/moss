@@ -133,7 +133,7 @@ pub(super) fn enrich(mut asset: ResolvedAsset, root: &Path) -> Option<ResolvedAs
 pub fn resolve_asset(target: &str, from_file: &Path, project_root: &Path, scope: EditorScope) -> Option<ResolvedAsset> {
     let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
     let from = compute_from_source(from_file, &root);
-    let input = reference_input(&root, scope, &from, &[RefTarget { text: target.to_string(), is_embed: true }]);
+    let input = reference_input(&root, scope, &from, &[RefTarget { is_wiki: false, text: target.to_string(), is_embed: true }]);
     enrich(moss_core::resolve::editor::resolve_asset(&input, target)?, &root)
 }
 

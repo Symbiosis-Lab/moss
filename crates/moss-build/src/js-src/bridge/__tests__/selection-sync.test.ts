@@ -68,4 +68,32 @@ describe("selection sync", () => {
       { type: "moss-source-target", target: { kind: "body-range", startLine: 5, endLine: 9, text: "Inside the hero" }, interaction: "select" },
     ]);
   });
+
+  // WebKit selects the word under a right-click; the event arrives before or after `contextmenu`.
+  it.each(["before", "after"])("the words a right-click selects %s its menu opens post nothing, and the next drag posts again", (order) => {
+    const p = document.querySelector("p")!;
+    const menu = () => p.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 2 }));
+    if (order === "after") menu();
+    select(p);
+    if (order === "before") menu();
+    vi.advanceTimersByTime(50);
+    expect(posted).toEqual([]);
+
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    window.getSelection()!.removeAllRanges();
+    select(p);
+    vi.advanceTimersByTime(50);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("a page that keeps its presses to itself does not end the sync after one right-click", () => {
+    const p = document.querySelector("p")!;
+    p.addEventListener("mousedown", (e) => e.stopPropagation());
+    p.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    select(p);
+    vi.advanceTimersByTime(50);
+    expect(posted).toHaveLength(1);
+  });
 });

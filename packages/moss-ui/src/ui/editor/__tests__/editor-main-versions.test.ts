@@ -28,6 +28,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { editorBand } from '../editor-band';
 
 const {
@@ -90,6 +91,7 @@ const {
   };
   const mockOnWebviewDragDrop = vi.fn().mockResolvedValue(vi.fn());
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     render: vi.fn(),
     destroy: vi.fn(),
@@ -220,6 +222,8 @@ function latestFileTree(): { setTitleBar: ReturnType<typeof vi.fn> } {
 }
 
 const drain = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+await loadEditorOnce();
 
 describe('Versions as an in-place mode of the editor body', () => {
   beforeEach(async () => {

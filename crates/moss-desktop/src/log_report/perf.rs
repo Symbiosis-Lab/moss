@@ -3,6 +3,7 @@
 //! perf readings come from `crate::system::resource_heartbeat`.
 
 use crate::system::resource_heartbeat::{Conditions, Session};
+use moss_build::plugins::manager::accounts::{LoginOutcome, SignInEnd, SignInFailed, SignInReason, SignInStep};
 
 /// The `perf.session` record: the machine, the moss build, the machine's
 /// state, and the folder's free disk and cloud provider.
@@ -74,7 +75,7 @@ pub enum Kind {
     None,
     /// A `login` from before `LoginResult`: it did not fail, and said nothing more.
     Legacy,
-    /// moss could not run the hook.
+    /// The hook failed without the plugin answering that it did.
     Dispatch,
     /// The plugin said it failed.
     Plugin,
@@ -84,8 +85,11 @@ pub enum Kind {
     Unknown,
 }
 
+/// A hook's verdict; a failed sign-in also names its reason.
+pub type Verdict = (Outcome, Kind, Option<SignInReason>);
+
 /// The `plugin.action` record.
-pub fn format_action(plugin: &str, hook: Hook, outcome: Outcome, kind: Kind, took: std::time::Duration) -> String {
+pub fn format_action(plugin: &str, hook: Hook, (outcome, kind, reason): Verdict, took: std::time::Duration) -> String {
     let plugin = moss_build::plugins::registry::listed_name(plugin);
     let hook = match hook {
         Hook::Login => "login",
@@ -105,7 +109,8 @@ pub fn format_action(plugin: &str, hook: Hook, outcome: Outcome, kind: Kind, too
         Kind::Steps => "steps",
         Kind::Unknown => "unknown",
     };
-    format!("plugin.action plugin={plugin} hook={hook} outcome={outcome} kind={kind} dur={}", duration_range(took))
+    let reason = reason.map(|r| format!(" step={} reason={}", codes(&r.step(), &[]), codes(&r, &[]))).unwrap_or_default();
+    format!("plugin.action plugin={plugin} hook={hook} outcome={outcome} kind={kind}{reason} dur={}", duration_range(took))
 }
 
 /// A record `stream::record` accepts: built only by the formatters below,
@@ -170,17 +175,19 @@ fn duration_range(took: std::time::Duration) -> &'static str {
     }
 }
 
-/// The outcome of a `login` run, never its message.
-pub fn login_outcome(signed: &Result<moss_build::plugins::manager::accounts::SignedIn, String>) -> (Outcome, Kind) {
-    use moss_build::plugins::manager::accounts::LoginOutcome;
-    match signed {
-        Err(_) => (Outcome::Failed, Kind::Dispatch),
-        Ok(s) => match s.outcome {
-            LoginOutcome::Completed(_) => (Outcome::Ok, Kind::None),
-            LoginOutcome::Unsaid => (Outcome::Ok, Kind::Legacy),
-            LoginOutcome::Cancelled => (Outcome::Cancelled, Kind::None),
-            LoginOutcome::Failed { .. } => (Outcome::Failed, Kind::Plugin),
-        },
+/// How a sign-in ended, never its message.
+pub fn login_outcome(ended: Result<&LoginOutcome, &SignInFailed>) -> Verdict {
+    let failed = |reason: SignInReason| {
+        let kind = if reason.step() == SignInStep::Answer { Kind::Plugin } else { Kind::Dispatch };
+        (Outcome::Failed, kind, Some(reason))
+    };
+    match ended {
+        Err(SignInFailed { end: SignInEnd::Replaced, .. }) => (Outcome::Cancelled, Kind::None, None),
+        Err(SignInFailed { end: SignInEnd::Failed(reason), .. }) => failed(*reason),
+        Ok(LoginOutcome::Completed(_)) => (Outcome::Ok, Kind::None, None),
+        Ok(LoginOutcome::Unsaid) => (Outcome::Ok, Kind::Legacy, None),
+        Ok(LoginOutcome::Cancelled) => (Outcome::Cancelled, Kind::None, None),
+        Ok(LoginOutcome::Failed { reason, .. }) => failed(*reason),
     }
 }
 
@@ -193,11 +200,11 @@ mod tests {
         let took = std::time::Duration::from_millis(1234);
         let shipped = crate::plugins::bundled_embed::seed().names[0];
         assert_eq!(
-            format_action(shipped, Hook::Login, Outcome::Failed, Kind::Plugin, took),
-            format!("plugin.action plugin={shipped} hook=login outcome=failed kind=plugin dur=<10s")
+            format_action(shipped, Hook::Login, (Outcome::Failed, Kind::Plugin, Some(SignInReason::PluginFailed)), took),
+            format!("plugin.action plugin={shipped} hook=login outcome=failed kind=plugin step=answer reason=plugin_failed dur=<10s")
         );
         for name in ["my-private-blog", "Matters", "../x", ""] {
-            let line = format_action(name, Hook::Process, Outcome::Ok, Kind::None, took);
+            let line = format_action(name, Hook::Process, (Outcome::Ok, Kind::None, None), took);
             assert!(line.starts_with("plugin.action plugin=other hook=process "), "{line}");
         }
     }
@@ -213,7 +220,7 @@ mod tests {
         use moss_build::syndication::record::Cause;
         use moss_build::syndication::send::{HeldWhy, Outcome as Copy, Sent};
         let shipped = crate::plugins::bundled_embed::seed().names[0];
-        let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None, left: None };
+        let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None };
         let held = sent(shipped, Copy::Held { why: HeldWhy::SignedOut, reason: "mira@example.org".into() });
         assert_eq!(format_copy(&held).0, format!("syndication.copy channel={shipped} outcome=held why=signed_out"));
         let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into() });
@@ -237,17 +244,29 @@ mod tests {
 
     #[test]
     fn a_login_outcome_keeps_no_text() {
-        use moss_build::plugins::manager::accounts::{LoginOutcome, SignedIn};
-        let failed = Ok(SignedIn { outcome: LoginOutcome::Failed { message: "secret".into() }, newly_bound: false });
-        assert_eq!(login_outcome(&failed), (Outcome::Failed, Kind::Plugin));
-        let cancelled = Ok(SignedIn { outcome: LoginOutcome::Cancelled, newly_bound: false });
-        assert_eq!(login_outcome(&cancelled), (Outcome::Cancelled, Kind::None));
-        assert_eq!(login_outcome(&Err("secret".into())), (Outcome::Failed, Kind::Dispatch));
-        let unsaid = Ok(SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: true });
-        assert_eq!(login_outcome(&unsaid), (Outcome::Ok, Kind::Legacy));
+        use SignInReason::*;
+        let failed = LoginOutcome::Failed { reason: NoAccount, message: "secret".into() };
+        assert_eq!(login_outcome(Ok(&failed)), (Outcome::Failed, Kind::Plugin, Some(NoAccount)));
+        assert_eq!(login_outcome(Ok(&LoginOutcome::Cancelled)), (Outcome::Cancelled, Kind::None, None));
+        assert_eq!(login_outcome(Err(&SignInFailed::new(Timeout, "secret"))), (Outcome::Failed, Kind::Dispatch, Some(Timeout)));
+        assert_eq!(login_outcome(Err(&SignInFailed::new(PluginFailed, "secret"))), (Outcome::Failed, Kind::Plugin, Some(PluginFailed)), "a returned success:false is the plugin's answer");
+        let replaced = SignInFailed { end: SignInEnd::Replaced, message: "hook login cancelled by host".into() };
+        assert_eq!(login_outcome(Err(&replaced)), (Outcome::Cancelled, Kind::None, None), "a second press is no failure");
+        assert_eq!(login_outcome(Ok(&LoginOutcome::Unsaid)), (Outcome::Ok, Kind::Legacy, None));
         let account = serde_json::from_value(serde_json::json!({ "id": "someone@example.org", "name": "Someone" })).unwrap();
-        let completed = Ok(SignedIn { outcome: LoginOutcome::Completed(account), newly_bound: true });
-        assert_eq!(login_outcome(&completed), (Outcome::Ok, Kind::None));
+        assert_eq!(login_outcome(Ok(&LoginOutcome::Completed(account))), (Outcome::Ok, Kind::None, None));
+    }
+
+    #[test]
+    fn every_sign_in_reason_streams_as_a_code_word_with_its_step() {
+        use SignInReason::*;
+        let took = std::time::Duration::from_millis(10);
+        for reason in [NoFolder, Runtime, NotInstalled, Setup, AskUnknown, AskEmpty, AskMissing, AskSave, Dispatch, Timeout, HookError, Closed, PluginFailed, UnknownStatus, NoAccount, AccountNotText, HostInvalid, BindFailed, LiftFailed] {
+            let line = format_action("x", Hook::Login, (Outcome::Failed, Kind::Dispatch, Some(reason)), took);
+            let field = |k: &str| line.split_whitespace().find_map(|kv| kv.strip_prefix(k)).map(str::to_string);
+            assert!(field("step=").is_some_and(|v| code_word(&v) && v != "unknown"), "{line}");
+            assert!(field("reason=").is_some_and(|v| code_word(&v) && v != "unknown"), "{line}");
+        }
     }
 
     #[test]

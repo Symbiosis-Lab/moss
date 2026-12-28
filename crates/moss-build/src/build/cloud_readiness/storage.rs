@@ -382,7 +382,7 @@ pub(crate) enum PublicationKind {
 }
 
 pub(crate) fn managed_context(path: &Path) -> bool {
-    let managed = cfg!(target_os = "macos") && crate::build::cloud_provider::recovery_context(path);
+    let managed = cfg!(target_os = "macos") && crate::build::cloud_readiness::provider::recovery_context(path);
     #[cfg(test)]
     let managed = managed || test_faults().roots.contains_key(path)
         || crate::build::icloud::pretend::refusal_below(&path.join("publication-probe")).is_some();

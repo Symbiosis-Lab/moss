@@ -268,3 +268,20 @@ fn an_unreadable_folder_is_refused_with_a_step_that_works() {
     assert!(refusal.contains("could not read every folder"), "{refusal}");
     assert!(!refusal.contains("on the site folder itself"), "{refusal}");
 }
+
+/// A subfolder of a site: the refusal names the subfolder, and the command
+/// that would work on the whole site is only ever offered as the whole site.
+#[test]
+fn a_subfolder_refusal_never_hands_over_the_outer_command_as_the_next_step() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join(".moss")).unwrap();
+    let sub = tmp.path().join("notes/sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let (sub, outer) = (sub.to_string_lossy().into_owned(), tmp.path().to_string_lossy().into_owned());
+    for command in ["build", "sync"] {
+        let refusal = guard_cli_open_in(&sub, command, None).unwrap_err();
+        assert!(refusal.contains(&format!("'{sub}'")), "{refusal}");
+        assert!(!refusal.contains(&format!("Run moss on that folder instead:  moss {command} \"{outer}\"")), "{refusal}");
+        assert!(refusal.contains("whole site") && refusal.contains("move or copy"), "{refusal}");
+    }
+}

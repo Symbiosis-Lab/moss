@@ -46,6 +46,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("resolve_attachment_dir", json!({ "pageRelativePath": "posts/a.md" })),
         ("resolve_page_source", json!({ "urlPath": "/posts/a/" })),
         ("set_image_width", json!({ "imageMd": "![](i.png)", "width": "wide" })),
+        ("frame_area", json!({ "area": { "x": 35, "y": 30, "w": 30, "h": 40 }, "imageRatio": 0.73, "frameRatios": [2.38, 1.0] })),
         ("editor_reference_card", json!({ "fromFile": "b.md", "target": "a.md" })),
         ("wikilink_completions", json!({ "prefix": "a", "fromFile": "b.md", "syntax": "wikilink", "page": null, "allowedKinds": null })),
         ("asset_ref_for_path", json!({ "absPath": "/ignored/a.png", "fromPage": "b.md" })),
@@ -98,6 +99,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("save_version", json!({ "projectPath": "/ignored", "label": null })),
         ("publish_copy_as_page", json!({ "copy": "About 2.md", "original": "About.md" })),
+        ("read_lists", json!({})),
+        ("check_list", json!({ "text": "email\n" })),
+        ("create_list", json!({ "name": "Applicants" })),
+        ("rename_list", json!({ "old": "Applicants", "new": "Friends" })),
+        ("delete_list", json!({ "name": "Friends" })),
     ]
 }
 
@@ -345,6 +351,10 @@ async fn the_editor_reads_answer_from_the_open_site() {
 
     let md: String = ok(read("set_image_width", json!({ "imageMd": "![](i.png)", "width": "wide" })).await).await;
     assert_ne!(md, "![](i.png)", "a width is written");
+    let framed: Value = ok(read("frame_area", json!({ "area": { "x": 35, "y": 30, "w": 30, "h": 40 }, "imageRatio": 0.73, "frameRatios": [2.38, 1.0] })).await).await;
+    assert_eq!(framed[0]["cut"], true, "a portrait's area is cut by the wide hero: {framed}");
+    assert_eq!(framed[1]["cut"], false, "{framed}");
+    assert!(read("frame_area", json!({ "area": { "x": 90, "y": 0, "w": 20, "h": 10 }, "imageRatio": 1.0, "frameRatios": [1.0] })).await.expect("frame_area is a known command").is_err(), "an area off the picture is refused");
     // allow:raw_write test fixture page
     std::fs::write(root.join("posts/c.md"), "## Hello there\n").unwrap();
     let card: Value = ok(read("editor_reference_card", json!({ "fromFile": root.join("posts/c.md"), "target": "#hello-there" })).await).await;
@@ -490,12 +500,12 @@ async fn site_facts_answer_through_a_symlinked_root() {
         url_path: "a/index.html".into(),
         ..Default::default()
     };
-    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None, &Default::default()).unwrap();
+    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None, &Default::default(), &Default::default()).unwrap();
     let link = d.path().join("link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
     let host = TestHost::site(&link);
     let facts: Value = ok(session_read::dispatch(&host, "page_facts", json!({ "filePath": "a.md" })).await).await;
-    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"] }));
+    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"], "pictures": [] }));
     assert_eq!(facts["auto"]["url"], json!("a"), "{facts}");
     let role: Value = ok(session_read::dispatch(&host, "describe_source_role", json!({ "filePath": "a.md" })).await).await;
     assert_eq!(role["can_be_page"], json!(true), "{role}");
@@ -803,6 +813,39 @@ fn a_remote_path_through_a_symlink_into_moss_own_files_is_refused() {
     assert!(super::resolve(&remote, &VaultPath::from(".moss/config.toml")).is_ok(), "the site's config is the author's");
     assert!(super::resolve(&remote, &VaultPath::from("a.md")).is_ok());
     assert!(super::resolve(&TestHost::site(&root), &VaultPath::from("link/new.md")).is_ok(), "the app's own host is unchanged");
+}
+
+/// The browser editor opens and saves a list as a document. Nothing else in
+/// the lists folder is one, and no other command takes a list by its path.
+#[tokio::test]
+async fn a_remote_caller_opens_and_saves_a_list_and_nothing_beside_it() {
+    let (_d, root) = pages();
+    let lists = root.join(".moss/lists");
+    std::fs::create_dir_all(lists.join("old")).unwrap();
+    std::fs::write(root.join(".moss/token"), "secret").unwrap(); // allow:raw_write a scratch folder the test made
+    let list = ".moss/lists/申请人.csv";
+    for file in [list, ".moss/lists/notes.txt", ".moss/lists/everyone.csv", ".moss/lists/old/申请人.csv"] {
+        std::fs::write(root.join(file), "email\nann@example.org\n").unwrap(); // allow:raw_write a scratch folder the test made
+    }
+    let remote = TestHost::remote(&root);
+    let open = async |path: &str| session_read::dispatch(&remote, "parse_frontmatter", json!({ "filePath": path })).await.unwrap();
+
+    let read = open(list).await.expect("the list opens");
+    assert_eq!(read["body"], "email\nann@example.org\n");
+    let save = json!({ "filePath": list, "frontmatter": {}, "body": "email\nbo@example.org\n", "expectedHash": read["hash"], "keepDisplaced": false, "order": [] });
+    let saved = write::dispatch(&remote, "save_editor_content", save).await.unwrap().expect("the list saves");
+    assert_eq!(saved["status"], "saved");
+    assert_eq!(std::fs::read_to_string(root.join(list)).unwrap(), "email\nbo@example.org\n");
+
+    for other in [".moss/lists/notes.txt", ".moss/lists/everyone.csv", ".moss/lists/old/申请人.csv", ".moss/lists/../token"] {
+        assert!(open(other).await.is_err(), "{other}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join(".moss/token"), lists.join("友人.csv")).unwrap();
+        assert!(open(".moss/lists/友人.csv").await.is_err(), "a list's name on another file");
+    }
+    assert!(super::resolve(&remote, &VaultPath::from(list)).is_err(), "moved, copied and deleted by name only");
 }
 
 /// A remote caller cannot copy, rename or move into moss's own folder, which

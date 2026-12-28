@@ -936,7 +936,7 @@ struct BlobPlacement<'a> {
 }
 
 /// Link the blob into output — unless `staged` vouches the file there is
-/// already that blob — and, for an image extension, report `AssetReady`;
+/// already that blob — and, when it linked an image, report `AssetReady`;
 /// shared by the main asset walk and the `.moss/theme` mirror below. `false`
 /// (already logged) on a link failure.
 fn place_blob(
@@ -947,9 +947,13 @@ fn place_blob(
     stats: &mut AssetPipelineRunStats,
 ) -> bool {
     use crate::build::lifecycle::cas_heal::Placement;
+    let mut linked = false;
     match staged.link(object_store, placement.link_oid, placement.target, placement.local) {
         Placement::Held => stats.held += 1,
-        Placement::Linked => stats.linked += 1,
+        Placement::Linked => {
+            stats.linked += 1;
+            linked = true;
+        }
         Placement::Unverified(e) => {
             log::info!("[background-assets] Not linking over unverifiable {}: {}", placement.log_label, e);
             return false;
@@ -959,7 +963,7 @@ fn place_blob(
             return false;
         }
     }
-    if is_image_extension(placement.ext) {
+    if linked && is_image_extension(placement.ext) {
         reporter.report(&PipelineEvent::AssetReady {
             path: placement.report_path.to_string(),
             asset_type: "image".to_string(),
@@ -1238,7 +1242,7 @@ fn copy_asset_entry(
     // (whether to dirs or files) report `is_file() == false` under the
     // walker's default `follow_links(false)`.
     if file_type.is_symlink() {
-        let outcome = crate::build::media::symlink::handle_symlink_entry(file_path, source_root, canonical_source_root, output_dir);
+        let outcome = crate::build::media::symlink::handle_symlink_entry(file_path, source_root, canonical_source_root, output_dir, &ctx.dir_overrides);
         if preserve_link(&outcome, site_hashes, &mut run.live_symlinks, "symlink").is_some() {
             run.stats.preserved_symlinks += 1;
         } else {
@@ -1254,12 +1258,12 @@ fn copy_asset_entry(
     // handles it via its own symlink branch — no alias branch needed there.
     #[cfg(target_os = "macos")]
     if file_type.is_file() && !gated {
-        use crate::build::media::symlink::handle_alias_entry;
-        if let Some(outcome) = handle_alias_entry(
+        if let Some(outcome) = crate::build::media::symlink::handle_alias_entry(
             file_path,
             source_root,
             canonical_source_root,
             output_dir,
+            &ctx.dir_overrides,
         ) {
             // Count any non-Preserved alias outcome (escape/broken/
             // processable/absolute/unresolvable) as a skipped symlink.

@@ -15,6 +15,7 @@ moss turns a folder of markdown into a portable, semantic website, and your job 
 - **Writing pages or styling a site**, in one language or several → `moss guide authoring`.
 - **Bringing an existing website, a folder of files or a spreadsheet of items into moss** → `moss guide importing`.
 - **The import half of a redesign**: importing the site, measuring the original, the prototype and the handover → `moss guide import-and-redesign`. Its look comes from the design loop above.
+- **Restricting a page or form to an email list** → `moss guide authoring`, under “A form only the people on a list can send”.
 - **Building a plugin** (deploy, syndicate, comments, anything needing the network or an external API) → `moss guide plugins`.
 - **Putting the site online**, on mosspub.com, another host or a custom domain → `moss guide publishing`.
 - **Fixing a build, plugin or shortcode that misbehaves** → `moss guide debugging`.
@@ -91,6 +92,7 @@ the `.css` files under its `_moss/` are minified build output — use
   to put a mark before that name in the nav — on every page, every
   language; `logo:` anywhere else in the site is read by nothing.
 - **A grouping a folder can hold is a folder.** A research stream, a series or a section is a folder with its pages inside, and its `color:` and `cover:` on the folder's `index.md`. A page in two groups lives in one folder and is listed in the other with `also_in:`. Declare a term kind only for what folders cannot say, such as the people named across many folders.
+- **A folder's pictures and files live in its `assets/` subfolder**, not loose beside its pages: `events/assets/poster.jpg` for `events/talk.md`, and the root's in `assets/`, so a person opening a folder sees its pages. Write the bare name (`![[poster.jpg]]`, `cover: poster.jpg`) and moss finds the file there; an `assets/` folder gets no page, listing card, navigation entry or sitemap line. Three things stay beside the pages: a page's own script and stylesheet (`talk.js` and `talk.css` beside `talk.md`), anything a source-owned HTML page links, and a folder's share picture (`cover.png`), which moss looks for in the folder it covers and not in its `assets/`. The editor stores a new picture beside its page unless `.moss/config.toml` sets `[editor] attachment_folder = "./assets"`.
 - **The filename IS the title** (Obsidian-style). `My First Essay.md` → title
   "My First Essay". The only transform is hyphens and underscores becoming
   spaces — nothing is capitalized or reworded, so `about.md` titles "about"
@@ -102,7 +104,8 @@ the `.css` files under its `_moss/` are minified build output — use
   that opens with a `# Heading` whose text is the title is the page's one
   title, and moss adds none above it; so is the first `# Heading` of a
   `:::grid` at the top of the body, when its text is the title. A `:::hero`
-  at the top that holds words takes the title's place: a `# Heading` in it
+  at the top (its picture an embed on its own line, first in the block)
+  that holds words takes the title's place: a `# Heading` in it
   is the page's title, and without one the title is kept for screen readers
   only. A wide picture (wider than tall, at least 1200 pixels) alone above
   the page's only `# Heading` is that page's banner with no fence: write the
@@ -204,7 +207,7 @@ Never hand-apply a rewrite `moss migrate` offers: run it, so it saves a version 
 - To change how something looks, edit the stylesheet rule that already styles it; do not add a second rule after it that overrides it. Two rules fighting over one element leave the next reader guessing which one wins.
 - A button that sends or waits changes the moment it is pressed and shows moss's loading state until the answer comes; a form the theme writes itself uses moss's button for it. See `moss guide authoring`, "A press answers at once".
 - A refused press says why: each missing field's reason beside it, focus on the first, the status line naming the rest; never a disabled button or the browser's bubble alone. A form a theme or plugin draws adds `data-moss-check`. See `moss guide authoring`, "A refused press says why".
-- Images and media use the standard form: `![](photo.jpg)`, written as a path relative to the page. Wikilinks (`![[photo.jpg]]`) work too and find the file by name. Either way moss resolves the file, so never write a site-absolute or `https://` address for a file in the folder.
+- Images and media use the standard form: `![](photo.jpg)`, written as a path relative to the page (or its bare name when it is in `assets/`). Wikilinks (`![[photo.jpg]]`) work too and find the file by name. Either way moss resolves the file, so never write a site-absolute or `https://` address for a file in the folder.
 - Links to pages keep the form you wrote: a relative path or a wikilink, which moss resolves to each page's own relative address. Never rewrite them as site-absolute or `https://` addresses, and select a body link by that relative form (`principles/`, `../about/`), not by a leading slash. Links in slot files such as `footer.md` build site-absolute (`/collections/`).
 - A deck (standfirst) is a `> blockquote` as the first thing in the body. moss
   injects the title itself, so the deck sits directly under it — do not write a

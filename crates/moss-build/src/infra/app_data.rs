@@ -62,7 +62,7 @@ impl AppRoots {
 
 /// `dirs::data_dir()/host.moss.publisher`: the shipped app's roaming root,
 /// which every build shares for the plugin registry cache, plugin downloads,
-/// secrets and sign-ins. A local build of the app reads it and refreshes
+/// secrets. A local build of the app reads it and refreshes
 /// nothing there.
 pub fn app_data_dir_early() -> Option<std::path::PathBuf> {
     dirs::data_dir().map(|d| d.join("host.moss.publisher"))
@@ -96,7 +96,7 @@ pub fn refuse_synced_roots(roots: &AppRoots, moss_home: Option<&Path>) -> Result
     let machine = app_data_local_dir_early();
     let paths = roots.all().into_iter().chain(machine.as_deref()).chain(moss_home);
     for path in paths {
-        if crate::build::cloud_provider::detect_from_path(path).is_some() {
+        if crate::build::cloud_readiness::provider::detect_from_path(path).is_some() {
             return Err(format!(
                 "moss keeps this computer's own state in {}, which is inside a synced folder. Move it out of the synced folder.",
                 path.display()
@@ -113,7 +113,7 @@ pub fn refuse_synced_running_roots() -> Result<(), String> {
     refuse_synced_roots(&roots, crate::infra::home::moss_home().ok().as_deref())
 }
 
-/// The root the credential stores (plugin secrets, sign-ins) live under: the
+/// The root the credential stores (plugin secrets) live under: the
 /// shipped app's roaming root. Any test binary, this crate's or a dependent's,
 /// gets a scratch root per process instead, so no test can read, write or
 /// delete a person's credentials.

@@ -78,7 +78,7 @@ async function mount(page: Page): Promise<void> {
  * Hover/focus a trigger and read what actually paints where the shown
  * tooltip's box overlaps the covering surface's box.
  *
- * NOT the tooltip's own center: `computeTooltipPosition` places it OUTSIDE
+ * NOT the tooltip's own center: `overlayPosition` places it OUTSIDE
  * the trigger by `GAP` on the requested side (the copy button and the
  * notice-file button both request "top"), so most of the tooltip's box sits
  * above the covering surface entirely — z-index decides nothing at a point

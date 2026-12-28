@@ -1091,7 +1091,13 @@ fn generated_language_switchers_follow_publish_draft_publish_incrementally() {
         let full = build(&full_root.to_string_lossy(), moss_build::build::BuildTrigger::Full);
         assert!(full.is_ok(), "full step {step}: {full:?}");
         for path in ["index.html", "notes/index.html", "zh-hans/index.html", "zh-hans/notes/index.html"] {
-            let html = std::fs::read_to_string(staging_dir(&incremental_root).join(path)).unwrap();
+            let page = staging_dir(&incremental_root).join(path);
+            // An edition whose only page is a draft has no folder pages.
+            if draft && path.starts_with("zh-hans/") {
+                assert!(!page.exists(), "step {step}: {path} must go with its last published page");
+                continue;
+            }
+            let html = std::fs::read_to_string(page).unwrap();
             assert_eq!(html.contains("nav-lang-toggle"), !draft,
                 "step {step}: the generated/root switcher must follow published source eligibility on {path}");
         }

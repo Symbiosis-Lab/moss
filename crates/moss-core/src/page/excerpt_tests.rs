@@ -1893,3 +1893,17 @@ fn a_cut_trims_any_whitespace_before_the_ellipsis() {
     let words = "字".repeat(159);
     assert_eq!(extract_description(&format!("{words}\u{3000}{words}"), true), format!("{words}…"));
 }
+
+/// A comment the page never shows stays off the cards too, the members-only
+/// marker included, with or without a blank line before it.
+#[test]
+fn an_html_comment_never_shows_in_either_form_of_the_excerpt() {
+    for (content, words) in [
+        ("Public words.\n<!--members-only-->\nSign in to read.\n", "Public words. Sign in to read."),
+        ("Public words. <!--members-only-->\n", "Public words."),
+        ("Plain words <!-- check\nthis --> go on.\n", "Plain words go on."),
+    ] {
+        assert_eq!(extract_description(content, true), words, "plain: {content:?}");
+        assert_eq!(render_description_html(&extract_description_markdown(content, true)), words, "markdown: {content:?}");
+    }
+}

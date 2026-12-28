@@ -125,6 +125,19 @@ impl MossSetaClient {
 
     // ========== Site Hosting (Authenticated) Endpoints ==========
 
+    /// Whether this key's account owns the site already. Any answer but the
+    /// owner-gated read's own yes is a no.
+    pub async fn owns_site(&self, site_id: &str) -> bool {
+        matches!(self.generation(site_id, None).await, Ok(Generation::Live(_)))
+    }
+
+    /// Whether this account can publish at the name: it is free, or it is the
+    /// account's own, which the public check cannot tell from anyone else's.
+    pub async fn can_use_site_id(&self, site_id: &str) -> Result<bool, SetaError> {
+        let answer = self.check_site_id_available(site_id).await?;
+        Ok(answer.available || (answer.reason.is_none() && self.owns_site(site_id).await))
+    }
+
     /// Register a new site with mosspub.com.
     ///
     /// # Arguments

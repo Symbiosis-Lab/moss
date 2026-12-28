@@ -175,7 +175,13 @@ fn guard_cli_open_with(folder_path: &str, subcommand: &str, home: Option<&Path>,
                  To publish only '{folder_path}', move or copy it outside that site."
             )
         } else {
-            next_step(subcommand, format!("Run moss on that folder instead:  moss {subcommand} \"{root}\""))
+            next_step(
+                subcommand,
+                format!(
+                    "`moss {subcommand}` works on the whole site, including other folders that may contain private notes.\n       \
+                     To work on only '{folder_path}', move or copy it outside that site. To {subcommand} the whole site: moss {subcommand} \"{root}\""
+                ),
+            )
         };
         return Err(format!("'{folder_path}' belongs to the site at '{root}'.\n       {hint}"));
     }

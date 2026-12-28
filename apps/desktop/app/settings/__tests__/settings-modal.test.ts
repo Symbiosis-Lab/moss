@@ -24,6 +24,7 @@ vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
 }));
 
 import { SettingsModal } from "../settings-modal";
+import { setLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { initTooltips, destroyTooltips } from "@symbiosis-lab/moss-ui/ui/components/tooltip";
 import type { SettingsSection } from "../sections/base-section";
 
@@ -48,6 +49,18 @@ describe("SettingsModal", () => {
   afterEach(() => {
     modal?.destroy();
     document.body.innerHTML = "";
+  });
+
+  it("renames a plugin's own tab when the language changes", () => {
+    modal = new SettingsModal();
+    let label = "Shop";
+    modal.registerSection({ ...createMockSection("shop"), get tabLabel() { return label; } });
+    const tab = () => document.querySelector("#moss-settings-tab-shop")!.textContent;
+    expect(tab()).toBe("Shop");
+    label = "商店";
+    setLocale("zh-hans");
+    expect(tab()).toBe("商店");
+    setLocale("en");
   });
 
   describe("constructor", () => {

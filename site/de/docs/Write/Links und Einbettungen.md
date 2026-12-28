@@ -24,6 +24,8 @@ Für eine neue Seite tippe `[[` und ihren Namen ein. Wähle **Create page**. Hal
 - `[[Ordner und Seiten#Das Menü]]` führt zu einer Überschrift.
 - `[[Besucherstatistik#^skipped]]` führt zu einem benannten Absatz.
 
+Haben zwei Seiten denselben Namen, schreibe den Ordner dazu, zum Beispiel `[[Bibliothek/Öffnungszeiten]]`. Für die Seite im selben Ordner schreibst du `[[./Öffnungszeiten]]`. Dasselbe gilt für Einbettungen.
+
 Für einen externen Link markiere einige Wörter und füge die Adresse darüber ein.
 
 ### Einen Absatz oder eine Liste benennen

@@ -1,4 +1,5 @@
 import { host } from "../host";
+import { assetBustQuery } from "./asset-bust";
 
 /**
  * The URL of a source file for the editor, from its root-relative
@@ -11,4 +12,9 @@ export function sourceAssetUrl(requestUrl: string, query = ''): string {
   // encodeURI keeps '/' and encodes spaces and non-ASCII, which each host's
   // server decodes once.
   return host.sourceAssetBase + encodeURI(path) + query;
+}
+
+/** `sourceAssetUrl` with the asset's cache-bust token: a file replaced on disk keeps its URL, so only the token makes a drawn copy fetch the new bytes. */
+export function bustedAssetUrl(requestUrl: string): string {
+  return sourceAssetUrl(requestUrl, assetBustQuery(requestUrl));
 }

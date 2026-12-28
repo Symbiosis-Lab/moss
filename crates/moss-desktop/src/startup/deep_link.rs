@@ -68,12 +68,20 @@ pub fn web_address(input: &str) -> Option<String> {
     Some(source.to_string())
 }
 
-static PENDING_IMPORT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// An import the launcher is asked to show. `typed` is false when a link gave
+/// the address.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct PendingImport {
+    pub source: String,
+    pub typed: bool,
+}
+
+static PENDING_IMPORT: std::sync::Mutex<Option<PendingImport>> = std::sync::Mutex::new(None);
 
 /// Menu uses an empty source; external links carry only a validated address.
 /// Queue before showing the persistent launcher so a cold init cannot lose it.
-pub fn request_import(app: &tauri::AppHandle, source: String) {
-    *PENDING_IMPORT.lock().unwrap() = Some(source);
+pub fn request_import(app: &tauri::AppHandle, source: String, typed: bool) {
+    *PENDING_IMPORT.lock().unwrap() = Some(PendingImport { source, typed });
     crate::startup::first_surface::claim();
     if crate::startup::launcher::show_launcher(app).is_ok() {
         crate::events::emit_signal_to(app, crate::startup::launcher::LAUNCHER_LABEL, "import-requested");
@@ -82,8 +90,16 @@ pub fn request_import(app: &tauri::AppHandle, source: String) {
 
 #[tauri::command]
 #[specta::specta]
-pub fn take_pending_import() -> Option<String> {
+pub fn take_pending_import() -> Option<PendingImport> {
     PENDING_IMPORT.lock().unwrap().take()
+}
+
+/// Opens File > Import from URL with `source` filled in, for a door that
+/// cannot ask what that import asks.
+#[tauri::command]
+#[specta::specta]
+pub fn offer_import(app: tauri::AppHandle, source: String, typed: bool) {
+    request_import(&app, source, typed);
 }
 
 /// Handle a `moss://` deep-link URL.
@@ -97,7 +113,7 @@ pub fn handle_deep_link_url(app: &tauri::AppHandle, url: &str) {
     use tauri::Manager;
 
     if let Some(source) = import_source_from_deep_link(url) {
-        request_import(app, source);
+        request_import(app, source, false);
         return;
     }
     if let Some(root) = extract_root_from_deep_link(url) {

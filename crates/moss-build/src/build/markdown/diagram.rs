@@ -337,6 +337,11 @@ impl<'a> PageDiagrams<'a> {
         PageDiagrams { page, lang, notes, seen: RefCell::default(), pack_error: RefCell::default() }
     }
 
+    /// Keeps a damaged pack's error, a diagram's or an equation's, for [`Self::take_pack_error`].
+    pub(crate) fn keep_pack_error(&self, error: crate::infra::packs::PackError) {
+        self.pack_error.borrow_mut().get_or_insert(error);
+    }
+
     /// A damaged pack, not a broken diagram: the page's parse returns it so the build stops.
     pub(crate) fn take_pack_error(&self) -> Option<crate::infra::packs::PackError> {
         self.pack_error.take()
@@ -368,7 +373,7 @@ impl<'a> PageDiagrams<'a> {
             }
             Err(refusal) => {
                 if let DiagramRefusal::Pack(error) = &refusal {
-                    self.pack_error.borrow_mut().get_or_insert_with(|| error.clone());
+                    self.keep_pack_error(error.clone());
                 }
                 crate::build::cli_output::log_warn_problem!("{}", warning(page, source, source_line, &refusal));
                 out.push_str(&refused_html(&refusal, lang, fallback_html));

@@ -186,7 +186,13 @@ async function clickFullscreenButton(page: Page, browserName: string): Promise<v
   }
 }
 
-/** Wait for the controls' own completion state, including reduced-motion entry. */
+/** Bounds a hang, not a speed: headless browsers draw in software, and the
+ * map's first full-size frame holds the page for about 3 s. */
+const EXPAND_TIMEOUT = 10_000;
+
+/** Wait for the controls' own completion state, including reduced-motion entry.
+ * The body class comes first: the enter class is also absent before the click
+ * has taken effect. */
 async function clickAndWaitForFullscreen(
   page: Page,
   browserName: string,
@@ -194,10 +200,10 @@ async function clickAndWaitForFullscreen(
 ): Promise<void> {
   await clickFullscreenButton(page, browserName);
   await afterActivation?.();
-  await expect(page.locator("body")).toHaveClass(/immersive-fs-active/, { timeout: 2000 });
+  await expect(page.locator("body")).toHaveClass(/immersive-fs-active/, { timeout: EXPAND_TIMEOUT });
   const wrapper = page.locator(POSTER).locator(".immersive-iframe-wrapper");
-  await expect(wrapper).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
-  await expect(wrapper.locator(".immersive-fullscreen-btn")).toBeEnabled({ timeout: 2000 });
+  await expect(wrapper).not.toHaveClass(/fs-animating-enter/, { timeout: EXPAND_TIMEOUT });
+  await expect(wrapper.locator(".immersive-fullscreen-btn")).toBeEnabled({ timeout: EXPAND_TIMEOUT });
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -448,8 +454,7 @@ test.describe("style:map embed", () => {
   test("no open-in-new-tab control exists beside the expand control, expanded, and the expand control never overlaps the chip", async ({ page, browserName }) => {
     await page.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(page.locator(".immersive-new-window-btn")).toHaveCount(0);
     const chip = page.frameLocator(IFRAME).locator(".moss-places-chip");
     await expect(chip).toBeVisible();
@@ -837,8 +842,7 @@ test.describe("article locator embed", () => {
   test("expanding the embed shows the breadcrumb chip scoped to this article", async ({ page, browserName }) => {
     await page.goto("lisbon-walk/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     const chip = page.frameLocator(IFRAME).locator(".moss-places-chip");
     await expect(chip).toBeVisible();
     await expect(chip).toContainText("This article");
@@ -951,8 +955,7 @@ test.describe("article scope switch (fullscreen locator embed)", () => {
   async function openFullscreen(page: Page, browserName: string): Promise<void> {
     await page.goto("fjord-crossing/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(frameOf(page).locator(".moss-places-chip")).toBeVisible();
   }
 
@@ -1042,8 +1045,7 @@ test.describe("article scope switch (fullscreen locator embed)", () => {
     }).toPass({ timeout: 10000 });
     await expect(frame.locator(".moss-places-marker")).toHaveCount(2);
 
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(frame.locator('.moss-places-chip-scope-option[data-scope="article"]')).toHaveAttribute("aria-current", "true");
     await expect(frame.locator(".moss-places-marker")).toHaveCount(2);
   });

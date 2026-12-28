@@ -224,3 +224,19 @@ async fn the_name_check_reports_a_server_failure_instead_of_taken() {
     let result = available(&server).await;
     assert!(matches!(result, Err(crate::seta::client::SetaError::Api { status: 500, .. })), "{result:?}");
 }
+
+/// A name the public check calls taken, whose owner-gated read answers `owner`.
+async fn usable(owner_status: usize, owner: &str) -> bool {
+    let mut server = mockito::Server::new_async().await;
+    let _public = server.mock("GET", "/api/sites/her-blog/available").with_body(r#"{"available":false}"#).create_async().await;
+    let _owner = server.mock("GET", "/api/sites/her-blog/generation").with_status(owner_status).with_body(owner).create_async().await;
+    let client = crate::seta::client::MossSetaClient::with_identity_and_url(&crate::identity::Identity::generate().unwrap(), &server.url());
+    client.can_use_site_id("her-blog").await.unwrap()
+}
+
+#[tokio::test]
+async fn a_held_name_is_usable_only_by_the_account_that_holds_it() {
+    assert!(usable(200, r#"{"generation_id":null,"deployed_at":null}"#).await, "reserved by this account, nothing published yet");
+    assert!(!usable(403, r#"{"error":"Not authorized for this site"}"#).await, "another account's");
+    assert!(!usable(502, "").await, "no answer is no proof of ownership");
+}

@@ -134,6 +134,7 @@ fn a_stop_needs_the_sealed_generation_current_and_its_media_settled() {
     }
     let moves: &[(&str, Move)] = &[
         ("current names another generation", |s| s.write(MossPaths::new(s.root()).current_generation_marker(), "0123456789abcdef")),
+        ("one output is missing", |s| fs::remove_file(generation(s).join("about/index.html")).unwrap()),
         ("the generation is gone", |s| fs::remove_dir_all(generation(s)).unwrap()),
         ("the seal left work to later passes", |s| rewrite_manifest(s, |m| m["build_inputs"]["complete"] = false.into())),
         ("media settled after the render", |s| rewrite_manifest(s, |m| m["build_inputs"]["media_settled"] = false.into())),
@@ -205,6 +206,47 @@ fn a_build_that_reused_a_serving_seal_does_not_let_the_next_one_stop() {
     assert_publishes_a_full_render(&site);
 }
 
+/// Swap the picture after the source walk, without racing a timer or adding a production hook.
+#[test]
+fn an_edit_uses_the_picture_dimensions_seen_by_the_scan() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    struct OnScan(Mutex<Option<(PathBuf, u8)>>);
+    impl log::Log for OnScan {
+        fn enabled(&self, meta: &log::Metadata) -> bool { meta.target() == "phase" }
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) && record.args().to_string() == "scan started" {
+                if let Some((path, shade)) = self.0.lock().unwrap().take() {
+                    image::RgbImage::from_pixel(713, 451, image::Rgb([shade, 60, 90])).save(path).unwrap();
+                }
+            }
+        }
+        fn flush(&self) {}
+    }
+    static SWAP: OnScan = OnScan(Mutex::new(None));
+    let site = Site::new();
+    site.write("notes/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n![A field](field.png)\n");
+    let path = site.root().join("notes/field.png");
+    image::RgbImage::new(640, 480).save(&path).unwrap();
+    let build_once = || build_with(site.root(), BuildTrigger::Unobserved, moss_build::build::PluginMode::Blocking, None);
+    build_once();
+    build_once();
+    log::set_logger(&SWAP).unwrap();
+    for shade in [20, 210] {
+        site.write("about.md", &format!("# About\n\nEdit {shade}.\n"));
+        *SWAP.0.lock().unwrap() = Some((path.clone(), shade));
+        let prior = log::max_level();
+        log::set_max_level(log::LevelFilter::Debug);
+        let record = build_once();
+        log::set_max_level(prior);
+        assert!(SWAP.0.lock().unwrap().is_none());
+        assert_eq!(count(&record, "since_seal_walks"), 1);
+        let pages = published(site.root());
+        let html = String::from_utf8_lossy(&pages["notes/alpha/index.html"]);
+        assert!(html.contains(r#"width="713" height="451""#), "stale picture dimensions");
+        assert_publishes_a_full_render(&site);
+    }
+}
+
 /// A first build's sharing cards land at its seal, but no page reads one, so
 /// the seal is settled and the build after it, with nothing changed, ends at
 /// its entry.
@@ -215,6 +257,7 @@ fn a_build_after_a_cold_build_with_nothing_changed_ends_at_its_entry() {
     build(site.root(), BuildTrigger::Unobserved);
     let record = build(site.root(), BuildTrigger::Unobserved);
     assert!(unchanged(&record), "{record}");
+    assert_eq!(count(&record, "entry_output_checks"), 1, "{record}");
 }
 
 /// A first one-shot build's pictures are new against no seal, but its render
@@ -263,14 +306,21 @@ fn a_full_trigger_still_renders_everything() {
 #[test]
 fn one_markdown_edit_renders_that_page_and_not_the_site() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let site = Site::new();
-    site.sealed();
-    site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
-    let record = build(site.root(), BuildTrigger::Unobserved);
-    assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
-    assert_eq!(count(&record, "since_seal_walks"), 1, "the entry check and the proof share one walk: {record}");
-    assert!(count(&record, "pages_rendered") >= 1, "{record}");
-    assert!(count(&record, "pages_carried") > 0, "{record}");
+    use moss_build::build::PluginMode::{Blocking, NonBlocking, Skip};
+    for mode in [Skip, NonBlocking, Blocking] {
+        let site = Site::new();
+        let build_once = || build_with(site.root(), BuildTrigger::Unobserved, mode, None);
+        build_once();
+        build_once();
+        site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
+        let record = build_once();
+        assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
+        assert!(record["counts"]["entry_output_checks"].is_null(), "an edit cannot stop at entry: {record}");
+        assert!(record["counts"]["process_hook_tasks"].is_null(), "{mode:?} spawned an empty task: {record}");
+        assert_eq!(count(&record, "since_seal_walks"), 1, "{mode:?} should share the entry walk: {record}");
+        assert!(count(&record, "pages_rendered") >= 1, "{record}");
+        assert!(count(&record, "pages_carried") > 0, "{record}");
+    }
 }
 
 /// A first build's sharing cards are new beside an empty last seal, but a page
@@ -392,6 +442,7 @@ fn a_process_hook_that_rewrites_its_state_every_build_keeps_the_build_full() {
     let first = fs::read_to_string(site.root().join(STATE)).expect("the hook ran");
     assert!(recorded_moss_input(&site, STATE).is_some(), "the first build measured after its hook wrote");
     let record = build_with(site.root(), BuildTrigger::Unobserved, PluginMode::Blocking, None);
+    assert_eq!(count(&record, "process_hook_tasks"), 1, "{record}");
     let second = fs::read_to_string(site.root().join(STATE)).unwrap();
     assert_ne!(first, second, "the hook writes new bytes every build");
     let recorded = recorded_moss_input(&site, STATE);
@@ -630,6 +681,37 @@ fn a_card_that_arrives_at_the_entry_check_is_on_the_page_that_build_publishes() 
     let page = String::from_utf8(published(site.root())["notes/alpha/index.html"].clone()).unwrap();
     assert!(page.contains(&format!("http://127.0.0.1:{port}/favicon.ico")), "the card's favicon is not on the page: {record}");
     assert_publishes_a_full_render(&site);
+}
+
+/// An address that uses up its timeout holds up one build, not the ones after
+/// it: neither one that ends at its entry nor one that renders every page.
+#[test]
+fn an_address_that_timed_out_does_not_hold_up_the_next_builds() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    for proxy in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+        std::env::remove_var(proxy);
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page", listener.local_addr().unwrap());
+    let visits = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = visits.clone();
+    std::thread::spawn(move || {
+        let mut unanswered = Vec::new();
+        for stream in listener.incoming().flatten() {
+            counted.fetch_add(1, Ordering::SeqCst);
+            unanswered.push(stream);
+        }
+    });
+    let site = Site::new();
+    site.write("notes/alpha.md", &format!("---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n:::grid 1\n[External]({url})\n:::\n"));
+    site.sealed();
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "only the first build asks for the card");
+
+    assert!(stopped(&build(site.root(), BuildTrigger::Unobserved)), "nothing moved");
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "a build ending at its entry asked again");
+    build(site.root(), BuildTrigger::Full);
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "a build that renders asked again");
 }
 
 /// A card fetched outside any build (a publish settles the waiting cards
@@ -1154,7 +1236,7 @@ fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() 
     let heard = site.root().join(".moss/plugins/importer/run");
     let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !heard.exists() && std::time::Instant::now() < deadline {
+        while fs::read_to_string(&heard).unwrap_or_default().is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         fs::read_to_string(&heard).unwrap_or_default()

@@ -9,10 +9,8 @@ pub struct EditorFolderIndex {
     dirs: HashSet<String>,
     folder_urls: HashSet<String>,
     static_index: HashMap<String, String>,
-}
-
-fn url_key(query: &str) -> String {
-    crate::slug::slugify_path_segments(query.trim_matches('/'))
+    /// Source folder -> the address its home's `url:` gave it.
+    dir_overrides: HashMap<String, String>,
 }
 
 impl EditorFolderIndex {
@@ -64,17 +62,25 @@ impl EditorFolderIndex {
             if synthesized || md_home_dirs.contains(dir) { folder_urls.insert(key.to_string()); }
         }
         if md_home_dirs.contains("") { folder_urls.insert(String::new()); }
-        Self { dirs, folder_urls, static_index }
+        Self { dirs, folder_urls, static_index, dir_overrides: map.dir_overrides.clone() }
+    }
+
+    /// The address a query names, as the build's folder index reads it: a
+    /// source folder goes through its `url:` override, a published address
+    /// passes unchanged.
+    fn url_key(&self, query: &str) -> String {
+        crate::slug::slugify_path_segments(&crate::resolve::output_url::resolve_path_with_overrides(
+            query.trim_matches('/'), &self.dir_overrides))
     }
 }
 
 impl FolderIndex for EditorFolderIndex {
     fn is_dir(&self, root_rel: &str) -> bool {
         root_rel.is_empty() || self.dirs.contains(root_rel)
-            || self.folder_urls.contains(&url_key(root_rel)) || self.static_index.contains_key(root_rel)
+            || self.folder_urls.contains(&self.url_key(root_rel)) || self.static_index.contains_key(root_rel)
     }
     fn dir_has_markdown_index(&self, root_rel: &str) -> bool {
-        self.folder_urls.contains(&url_key(root_rel))
+        self.folder_urls.contains(&self.url_key(root_rel))
     }
     fn dir_has_static_index(&self, root_rel: &str) -> Option<String> {
         self.static_index.get(root_rel).cloned()

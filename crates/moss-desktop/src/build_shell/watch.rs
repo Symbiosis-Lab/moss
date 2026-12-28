@@ -465,6 +465,22 @@ fn note_queued(app: Option<&tauri::AppHandle>) {
     }
 }
 
+/// A complete import batch can change the whole site, including the home
+/// page and theme. A folder switch must not send it to the next session.
+pub(crate) fn import_ready(app: Option<&tauri::AppHandle>, session: &Arc<crate::system::folder_session::FolderSession>) {
+    let folder = &session.folder;
+    if session.cancel.is_cancelled() { return; }
+    if let Some(app) = app {
+        if !crate::infra::folder_state::session_for(folder).is_some_and(|open| Arc::ptr_eq(&open, session))
+            || crate::preview::takeover::local_guard(app, folder).is_none() { return; }
+    }
+    let request = worker::RebuildRequest {
+        reason: Some(BuildReason::Watch),
+        ..worker::RebuildRequest::full()
+    };
+    let _ = enqueue_on_worker(app, &folder.to_string_lossy(), request);
+}
+
 /// Ask the folder's worker for the rebuild that a change the app just made
 /// needs, so the preview does not wait for the OS to report it. Never builds
 /// inline: with no worker running, the watcher's own event is the fallback.

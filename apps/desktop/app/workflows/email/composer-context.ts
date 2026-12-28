@@ -8,6 +8,9 @@
  * `postAudience`, the composer's own rule, so all three say one number.
  */
 
+import { showAck } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
+import { followSend } from "../../editor/email-send-follow";
+import { formatSendSummary } from "./audience-display";
 import { commands, type EmailAudience, type Subscriber } from "../../bindings";
 import { info } from "@symbiosis-lab/moss-ui/ui/log";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -83,6 +86,20 @@ export function deriveScopeFromPath(articlePath: string, siteLangs: readonly Ema
 }
 
 /**
+ * The subscriber list as a send will find it. The service adds an imported
+ * reader as `unverified`, and Send waits for those still uploading, so they
+ * count from the start. Null when the list cannot be read.
+ */
+async function readersOfASend(folderPath: string): Promise<Subscriber[] | null> {
+  // In this order: the list is refreshed before a reader stops counting as awaited.
+  const waited = await commands.emailAwaitedReaders(folderPath);
+  const subs = await commands.emailListSubscribers(folderPath);
+  if (subs.status !== "ok") return null;
+  const uploading = new Set(waited.status === "ok" ? waited.data : []);
+  return subs.data.map((s) => (s.status === "queued" && uploading.has(s.email) ? { ...s, status: "unverified" } : s));
+}
+
+/**
  * Who one send of this post reaches: deliverable subscribers in its language
  * section (every subscriber outside one), from the local copy of the list;
  * null when the list cannot be read. `post` is the post's path in the folder;
@@ -90,10 +107,10 @@ export function deriveScopeFromPath(articlePath: string, siteLangs: readonly Ema
  */
 export async function postAudience(folderPath: string, post: string | null): Promise<{ count: number; scope: string } | null> {
   try {
-    const [subs, langs] = await Promise.all([commands.emailListSubscribers(folderPath), readSiteLangs(folderPath)]);
-    if (subs.status !== "ok") return null;
+    const [subs, langs] = await Promise.all([readersOfASend(folderPath), readSiteLangs(folderPath)]);
+    if (!subs) return null;
     const scope = post ? deriveScopeFromPath(post, langs) : "";
-    return { count: countDeliverable(subs.data, scope).total, scope };
+    return { count: countDeliverable(subs, scope).total, scope };
   } catch {
     return null;
   }
@@ -218,9 +235,9 @@ export async function gatherComposerContext(
   const audienceScope = articleScope;
   let subscribers: Subscriber[] = [];
   try {
-    const subRes = await commands.emailListSubscribers(projectPath);
-    if (subRes.status === "ok") {
-      subscribers = subRes.data;
+    const readers = await readersOfASend(projectPath);
+    if (readers) {
+      subscribers = readers;
       leftOut = pruneLeftOut(subscribers, leftOut);
       // Count deliverable for the path-derived scope (empty = all subscribers).
       audienceCount = countDeliverable(subscribers, articleScope).total;
@@ -248,4 +265,37 @@ export async function gatherComposerContext(
     emailAudiences,
     siteLangs,
   };
+}
+
+const resumed = new Set<string>();
+/** The service has no record of the letter. Its other 404s are about the site or the route. */
+const NO_SUCH_LETTER = /: 404 - not_found$/;
+
+/**
+ * Takes up the status line of letters an earlier run left sending, for those
+ * held or with days still to go. Once per folder: a letter sent in this run has its line.
+ */
+export async function resumeSends(folder: string): Promise<void> {
+  if (resumed.has(folder)) return;
+  resumed.add(folder);
+  const unfinished = await commands.emailUnfinishedSends(folder);
+  if (unfinished.status !== "ok") return;
+  await Promise.all(unfinished.data.map(async ({ send_id: sendId, audience }) => {
+    const check = () => commands.emailSendProgress(folder, sendId);
+    let now = await check();
+    // The app often opens before the network is back.
+    for (let wait = 15_000; now.status !== "ok"; wait = Math.min(wait * 2, 600_000)) {
+      if (NO_SUCH_LETTER.test(now.error)) return;
+      await new Promise((again) => setTimeout(again, wait));
+      now = await check();
+    }
+    const held = Boolean(now.data.held_reason);
+    if (!held && (now.data.state !== "sending" || (now.data.days_left ?? 0) < 2)) return;
+    const { recipient_count: sent, audience_size: total, days_left: daysLeft } = now.data;
+    followSend({
+      sendId, check, sent, total: total ?? sent, daysLeft, held,
+      onSent: (count) => showAck(formatSendSummary(count, audience, [], [], new Date()), { persistent: true }),
+      onStopped: () => { /* the status line says so */ },
+    });
+  }));
 }

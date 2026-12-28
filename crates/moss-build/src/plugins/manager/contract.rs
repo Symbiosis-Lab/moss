@@ -385,7 +385,7 @@ async fn drive(args: Args) -> Result<(), String> {
         let answer = match hook.as_str() {
             "login" => match manager.sign_in(&plugin, &context).await {
                 Ok(signed_in) => json!({ "ok": true, "signed_in": signed_in }),
-                Err(e) => json!({ "ok": false, "error": e }),
+                Err(e) => json!({ "ok": false, "error": e.message }),
             },
             "logout" => {
                 let failed = manager.sign_out(&plugin, &context, &secrets).await;
@@ -434,7 +434,7 @@ mod tests {
 
     async fn sign_in_with(project: &str, person: ScriptedPerson, watchdog: HookWatchdog) -> (Result<crate::plugins::manager::accounts::SignedIn, String>, Arc<ScriptedPerson>) {
         let s = session(project, "social", person, watchdog).unwrap();
-        (s.manager.sign_in(&s.plugin, &s.context).await, s.person)
+        (s.manager.sign_in(&s.plugin, &s.context).await.map_err(String::from), s.person)
     }
 
     const PICKER: &str = r#"async login(ctx) {

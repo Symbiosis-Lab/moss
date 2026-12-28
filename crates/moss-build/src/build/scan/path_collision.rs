@@ -96,6 +96,24 @@ pub(crate) fn on_disk(root: &Path, logical: &str) -> PathBuf {
     if logical.is_ascii() || direct.symlink_metadata().is_ok() {
         return direct;
     }
+    paths_like(root, logical, same_name).into_iter().next().unwrap_or(direct)
+}
+
+/// The folders on disk whose path differs from `logical` at most in capitals,
+/// as logical paths. Read from the listings, so a disk that opens a folder
+/// under any capitals still answers with the names it holds.
+pub(crate) fn folders_in_any_case(root: &Path, logical: &str) -> Vec<String> {
+    let found = paths_like(root, logical, |name, segment| fold(name) == fold(segment));
+    let mut folders: Vec<String> =
+        found.iter().filter(|path| path.is_dir()).filter_map(|path| path.strip_prefix(root).ok()).map(logical_path).collect();
+    folders.sort();
+    folders.dedup();
+    folders
+}
+
+/// The paths on disk whose every part is `alike` the same part of `logical`,
+/// composed names first and then by bytes.
+fn paths_like(root: &Path, logical: &str, alike: impl Fn(&str, &str) -> bool) -> Vec<PathBuf> {
     let mut found = vec![root.to_path_buf()];
     for segment in logical.split('/').filter(|s| !s.is_empty()) {
         let mut next = Vec::new();
@@ -103,17 +121,18 @@ pub(crate) fn on_disk(root: &Path, logical: &str) -> PathBuf {
             let mut names: Vec<OsString> = std::fs::read_dir(dir)
                 .map(|entries| entries.flatten().map(|e| e.file_name()).collect())
                 .unwrap_or_default();
+            names.retain(|name| name.to_str().is_some_and(|name| alike(name, segment)));
             names.sort_by_key(|name| (!name.to_str().is_some_and(unicode_normalization::is_nfc), name.clone()));
-            next.extend(spellings_of(segment, &names).map(|name| dir.join(name)));
+            next.extend(names.iter().map(|name| dir.join(name)));
         }
         found = next;
     }
-    found.into_iter().next().unwrap_or(direct)
+    found
 }
 
-/// The names among `names` that compose to the name `segment` composes to.
-fn spellings_of<'a>(segment: &'a str, names: &'a [OsString]) -> impl Iterator<Item = &'a OsString> + 'a {
-    names.iter().filter(move |name| name.to_str().is_some_and(|name| name.nfc().eq(segment.nfc())))
+/// Two spellings of one name: they compose alike.
+fn same_name(a: &str, b: &str) -> bool {
+    a.nfc().eq(b.nfc())
 }
 
 fn is_markdown(path: &str) -> bool {
@@ -249,9 +268,9 @@ mod tests {
     /// Either spelling of a name finds the other; nothing else does.
     #[test]
     fn a_name_matches_its_other_spelling_only() {
-        let names: Vec<OsString> = ["cafe\u{301}", "caf\u{e9}s", "Caf\u{e9}", "cafe"].map(OsString::from).to_vec();
-        let found: Vec<&OsString> = spellings_of("caf\u{e9}", &names).collect();
-        assert_eq!(found, vec![&names[0]]);
+        let mut names = vec!["cafe\u{301}", "caf\u{e9}s", "Caf\u{e9}", "cafe"];
+        names.retain(|name| same_name(name, "caf\u{e9}"));
+        assert_eq!(names, ["cafe\u{301}"]);
     }
 
     /// A file stored under decomposed folder and file names is found by its

@@ -23,7 +23,7 @@ pub fn js_to_json<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Json> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
     use serde_json::json;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -32,7 +32,7 @@ mod tests {
         let ctx = AsyncContext::full(&rt).await.unwrap();
         let input = json!({ "name": "x", "n": 7, "nested": { "arr": [1, 2, 3], "b": true } });
         // Convert IN, read a field back OUT — never let a Value<'js> escape the closure.
-        let out: Json = async_with!(ctx => |ctx| {
+        let out: Json = ctx.with(|ctx| {
             let v = ctx.json_parse(serde_json::to_string(&input).unwrap()).unwrap();
             ctx.globals().set("__probe", v).unwrap();
             let back: Value = ctx.eval("__probe").unwrap();
@@ -46,7 +46,7 @@ mod tests {
     async fn undefined_becomes_null() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let out: Json = async_with!(ctx => |ctx| {
+        let out: Json = ctx.with(|ctx| {
             let v: Value = ctx.eval("undefined").unwrap();
             js_to_json(&ctx, v).unwrap()
         })

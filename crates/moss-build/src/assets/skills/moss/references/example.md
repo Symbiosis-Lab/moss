@@ -53,7 +53,7 @@ implied title is the deck.
 > A short author bio or mission statement.
 
 Write the body here. Link to the home page with [[index]] if you need to.
-Use `![](photo.jpg)` for images — drop the file next to this document.
+Use `![](photo.jpg)` for images — keep the file in this folder's `assets/` subfolder.
 ```
 
 ---

@@ -11,7 +11,9 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import type { ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { goToNextProblem, problemCardAugmenter, problemsExtension, problemsField, readProblems, setEvidenceProblems, type ProblemInputs } from '../cm-problems';
 import { refsResolvedEffect } from '../cm-reference-resolver';
-import { embedAt } from '../cm-block-embeds';
+import { modK } from '../cm-act-at-caret';
+import { embedPopoverExtension, openEmbedPopover } from '../cm/embed/popover/embed-popover';
+import { embedAt } from '../cm/embed/embed-lines';
 import {
   assetCardProvider, cardAugmenters, cardProviders, cardSpecAt, linkCardProvider, openCardAt, referenceCardExtension, withLinkControls, type CardProvider,
 } from '../cm-reference-card';
@@ -68,6 +70,45 @@ const resolvedImage = (absolute_path: string, provenance: string) =>
   ({ provenance, absolute_path }) as Env['resolved'];
 
 describe('what each envelope becomes', () => {
+  test.each([
+    ['[[note#intro|label]]', '[[/d/note.md#intro|label]]'],
+    ['![[note#intro|50%]]', '![[/d/note.md#intro|50%]]'],
+  ])('an ambiguous %s names the page shown and offers every exact path', (doc, fixed) => {
+    const candidates = ['a', 'b', 'c', 'd'].map((dir) => dir + '/note.md');
+    const cache = { get: (_, embed, wiki) => wiki && embed === doc.startsWith('!')
+      ? { ...env(embed ? 'transclusion' : 'link', { candidates }), resolved: null } : undefined } satisfies ReferenceCacheRead;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc, selection: { anchor: doc.indexOf('note') },
+        extensions: [
+          markdown({ extensions: [wikilinkConfig] }), problemsExtension(inputs(cache)), referenceCardExtension(),
+          cardProviders.of(assetCardProvider(cache)), cardProviders.of(linkCardProvider), cardAugmenters.of(problemCardAugmenter),
+          embedPopoverExtension({ resolved: cache, open: vi.fn(), setWidth: vi.fn() }),
+        ],
+      }),
+      parent: document.body,
+    });
+    const [problem] = readProblems(view.state);
+    expect(problem).toMatchObject({
+      consequence: 'warns', sentence: 'Several pages match. moss uses a/note.md.',
+      fixes: candidates.map((path) => 'Use ' + path),
+    });
+    expect(doc.startsWith('!') ? openCardAt(view, problem.from) : modK(view)).toBe(true);
+    const buttons = view.dom.querySelectorAll<HTMLButtonElement>('.cm-reference-card-actions button');
+    expect(buttons).toHaveLength(4);
+    buttons[3].click();
+    expect(view.state.doc.toString()).toBe(fixed);
+    view.destroy();
+  });
+
+  test('a wiki path no page has names the page shown', () => {
+    const cache = { get: (_, embed, wiki) => wiki && !embed
+      ? { ...env('link', { candidates: ['texts/a.md'] }), resolved: null } : undefined } satisfies ReferenceCacheRead;
+    const [problem] = readProblems(stateWith('[[vault/texts/a]]', cache, { anchor: 0 }));
+    expect(problem.sentence).toBe('No page has this path. moss uses texts/a.md.');
+    expect(problem.fixes).toEqual(['Use texts/a.md']);
+  });
+
   test('a missing image blocks publishing and says what moss looked for', () => {
     const cache = cacheOf([['gone.png', true, env('not-found')], ['img/far.jpg', true, env('not-found')], ['slide.jpg', true, env('not-found')]]);
     const state = stateWith('x\n\n![](gone.png)\n\n![](img/far.jpg)\n\n![[slide.jpg|800x450]]\n', cache, { anchor: 0 });
@@ -116,10 +157,9 @@ describe('what each envelope becomes', () => {
     expect([p.consequence, p.fixes]).toEqual(['warns', []]);
   });
 
-  test('a backslash path warns and offers the forward-slash form', () => {
-    const cache = cacheOf([['img\\cat.png', true, env('image', { resolved: resolvedImage('/site/img/cat.png', 'separator-fallback') })]]);
-    const [p] = readProblems(stateWith('![](img\\cat.png)\n\nx', cache));
-    expect([p.consequence, p.fixes]).toEqual(['warns', ['Use img/cat.png']]);
+  test('a path found by search or from the root publishes correctly, so it is not marked', () => {
+    const cache = cacheOf([['關於/頭像.png', true, env('image', { resolved: resolvedImage('/site/關於/assets/頭像.png', 'separator-fallback') })]]);
+    expect(readProblems(stateWith('![](關於/頭像.png)\n\nx', cache))).toEqual([]);
   });
 
   test('a link to a moved page warns, says the old address forwards, and offers the update', () => {

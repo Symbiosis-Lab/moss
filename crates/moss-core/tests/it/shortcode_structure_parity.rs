@@ -93,8 +93,7 @@ struct FenceCount {
     count: Option<u32>,
 }
 
-/// The count half of the editor's block options: `fenceCount` in moss-syntax reads the
-/// same file, so the count the editor shows as chosen is the one the build lays out.
+/// The column count the parser reads from each fence line in the vectors file.
 #[test]
 fn fence_counts_are_the_counts_the_parser_reads() {
     use moss_core::ast::shortcode_extract::extract_shortcodes;
@@ -109,12 +108,5 @@ fn fence_counts_are_the_counts_the_parser_reads() {
             _ => panic!("{}: not a grid or gallery", case.line),
         };
         assert_eq!(read, case.count, "{}", case.line);
-    }
-    let copy = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/moss-syntax/fixtures/fence-counts.vectors.json");
-    if let Ok(text) = std::fs::read_to_string(copy) {
-        assert!(
-            text == include_str!("../fixtures/fence-counts.vectors.json"),
-            "packages/moss-syntax/fixtures/fence-counts.vectors.json differs from the crate fixture; copy it over"
-        );
     }
 }

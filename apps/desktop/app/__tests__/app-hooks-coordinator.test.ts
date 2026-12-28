@@ -18,6 +18,7 @@ vi.mock("../settings/sections/analytics", () => ({
 }));
 
 import { __test__runHooksOnce, __test__resetHooksCache, __test__currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "../app-hooks";
+import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { setOverlayUp, __test__reset as resetOverlayGate } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/overlay-toast-gate";
 
@@ -140,13 +141,16 @@ describe("applyHooksReport", () => {
     expect(registered.map((r) => r.id)).toEqual(["analytics"]);
   });
 
-  it("unregisters AnalyticsSection when pull_site_data is skipped", () => {
+  it("keeps a newly registered tab when the earlier open report skipped the pull", () => {
+    const stop = registerAnalyticsOnFirstPublish(fakeModal, () => "/s");
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://site.example", method: "moss", folder: "/s" });
+    stop();
     applyHooksReport(
       { status: "ok", data: stubReport() } as any,
       { trigger: "background", modal: fakeModal as any, store: fakeStore as any, toast: fakeToast as any },
     );
-    expect(unregistered).toEqual(["analytics"]);
-    expect(registered).toEqual([]);
+    expect(unregistered).toEqual([]);
+    expect(registered.map((r) => r.id)).toEqual(["analytics"]);
   });
 
   // A folder opened before its first publish gets "skipped"; the first
@@ -156,7 +160,7 @@ describe("applyHooksReport", () => {
       { status: "ok", data: stubReport() } as any,
       { trigger: "background", modal: fakeModal as any, store: fakeStore as any, toast: fakeToast as any },
     );
-    const stop = registerAnalyticsOnFirstPublish(fakeModal as any);
+    const stop = registerAnalyticsOnFirstPublish(fakeModal, () => "/s");
     eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://x.example", method: "github", folder: "/s" });
     expect(registered).toEqual([]);
     eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://tide.mosspub.page", method: "moss", folder: "/s" });
@@ -164,10 +168,19 @@ describe("applyHooksReport", () => {
     expect(registered.map((r) => r.id)).toEqual(["analytics"]);
   });
 
+  it("ignores registration from a folder the author has left", () => {
+    let folder = "/first";
+    const stop = registerAnalyticsOnFirstPublish(fakeModal, () => folder);
+    folder = "/next";
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://first.example", method: "moss", folder: "/first" });
+    stop();
+    expect(registered).toEqual([]);
+  });
+
   it("leaves a registered Analytics section in place when a first publish lands", () => {
     const mounted = { id: "analytics" };
     registered.push({ id: "analytics", section: mounted });
-    const stop = registerAnalyticsOnFirstPublish(fakeModal as any);
+    const stop = registerAnalyticsOnFirstPublish(fakeModal, () => "/s");
     eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://tide.mosspub.page", method: "moss", folder: "/s" });
     stop();
     expect(registered).toEqual([{ id: "analytics", section: mounted }]);
@@ -234,6 +247,7 @@ describe("applyHooksReport", () => {
     );
     expect(toasts).toHaveLength(1);
     expect(toasts[0].level).toBe("NeedsAction");
+    expect(toasts[0].message).toBe(t("deployment.email.reconcile_toast"));
   });
 
   // A background-discovered network_error

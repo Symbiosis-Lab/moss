@@ -80,20 +80,34 @@ fn contents_lane(doc: Option<&ParsedDocument>) -> (bool, bool) {
     (pictures, pictures || doc.is_some_and(|d| d.contents_list))
 }
 
+/// The name the page's nav bar gives the site: the configured one, else the
+/// home's title, each as `doc`'s language has it.
+pub(crate) fn site_title(
+    documents: &[ParsedDocument],
+    site_name: &str,
+    has_homepage: bool,
+    site_lang: crate::i18n::Language,
+    doc: Option<&ParsedDocument>,
+) -> String {
+    let fallback = if site_name.is_empty() {
+        has_homepage
+            .then(|| documents.iter().find(|d| d.url_path == "index.html"))
+            .flatten()
+            .map(|d| d.title.clone())
+            .filter(|t| !moss_core::home::is_index_stem(t))
+            .unwrap_or_else(|| crate::i18n::t(site_lang, "site").to_string())
+    } else {
+        site_name.to_string()
+    };
+    doc.map_or(fallback.clone(), |d| {
+        moss_core::page::site_page::localized_site_title(documents, d.lang, site_lang, &fallback, |d| &d.title)
+    })
+}
+
 impl PageChromeContext<'_, '_> {
     pub fn site_title(&self, doc: Option<&ParsedDocument>) -> String {
-        let fallback = if self.layout.site_name.is_empty() {
-            self.project.homepage_file.as_ref()
-                .and_then(|_| self.documents.iter().find(|d| d.url_path == "index.html"))
-                .map(|d| d.title.clone())
-                .filter(|t| !moss_core::home::is_index_stem(t))
-                .unwrap_or_else(|| crate::i18n::t(self.site_lang, "site").to_string())
-        } else {
-            self.layout.site_name.clone()
-        };
-        doc.map_or(fallback.clone(), |d| {
-            moss_core::page::site_page::localized_site_title(self.documents, d.lang, self.site_lang, &fallback, |d| &d.title)
-        })
+        let has_homepage = self.project.homepage_file.is_some();
+        site_title(self.documents, &self.layout.site_name, has_homepage, self.site_lang, doc)
     }
 
     /// Page-specific body and metadata are filled by the caller. The generated
@@ -119,13 +133,11 @@ impl PageChromeContext<'_, '_> {
             d.logo.is_some() && (d.url_path == "index.html"
                 || d.url_path == format!("{}/index.html", d.lang.code()))
         });
-        // Generated folders historically scope the initial navigation in their
-        // own language; authored pages scope it in the site language.
         let page_css_link = self.assets.page_owned.link(doc.and_then(|d| d.source_path.as_deref()), &self.assets.paths);
         let nav_themed = self.assets.has_user_css || !page_css_link.is_empty();
         let mut nav = NavigationBuilder::new(
             self.documents, &site_title, doc.map(|d| d.url_path.as_str()),
-            if generated { ui_lang } else { self.site_lang }, self.project.has_content_folders,
+            doc.map_or(self.site_lang, |d| super::lang_roots::bar_site_lang(d, self.site_lang)), self.project.has_content_folders,
         ).with_color_scheme(self.layout.color_scheme).with_search(self.layout.assets.search).with_header_mode(self.layout.header).with_term_nav(self.layout.term_nav.clone(), doc.map_or("", |d| d.edition.as_str()))
             .with_asset_snapshot(self.media_lookup.asset_snapshot()).with_themed(nav_themed);
         if !generated {
@@ -148,9 +160,7 @@ impl PageChromeContext<'_, '_> {
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
             let multi = super::lang_roots::site_publishes_multiple_languages(self.documents, &roots, self.site_lang);
-            let links = crate::i18n::site_languages::other_language_links(
-                &page_lang_tag, &d.translations, &roots, multi,
-            );
+            let links = super::lang_roots::page_language_links(d, &self.layout.lang_tag, &roots, multi);
             if !contents_list { nav = nav.without_island_sections(); }
             nav = nav.with_translations(ui_lang, &page_lang_tag, links);
         }

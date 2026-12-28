@@ -29,6 +29,9 @@ pub struct BookingService {
     pub endpoint: Option<String>,
     #[serde(default, skip_serializing)]
     pub enabled: Option<bool>,
+    /// Where booking mail for the desk goes: sent to the service privately, never published.
+    #[serde(default, skip_serializing)]
+    pub desk_email: Option<String>,
     pub timezone: String,
     pub currency: String,
     pub services: BTreeMap<String, Offer>,

@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use crate::build::icloud;
 
 pub mod fetch;
+pub mod provider;
 pub mod storage;
 pub use storage::{StorageFailure, StorageOperation, recoverable_storage_failure, collect_directory_entries};
 
@@ -475,6 +476,12 @@ pub fn read_with_materialize_wait(path: &Path, deadline: Duration) -> std::io::R
     })
 }
 
+/// Probe without reading bytes or requesting a download. A refusal does
+/// not prove absence: a cloud provider may still own this name.
+pub fn is_locally_readable(path: &Path) -> bool {
+    !icloud::is_still_in_the_cloud(path) && std::fs::File::open(path).is_ok()
+}
+
 /// Bring a vault input's bytes down **before** the caller opens the file by
 /// hand, and say whether waiting helped.
 ///
@@ -819,7 +826,7 @@ pub fn raise_gate_for_a_deferred_build(
         "cloud-sync: build STOPPED on a file still in the cloud ({remaining} of {evicted_count} \
          remaining) — raising the waiting screen instead of reporting: {message}"
     );
-    let provider = crate::build::cloud_provider::detect_from_path(std::path::Path::new(folder_path));
+    let provider = crate::build::cloud_readiness::provider::detect_from_path(std::path::Path::new(folder_path));
     reporter.cloud_sync(&crate::build::ports::reporter::CloudSync {
         folder: folder_path,
         phase: "home_waiting",

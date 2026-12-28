@@ -1,10 +1,14 @@
 # Builds, signs and publishes a moss release, then ships its registries.
 #
 # A release is cut by merging the release pull request to `main`: every build
-# leg runs, and create-release, the one job that runs after all of them, tags
-# the commit and leaves a DRAFT release with the installers, the command-line
-# binaries, latest.json and SHA256SUMS. A failed leg leaves no tag and no
-# release. Publishing the draft (a person's act) fires `release: published`,
+# leg runs, and create-release, the one job that runs after all of them,
+# leaves a DRAFT release with the installers, the command-line binaries,
+# latest.json and SHA256SUMS. A failed leg leaves no release.
+#
+# The draft is what a person tries, and publishing it ships those same files
+# with no second build. GitHub creates the tag at that moment. Until then a
+# draft that fails its trial is replaced by the next run of the same version.
+# Publishing (a person's act) fires `release: published`,
 # which publishes moss-core to crates.io and the npm packages here. The npm
 # wrapper, the Homebrew tap and the registry's starter pin each look for a
 # newer release once a day, so nothing here holds a token for them.
@@ -157,8 +161,19 @@ jobs:
             echo "next_key_id=$(key_id "$NEXT")"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # The file says what must first be true outside this repository.
+      - name: Nothing holds this release
+        if: steps.kind.outputs.dry_run != 'true'
+        run: |
+          if [ -f scripts/release-hold.md ]; then
+            cat scripts/release-hold.md
+            echo "::error::scripts/release-hold.md holds this release"
+            exit 1
+          fi
+
       # Every route this release newly calls must already answer on production.
       - name: Production has every route this release uses
+        if: steps.kind.outputs.dry_run != 'true'
         run: node scripts/check-seta-routes.mjs
 
   # The command-line binaries a coding agent installs: static musl, cross-linked
@@ -326,7 +341,11 @@ jobs:
           MOSS_RELEASE_BUILD: "1"
           MOSS_SETA_URL: https://api.mosspub.com
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
-        run: tauri build --target universal-apple-darwin -- --profile release-optimized
+        run: |
+          MOSS_MAC_PACK_DIR=$(mktemp -d "$RUNNER_TEMP/packs.XXXXXX")
+          export MOSS_MAC_PACK_DIR
+          echo "STAGED_PACKS=$MOSS_MAC_PACK_DIR" >> "$GITHUB_ENV"
+          bash scripts/sign-macos-release.sh bundle
 
       - name: Verify the app bundle
         run: |
@@ -361,8 +380,7 @@ jobs:
           xcrun stapler staple "$APP_PATH"
           rm -f "$RUNNER_TEMP/moss-notarize.zip"
 
-          DMG_PATH=$(find "$DMG_DIR" -maxdepth 1 -name "*.dmg" | head -1)
-          [ -n "$DMG_PATH" ] || exit 0
+          DMG_PATH=$(bash scripts/one-release-file.sh "$DMG_DIR"/*.dmg)
           # tauri made the disk image before the app was stapled, so the app
           # inside it has no ticket, and Gatekeeper would need an online lookup
           # for an app copied out of it. Rebuild the image from the stapled app.
@@ -382,8 +400,12 @@ jobs:
           rm -f "$DMG_PATH"
           hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH"
           rm -f "$DMG_RW"
+          # Conversion discards the original image signature.
+          bash scripts/sign-macos-release.sh dmg "$DMG_PATH"
           notarize "$DMG_PATH"
           xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl -a -vv -t open --context context:primary-signature "$DMG_PATH"
 
           # Gatekeeper's verdict from a machine that has never seen these
           # cdhashes. Reported, not enforced.
@@ -424,15 +446,20 @@ jobs:
             # Thinning changed only the main binary, so only the outer seal is
             # broken; nested code keeps tauri's signature. --deep --strict
             # proves the re-sign is whole.
-            codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
-              --entitlements "$APP/entitlements.plist" --timestamp "$THIN_APP"
-            codesign --verify --deep --strict "$THIN_APP"
+            bash scripts/sign-macos-release.sh sign "$THIN_APP"
             (cd "$RUNNER_TEMP/thin-$ARCH" && zip -r "$RUNNER_TEMP/moss-$ARCH.zip" moss.app)
             xcrun notarytool submit "$RUNNER_TEMP/moss-$ARCH.zip" --apple-id "$APPLE_ID" \
               --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
             xcrun stapler staple "$THIN_APP"
             rm -f "$RUNNER_TEMP/moss-$ARCH.zip"
           done
+
+      - name: Build Mac installers from the thinned apps
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/mac-installers.sh
 
       - name: Make and sign the update bundles
         env:
@@ -445,6 +472,29 @@ jobs:
           tar -czf "$APP_DIR/moss-aarch64.app.tar.gz" -C "$RUNNER_TEMP/thin-arm64" moss.app
           tar -czf "$APP_DIR/moss-x86_64.app.tar.gz" -C "$RUNNER_TEMP/thin-x86_64" moss.app
           bash scripts/sign-update.sh "$APP_DIR"/moss.app.tar.gz "$APP_DIR"/moss-aarch64.app.tar.gz "$APP_DIR"/moss-x86_64.app.tar.gz
+
+      - name: Measure each architecture and check bundled resources
+        run: python3 scripts/mac_size.py --base scripts/mac-size-base.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mac-size
+          path: mac-size.json
+          if-no-files-found: error
+
+      # The two chip-specific images keep the archive rooted at the workspace.
+      - name: Upload Mac app and installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-macos-release
+          path: |
+            ${{ env.DMG_DIR }}/*.dmg
+            moss-arm64.dmg
+            moss-x86_64.dmg
+            ${{ env.APP_DIR }}/*.app.tar.gz
+            ${{ env.APP_DIR }}/*.app.tar.gz.sig
+          retention-days: 1
+          if-no-files-found: error
 
       # The command-line binary, built from the same commit as the app.
       - name: Build the CLI (universal)
@@ -468,23 +518,17 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
-            --entitlements "$APP/entitlements.plist" --timestamp moss-darwin-universal
+          bash scripts/sign-macos-release.sh sign moss-darwin-universal
           zip moss-darwin-universal.zip moss-darwin-universal
           xcrun notarytool submit moss-darwin-universal.zip --apple-id "$APPLE_ID" \
             --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
           rm -f moss-darwin-universal.zip
 
-      # The top-level file keeps download-artifact's layout rooted at the
-      # workspace rather than collapsed to the leaf directory.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Upload Mac CLI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: moss-macos-release
-          path: |
-            ${{ env.DMG_DIR }}/*.dmg
-            ${{ env.APP_DIR }}/*.app.tar.gz
-            ${{ env.APP_DIR }}/*.app.tar.gz.sig
-            moss-darwin-universal
+          name: moss-macos-cli-release
+          path: moss-darwin-universal
           retention-days: 1
           if-no-files-found: error
 
@@ -764,18 +808,21 @@ jobs:
           pattern: moss-*
           merge-multiple: true
 
-      # An artifact is rooted at its files' common folder: the macOS and
-      # Windows ones carry a top-level binary, so theirs keep `target/`; the
-      # Linux desktop one arrives as `deb/` and `appimage/`.
+      # The top-level Mac disk images and Windows CLI preserve target/ in
+      # their archives. The Mac CLI arrives separately at the root, and the
+      # Linux desktop archive starts at deb/ and appimage/.
       - name: Every leg's files arrived
         run: |
           set -euo pipefail
-          one() { [ -f "$1" ] || { echo "::error::no $1 among the legs' files"; exit 1; }; echo "$1"; }
+          DMG=$(bash scripts/one-release-file.sh target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)
+          SETUP_EXE=$(bash scripts/one-release-file.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)
+          DEB=$(bash scripts/one-release-file.sh deb/moss_*_amd64.deb)
+          APPIMAGE=$(bash scripts/one-release-file.sh appimage/moss_*_amd64.AppImage)
           {
-            echo "DMG=$(one target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)"
-            echo "SETUP_EXE=$(one target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)"
-            echo "DEB=$(one deb/moss_*_amd64.deb)"
-            echo "APPIMAGE=$(one appimage/moss_*_amd64.AppImage)"
+            echo "DMG=$DMG"
+            echo "SETUP_EXE=$SETUP_EXE"
+            echo "DEB=$DEB"
+            echo "APPIMAGE=$APPIMAGE"
           } | tee -a "$GITHUB_ENV"
 
       # Every published file is staged under the name a person sees on the
@@ -791,6 +838,8 @@ jobs:
           }
           mkdir release
           stage "$DMG" moss.dmg
+          stage moss-arm64.dmg moss-apple-silicon.dmg
+          stage moss-x86_64.dmg moss-intel.dmg
           stage "$SETUP_EXE" moss-windows-setup.exe
           stage "$APPIMAGE" moss-linux.AppImage
           stage "$DEB" moss-linux.deb
@@ -863,14 +912,8 @@ jobs:
         run: |
           set -euo pipefail
           jq -er '.assets[]' ../scripts/cli-release-assets.json \
-            | xargs shasum -a 256 moss.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
+            | xargs shasum -a 256 moss.dmg moss-apple-silicon.dmg moss-intel.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
           cat SHA256SUMS
-
-      - name: Tag the commit
-        if: env.DRY_RUN != 'true'
-        run: |
-          git tag -f "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
 
       - name: Create the draft release
         if: env.DRY_RUN != 'true'

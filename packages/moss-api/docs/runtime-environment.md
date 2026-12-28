@@ -63,6 +63,7 @@ client, not a spec-complete implementation:
   On a followed 301/302/303, methods other than GET/HEAD become GET and the
   body is discarded. A POST, PUT or DELETE receiving 307/308 is returned
   without following, rather than replaying the request.
+- **`read: true`**: marks a `POST`, `PUT` or `DELETE` that only asks a question. After a network's page is closed, moss refuses the other writes of that copy and still sends a call marked `read`. Older moss ignores the word.
 - **Headers on redirects**: same-origin redirects preserve caller headers.
   Across an origin change (scheme, host or effective port), only `Accept`,
   `Accept-Language`, `Content-Type` and `User-Agent` caller headers survive,

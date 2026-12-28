@@ -192,8 +192,8 @@ pub fn resolve_url_for_file_inner(
 ///
 /// Maps a folder's project-relative source path (e.g. `My 1st Folder` or
 /// `文字/书评`) to the site URL its index page is served at (e.g.
-/// `/my-1st-folder/`). Every folder now gets an index page — including empty
-/// ones — so this always resolves to `Some(url)` for a path inside the project.
+/// `/my-1st-folder/`). A folder with nothing published to list has no page there;
+/// this still resolves to `Some(url)` for every path inside the project.
 ///
 /// The slug transform matches `compute_url_path`'s directory handling: each
 /// directory segment goes through `generate_slug`, and `dir_overrides` (CJK
@@ -792,7 +792,7 @@ mod tests {
 
     // ── resolve_url_for_folder_inner tests ────────────────────────────────────
 
-    /// Every folder now has an index page, so a plain (mixed-case, spaced)
+    /// The address does not depend on the build: a plain (mixed-case, spaced)
     /// folder resolves to its slugified, trailing-slash URL — even with no
     /// `.moss` build present (the overrides map degrades to empty).
     #[test]

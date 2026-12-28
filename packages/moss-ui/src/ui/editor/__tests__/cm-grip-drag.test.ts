@@ -143,28 +143,19 @@ describe('a finger on a grip', () => {
   });
 });
 
-describe('a block with options', () => {
+describe('a block with settings', () => {
   const GRID = ':::grid {per-line=3 .plate}\nx\n:::\n\nb';
-  const panel = () => document.querySelector<HTMLElement>('.cm-block-options');
-  const choice = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
+  const panel = () => document.querySelector<HTMLElement>('.moss-menu, [role="dialog"]');
 
-  test('a tap on its grip opens the options, and a choice rewrites the fence line in one undo step', () => {
+  test('a tap on its grip selects the block and opens no panel or menu', () => {
     mount(false, GRID);
     pointer(grip(), 'pointerdown', 0);
     pointer(view.dom, 'pointerup', 2);
-    expect(panel()).not.toBeNull();
-    expect(choice('Text').getAttribute('aria-checked')).toBe('true');
-
-    choice('Wide').click();
-    expect(view.state.doc.line(1).text).toBe(':::grid {per-line=3 .plate wide}');
-    expect(choice('Wide').getAttribute('aria-checked')).toBe('true');
-    expect(written).toHaveLength(1);
-
-    undo(view);
-    expect(view.state.doc.toString()).toBe(GRID);
-
-    panel()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const sel = view.state.selection.main;
+    expect([sel.from, sel.to]).toEqual([0, GRID.indexOf('\n\nb')]);
     expect(panel()).toBeNull();
+    expect(view.state.doc.toString()).toBe(GRID);
+    expect(written).toHaveLength(0);
   });
 
   test('a drag moves the block and opens nothing', () => {

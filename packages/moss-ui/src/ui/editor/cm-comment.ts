@@ -6,6 +6,7 @@ import { syntaxTree } from '@codemirror/language';
 import { parseMarks, type ParsedMark } from '@symbiosis-lab/moss-syntax/cm6';
 import { t } from "../i18n/index";
 import { suppressTooltips } from "../components/tooltip";
+import { caretRect, mountOverlay, placeOverlay, type PlacedOverlay } from "../shared/overlay-layer";
 
 export interface Comment {
   from: number;
@@ -299,6 +300,8 @@ export function sanitizeNote(text: string): string {
 const commentPopoverPlugin = ViewPlugin.fromClass(
   class {
     private el: HTMLDivElement | null = null;
+    private placed: PlacedOverlay | null = null;
+    private anchor = new DOMRect();
     private activeFrom: number | null = null;
     private domAbort = new AbortController();
 
@@ -330,8 +333,8 @@ const commentPopoverPlugin = ViewPlugin.fromClass(
       if (this.el && this.activeFrom !== null && u.docChanged) {
         const still = this.view.state.field(commentParsedField).some((c) => c.from === this.activeFrom);
         if (!still) this.close();
-        else this.scheduleReposition();
       }
+      if (this.el && (u.docChanged || u.geometryChanged)) this.scheduleReposition();
     }
 
     private current(): Comment | undefined {
@@ -363,7 +366,7 @@ const commentPopoverPlugin = ViewPlugin.fromClass(
       });
       el.append(ta, resolveBtn);
       el.style.visibility = 'hidden'; // hide until positioned to prevent (0,0) flash
-      document.body.appendChild(el);
+      mountOverlay(el);
       this.el = el;
       // `--z-overlay`, above a `--z-popup` tooltip — see cm-slash-menu.ts for
       // why opening on a keystroke does not excuse the wiring.
@@ -378,11 +381,9 @@ const commentPopoverPlugin = ViewPlugin.fromClass(
         read: () => (this.activeFrom !== null ? this.view.coordsAtPos(this.activeFrom) : null),
         write: (coords) => {
           if (!coords || !this.el) return;
-          const w = this.el.offsetWidth, h = this.el.offsetHeight;
-          const left = Math.max(8, Math.min(coords.left, window.innerWidth - w - 8));
-          const top = Math.max(8, Math.min(coords.bottom + 4, window.innerHeight - h - 8));
-          this.el.style.left = `${left}px`;
-          this.el.style.top = `${top}px`;
+          this.anchor = caretRect(coords);
+          if (this.placed) this.placed.update();
+          else this.placed = placeOverlay(this.el, () => this.anchor, 'bottom', { align: 'start', gap: 4 });
           this.el.style.visibility = 'visible'; // reveal after positioning
         },
       });
@@ -406,6 +407,8 @@ const commentPopoverPlugin = ViewPlugin.fromClass(
     }
 
     private close() {
+      this.placed?.stop();
+      this.placed = null;
       this.el?.remove();
       this.el = null;
       this.activeFrom = null;

@@ -39,6 +39,38 @@ The copy is the author's text, printed from the page moss has already resolved. 
 
 **Front matter is a closed list**, written by moss and never copied through: `title`, `description`, `author`, `pubDate` (the RSS 2.0 date format), `link` (the HTML page), `image`, and `urlPrev` and `urlNext` when the folder sets `series:`. These are the names BonBon reads. `title`, `description` and `image` are also the names Cloudflare's markdown copies use. `link` and `image` are absolute addresses, and are left out when the site has no address yet. A field an author invented, or one of moss's own settings, stays private.
 
+## Finding your way
+
+The copies together are the whole site in markdown. A reader who lands on any copy can reach the rest of the site, change language and go home without leaving markdown. Authors write nothing for this: moss takes it from the menu, translations and listings the HTML page already has.
+
+Every copy opens with one line of plain links, above the title:
+
+```markdown
+[Liu Guo](../../index.md) · [Writing](../../writing/index.md) · Interactive · [简体中文](../../../interactive/living-space/index.md)
+
+# Space that is alive
+```
+
+| Part of the line | Rule |
+|---|---|
+| Site name | Links to the home copy in the page's language. Left out on the home page, whose title says it, and under `header = "nav"`, whose menu has its own Home entry |
+| Menu | The top-level entries of the page's nav bar, with the same names and order. An entry with a submenu links to its own page, which lists what is below it |
+| The page you are on | Its name, without a link |
+| Languages | The nav bar's language links, each in its own language's name. When only that language's home page exists, the link says so: `简体中文 (首页)` |
+| A destination without a copy | Links to its HTML page |
+| `header = "none"` | The site name and the languages, as the header keeps its language toggle but has no menu. On a home page, the languages alone |
+| A page with `chrome: none` | As under `header = "none"`, since the language toggle stays at the top of the page |
+| Nothing to link to | No line |
+
+The line is made from the same list the nav bar is drawn from, so the two can't disagree. It belongs to the copy alone and never enters a feed, an email or a post sent elsewhere.
+
+Two more gaps close with it:
+
+- **A shortened list says where the rest is.** When the HTML listing links to the full list, the copy's list ends with the same link.
+- **An embedded web page has a readable name.** `![[particle-universe.html]]` becomes a link with the embed's caption or, without one, the page's title, never the file name when either exists. A cover that isn't a picture is left out of `image`.
+
+A menu at the end of each article, with only the home page carrying it in full, was the other layout considered. It keeps the raw text cleaner. The top was chosen because a reader arriving from a shared link sees at once which site they are on (owner, 2026-12-24).
+
 ## Pages that get no copy
 
 A copy is a second file with the page's words in it, and no host can be trusted to hide it. So what must stay private is never written into one, whatever the host, and no publish step has to filter it out.
@@ -94,13 +126,16 @@ The host sends `.md` files as `text/markdown; charset=utf-8`, and that is live b
 
 ## What it costs
 
-An earlier count on a site of 361 listed pages put copies at about 5% more files and 4 MB, sent once, then about 4.5 KB for each edited page. Adding the head line re-uploads every page once, as many releases do. After that a copy changes when its page does: publishing a one-page edit sends that page, its copy and the feed, and nothing else new.
+An earlier count on a site of 361 listed pages put copies at about 5% more files and 4 MB, sent once, then about 4.5 KB for each edited page. Adding the head line re-uploads every page once, as many releases do. After that a copy changes when its page does, and publishing a one-page edit sends that page, its copy and the feed, and nothing else new. A copy also changes when the menu, the site name or its set of translations changes: renaming a menu entry rewrites every copy, as it already does every HTML page, so that publish uploads about twice the files and, on the site counted above, about 4 MB more.
 
 Measured before it lands: the size of the command-line program, a full build and a one-page edit on a large site, the build's memory, and `rss.xml` with 20 items, each before and after.
+
+Measured for the menu line with release builds on macOS, before and after it, on an invented site of 1,011 listed pages with eight menu sections, renaming one menu entry. Before, publishing sends the 1,010 HTML pages that hold the menu, 13.7 MB. With the line it also sends their 1,010 copies, 4.4 MB: 2,020 files and 18.1 MB in all. All copies together grew from 3.98 to 4.36 MB, under 400 bytes each. A one-page edit still sends the page and its copy. The rebuild after the rename took a median of 2.8 s before and 2.9 s after (three runs each on a busy machine, single runs from 2.7 to 4.5 s). The command-line program grew by 33 KB, from 70.34 to 70.37 MB.
 
 ## Not in this change
 
 - **The files as the author wrote them.** A copy is for reading. Publishing the originals, for people who want to share their source, is a setting of its own, off by default, with a design of its own.
+- **The footer, subscription, comments and RSS.** They need the web page, which `link` names.
 - **`/.well-known/toc.opml`.** It gives BonBon arrows and a calendar. `series:` already gives the arrows through front matter. Worth adding if readers ask for it.
 - **`/.well-known/bonbon.json`.** Its search address needs a server program.
 - **Answering `Accept: text/markdown` at the page's own address.** The head line does the same job on every host.
@@ -124,6 +159,10 @@ Then the rest:
 - `ai_answers = false`, `search_engines = false` and `ai_policy = "restricted"` each write no copies. `markdown = true` beside any of them does, except for a page that is out of search by itself.
 - `markdown = false` writes no copy, no head line and no feed element.
 - A body edit changes that page's copy and no other page's, apart from pages that embed it.
+- On a site in two languages with a menu, an article's copy opens with the site name, the menu and the other language, in the nav bar's order. Starting from any copy and following only links to copies, every listed page is reached.
+- A draft or members-only page that the menu leaves out is absent from the line, and a menu page without a copy is linked as HTML.
+- Renaming a menu entry changes the line in every copy. The feed and a post sent elsewhere never hold it.
+- A listing cut to four pages ends with the link its HTML ends with. An embedded web page is linked by its caption or title.
 - A renamed page's old copy address answers with the new copy.
 - A folder with copies holds `.nojekyll`, and moss's own publish sends it.
 - The two vaults, Obsidian's own help and its author's template vault, build with nothing of Obsidian's syntax left in the copies. BonBon's vault reader uses the same two.

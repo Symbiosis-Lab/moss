@@ -12,10 +12,10 @@
  * here directly; what only the bridge does (the message literal, the RPC case)
  * is asserted against the shipped bundle.
  */
-import { describe, it, test, expect, beforeEach, vi } from "vitest";
+import { describe, it, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, type ScrollRequest } from "../scroll-interpolate";
+import { anchorsAround, FOCUS_FRACTION, INPUT_REACH_MS, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, trackReaderInput, type ScrollRequest } from "../scroll-interpolate";
 import { getSourceLine } from "../source-target";
 
 const BUNDLE_PATH = resolve(
@@ -130,6 +130,37 @@ describe("scrollToSourceLine (what the editor asks the preview to do)", () => {
   const request = (over: Partial<ScrollRequest> = {}): ScrollRequest =>
     ({ atTop: false, atBottom: false, onlyIfOffscreen: false, ...over });
 
+  it("the file ends above generated content, whatever lines a footer from another file carries", () => {
+    document.body.insertAdjacentHTML("beforeend", '<footer data-source-file="footer.md"><p id="foot" data-source-line="99">Footer</p></footer>');
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+    for (const [id, y] of [["h3", 20], ["p7", 160], ["foot", 4900]] as const) {
+      vi.spyOn(document.getElementById(id)!, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, y - window.scrollY, 400, 40));
+    }
+    scrollToSourceLine(window, 8, request({ atBottom: true, onlyIfOffscreen: true }));
+    expect(scrollToCalls[0].top).toBe(0);
+  });
+
+  it.each([
+    ["shows it above the middle", 326 / 672, 4200],
+    ["leaves it at the top edge", 0.1, 3880],
+  ])("a page end that %s", (_, fraction, top) => {
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+    const bottom = 4200 + 800 * fraction;
+    vi.spyOn(document.getElementById("p7")!, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, bottom - 40 - window.scrollY, 400, 40));
+    scrollToSourceLine(window, 8, request({ atBottom: true }));
+    expect(scrollToCalls[0].top).toBeCloseTo(top);
+  });
+
+  it("scrolling below the last authored block does not pull the editor to EOF", () => {
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 1800 });
+    for (const el of document.querySelectorAll("h1,p")) {
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -900, 400, 40));
+    }
+    expect(readScrollPosition(window)).toEqual({ line: 0, atTop: false, atBottom: false });
+  });
+
   it("atTop goes to the top whatever the line, without scrollIntoView", () => {
     expect(scrollToSourceLine(window, 5, request({ atTop: true }))).toEqual({ line: 0, scrolled: true });
     expect(scrollToCalls).toEqual([{ top: 0, behavior: "smooth" }]);
@@ -153,6 +184,46 @@ describe("scrollToSourceLine (what the editor asks the preview to do)", () => {
   });
 });
 
+describe("scrollToSourceLine for a restore after a reload (onlyIfOffscreen with an edge)", () => {
+  let scrolls: number;
+  beforeEach(() => {
+    scrolls = 0;
+    document.body.innerHTML = '<p data-source-line="3" id="a">a</p>';
+    window.scrollTo = vi.fn(() => { scrolls++; }) as unknown as typeof window.scrollTo;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 3000 });
+  });
+  const at = (scrollY: number, lineTop: number) => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: scrollY });
+    vi.spyOn(document.getElementById("a")!, "getBoundingClientRect").mockReturnValue({ top: lineTop } as DOMRect);
+  };
+  const restore = (over: Partial<ScrollRequest>) => scrollToSourceLine(window, 3, { atTop: false, atBottom: false, onlyIfOffscreen: true, ...over });
+
+  it("stays when the page already rests at the end it was asked for, though the line is off screen", () => {
+    at(2200, -900);
+    expect(restore({ atBottom: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("stays at the top the same way", () => {
+    at(0, 1500);
+    expect(restore({ atTop: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("stays when the line is showing, though the edge is far", () => {
+    at(1000, 400);
+    expect(restore({ atBottom: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("follows, edge included, when neither holds", () => {
+    at(1000, -500);
+    expect(restore({ atBottom: true }).scrolled).toBe(true);
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 2200, behavior: "smooth" });
+  });
+});
+
 describe("iframe-bridge atTop bundle regression", () => {
   test.skipIf(!bundleExists)(
     "bundle emits atTop in moss-scroll-position payload",
@@ -169,10 +240,19 @@ describe("iframe-bridge atTop bundle regression", () => {
     "bundle scrollToSourceLine handler reads args[1] for atTop",
     () => {
       const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      const region = bundle.match(/"scrollToSourceLine"[\s\S]{0,400}/);
+      const region = bundle.match(/case\s*"scrollToSourceLine"[\s\S]{0,400}/);
       expect(region).not.toBeNull();
       // Minifier may inline `=== true` as `===!0`; cover both.
       expect(region![0]).toMatch(/\[1\]\s*===?\s*(?:!0|true)/);
+    }
+  );
+
+  test.skipIf(!bundleExists)(
+    "bundle holds a line-only-if-off-screen request until the page has loaded",
+    () => {
+      const bundle = readFileSync(BUNDLE_PATH, "utf8");
+      // The request waits for the load event, where the browser puts a reloaded page back.
+      expect(bundle).toMatch(/readyState!?==?=?"complete"[\s\S]{0,60}addEventListener\("load"/);
     }
   );
 });
@@ -255,5 +335,150 @@ describe('isAlreadyShowing (the caret sync\'s quiet band)', () => {
     // leave a tall pane twitchy and a short one permanently quiet.
     expect(isAlreadyShowing(40, 200)).toBe(true);
     expect(isAlreadyShowing(40, 1000)).toBe(false);
+  });
+});
+
+describe.skipIf(!bundleExists)("the shipped bridge holds the restore after a reload until the page has loaded", () => {
+  let state: string;
+  const call = (args: unknown[]) => window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-rpc-call", id: Math.random(), method: "scrollToSourceLine", args } }));
+  const frames = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+
+  beforeEach(async () => {
+    vi.resetModules();
+    state = "loading";
+    Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+    document.body.innerHTML = '<p data-source-line="1">a</p><p data-source-line="50">b</p>';
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+    const inert = class { observe() {} unobserve() {} disconnect() {} };
+    for (const name of ["ResizeObserver", "MutationObserver", "IntersectionObserver"]) if (!(name in window)) (window as unknown as Record<string, unknown>)[name] = inert;
+    Object.defineProperty(window, "top", { configurable: true, value: {} });
+    // The bridge is a script for the page it serves: run it as one, and take its listeners off afterwards.
+    (window as unknown as { EventSource: unknown }).EventSource = class { addEventListener() {} close() {} };
+    const add = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation(((...a: Parameters<typeof add>) => { added.push(a); add(...a); }) as typeof add);
+    new Function(readFileSync(BUNDLE_PATH, "utf8"))();
+    vi.mocked(window.addEventListener).mockRestore();
+  });
+  const added: Parameters<typeof window.addEventListener>[] = [];
+  afterEach(() => { for (const a of added.splice(0)) window.removeEventListener(...(a as [string, EventListener, boolean])); });
+
+  const loaded = async () => { state = "complete"; window.dispatchEvent(new Event("load")); await frames(); };
+
+  it("judges the restore after the load, not before", async () => {
+    call([50, false, false, true, true]);
+    await frames();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    await loaded();
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("acts at once for a caret follow, which carries no after-load flag", () => {
+    call([50, false, false, true]);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a held restore when a newer request arrives", async () => {
+    call([50, false, false, true, true]);
+    call([1, false, false, false]);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+    await loaded();
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a held restore when the person scrolls or presses", async () => {
+    call([50, false, false, true, true]);
+    window.dispatchEvent(new Event("pointerdown"));
+    await loaded();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("never acts if the load never comes", async () => {
+    vi.useFakeTimers();
+    call([50, false, false, true, true]);
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    await loaded();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+// Whether a scroll report claims the place for the reader: a wheel, touch, key or press must come with it.
+describe("trackReaderInput", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is no one's hand before any input", () => {
+    expect(trackReaderInput(new EventTarget() as unknown as Window).isHand()).toBe(false);
+  });
+
+  it.each(["wheel", "touchmove", "keydown"])("a %s makes the scroll after it the reader's, for a moment", (type) => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    win.dispatchEvent(new Event(type));
+    expect(input.isHand()).toBe(true);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  const press = (win: Window, type: string, buttons: number) => win.dispatchEvent(Object.assign(new Event(type), { buttons }));
+
+  it("a press holds for as long as the buttons say it is down (a scrollbar drag), and a moment past it", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointerdown", 1);
+    vi.advanceTimersByTime(5_000);
+    expect(input.isHand()).toBe(true);
+    press(win, "pointerup", 0);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("a press whose release was swallowed ends at the next event that says no button is down", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointerdown", 2);
+    win.dispatchEvent(new Event("contextmenu"));
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+
+    press(win, "pointerdown", 1);
+    press(win, "pointermove", 0);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("a mouse crossing the page with no button down is no input", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointermove", 0);
+    expect(input.isHand()).toBe(false);
+    expect(input.since(Date.now())).toBe(false);
+    expect(input.since(0)).toBe(false);
+  });
+
+  it("knows whether the reader acted since a time, so a scroll inside the editor's lock can still be theirs", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    win.dispatchEvent(new Event("wheel"));
+    vi.advanceTimersByTime(100);
+    const lockedAt = Date.now();
+    expect(input.since(lockedAt)).toBe(false);
+    vi.advanceTimersByTime(50);
+    win.dispatchEvent(new Event("wheel"));
+    expect(input.since(lockedAt)).toBe(true);
+  });
+
+  it("a scroll lasting past the moment, with no input since, is no one's", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    vi.advanceTimersByTime(10_000);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("the shell's scrollbar message touches it", () => {
+    const input = trackReaderInput(new EventTarget() as unknown as Window);
+    input.touch();
+    expect(input.isHand()).toBe(true);
   });
 });

@@ -17,6 +17,8 @@
 //! | FileChanged | wired | `MOSS_EVENT_CHANNEL` |
 //! | PreviewServerFailed | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelLoaded | wired | `MOSS_EVENT_CHANNEL` |
+//! | EditorPanelLoaded | wired | `MOSS_EVENT_CHANNEL` |
+//! | LoginDocumentArrived | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelOpened | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelClosed | wired | `MOSS_EVENT_CHANNEL` |
 //! | DividerPositionChanged | wired | `MOSS_EVENT_CHANNEL` |
@@ -24,6 +26,9 @@
 //! | FullscreenChanged | wired | `MOSS_EVENT_CHANNEL` |
 //! | FullscreenWillChange | wired | `MOSS_EVENT_CHANNEL` |
 //! | ShowToast / ShowToastUpdate | never broadcast | queued for ONE surface by `system::feedback_router`, which that surface takes (`take_pending_toasts`) |
+//! | LocalSubscribersChanged | wired | `MOSS_EVENT_CHANNEL` |
+//! | LiveSettingsSettled | wired | `MOSS_EVENT_CHANNEL` |
+//! | EmailChannelInstalled | wired | `MOSS_EVENT_CHANNEL` |
 //! | PanelTaskUpdate | wired | `MOSS_EVENT_CHANNEL` |
 //! | OpenPluginsView | wired | `MOSS_EVENT_CHANNEL` (emit_to "main") |
 //! | ReturnToEditor | wired | `MOSS_EVENT_CHANNEL` (emit_to "main") |
@@ -76,8 +81,8 @@ pub fn emit_moss_event<R: tauri::Runtime>(emitter: &impl tauri::Emitter<R>, even
     // `CarrierReporter`, and `tier2_reporter`'s `match app` is what keeps them
     // from ever both running. See `preview::server::events`.
     crate::preview::server::events::publish(&event);
-    if let Err(e) = emitter.emit(MOSS_EVENT_CHANNEL, &event) {
-        log::error!("failed to emit MossEvent {:?}: {}", event, e);
+    if emitter.emit(MOSS_EVENT_CHANNEL, &event).is_err() {
+        log::error!("failed to emit MossEvent");
     }
 }
 
@@ -125,8 +130,8 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
     let _ = app.emit_to(label, event_name, payload);
 }
 
-/// Broadcast a MossEvent to EVERY live webview (emit_to per label — never the
-/// isolated `app.emit()` broadcast) AND the SSE carrier, so a caller never has
+/// Broadcast a MossEvent to EVERY live webview (emit_to per label) AND the SSE
+/// carrier, so a caller never has
 /// to choose between the two reach guarantees [`emit_moss_event`] and this
 /// function. Two `PublishVerdict` producers that picked different ones would
 /// diverge silently.
@@ -137,6 +142,10 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
 /// — the editor/action panel is a CHILD webview (`window.add_child(...)` in
 /// `editor/panel.rs`) that `webview_windows()` filters out, so it would never
 /// receive the event. Used by `set_app_locale` for the live language switch.
+///
+/// `app.emit()` reaches child webviews too, and `emit_to(label)` reaches every
+/// webview with an untargeted listener, not only the one named: a listener here
+/// can hear one event once per live webview.
 pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
     use tauri::Manager;
     crate::preview::server::events::publish(&event);
@@ -151,9 +160,8 @@ pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
 ///
 /// Behavior is the seal tail's former inline code, verbatim:
 ///
-/// - `promoted` broadcasts per webview rather than `app.emit()` — the action
-///   panel is a CHILD webview, and a subscriber there would silently never hear
-///   an isolated broadcast (see `emit_moss_event_all`).
+/// - `promoted` broadcasts per webview (see `emit_moss_event_all`), the action
+///   panel being a CHILD webview.
 /// - `publish_change_set` pushes only while its session is the open one: the
 ///   event names no folder, so a tail from the folder we LEFT would paint its
 ///   counts on the open one's publish button.
@@ -185,6 +193,7 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
 
     async fn adopt_sealed(&self, sealed: crate::build::manifest::SealedManifest) {
         *self.folder_state().current_sealed_manifest.lock().await = Some(sealed);
+        crate::plugins::live_sync::kick(&self.app, self.session.folder.clone());
     }
 
     async fn publish_change_set(
@@ -316,6 +325,16 @@ pub(crate) fn tier2_reporter(
 pub mod host_ports;
 pub use host_ports::host_ports;
 
+// Both fields can carry details intended for the open window only.
+fn pipeline_failure_log(event: &crate::build::progress::PipelineEvent) -> Option<&'static str> {
+    use crate::build::progress::PipelineEvent;
+    match event {
+        PipelineEvent::Error { phase, .. } if phase == "build" => Some("[build] failed"),
+        PipelineEvent::Error { .. } => Some("[pipeline] failed"),
+        _ => None,
+    }
+}
+
 /// Emit a Tier-2 pipeline event onto the typed bus.
 ///
 /// The relocated body of `build::progress::emit_tier2` — it was never anything
@@ -336,9 +355,8 @@ pub(crate) fn emit_tier2(
     handle: &tauri::AppHandle,
     event: &crate::build::progress::PipelineEvent,
 ) {
-    use crate::build::progress::PipelineEvent;
-    if let PipelineEvent::Error { phase, message } = event {
-        log::error!("[{}] {}", phase, message);
+    if let Some(summary) = pipeline_failure_log(event) {
+        log::error!("{summary}");
     }
     if let Some(m) = moss_event_for(event) {
         emit_moss_event(handle, m);
@@ -428,6 +446,18 @@ mod tests {
     use super::*;
     use crate::advisory::{Action, Advisory, Scope, Severity};
     use crate::build::progress::BackgroundProgress;
+
+    #[test]
+    fn pipeline_failure_details_stay_on_the_event_bus_and_out_of_the_log() {
+        for (phase, summary) in [("build", "[build] failed"), ("private phase", "[pipeline] failed")] {
+            let event = crate::build::progress::PipelineEvent::Error {
+                phase: phase.into(),
+                message: "private file".into(),
+            };
+            assert_eq!(pipeline_failure_log(&event), Some(summary));
+            assert!(matches!(moss_event_for(&event), Some(MossEvent::BuildFailed { message }) if message == "private file"));
+        }
+    }
 
     /// A toast that reached an emit would be drawn by every listening window
     /// and by none in the editor panel. Both emit functions refuse one, and

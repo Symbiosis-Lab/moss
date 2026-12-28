@@ -96,6 +96,16 @@ optional name?: string;
 
 ***
 
+### no\_session?
+
+```ts
+optional no_session?: boolean;
+```
+
+`copy_account` only: nobody is signed in, and a stored credential, such as an access token, sends the copies without a session.
+
+***
+
 ### parts?
 
 ```ts

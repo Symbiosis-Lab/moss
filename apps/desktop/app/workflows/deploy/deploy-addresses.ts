@@ -59,7 +59,7 @@ export function createLinkField(opts: {
   return field;
 }
 
-export const SETA_PAGE = 'https://symbiosis-lab.org/#hosting';
+const SETA_PAGE = 'https://symbiosis-lab.org/#hosting';
 
 /** A public provider page travels with the deployment record. Never put a sign-in URL there. */
 export function providerPage(target: string, page?: string): string | null {

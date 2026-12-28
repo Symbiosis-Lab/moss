@@ -95,7 +95,7 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
       { name: "from" },
     ],
     assetAttr: "image",
-    canonicalTemplate: "hero {image=${1:photo.jpg}}\n# ${2:Title}\n${3:Subtitle}\n:::",
+    canonicalTemplate: "hero\n![](${1:photo.jpg})\n# ${2:Title}\n${3:Subtitle}\n:::",
     authorable: true,
   },
   {

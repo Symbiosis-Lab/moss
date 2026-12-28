@@ -7,7 +7,6 @@ import { TaskList } from '@lezer/markdown';
 import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { actAtCaretExtension, actAtCaret, modK, taskAt } from '../cm-act-at-caret';
 import { markdownStyleExtension } from '../cm-markdown-style';
-import { blockEmbedsExtension } from '../cm-block-embeds';
 import { commentExtension, openCommentPopover } from '../cm-comment';
 
 const openCardAtSpy = vi.fn().mockReturnValue(true);
@@ -16,28 +15,12 @@ vi.mock('../cm-reference-card', async (importOriginal) => ({
   openCardAt: (...args: unknown[]) => openCardAtSpy(...args),
 }));
 
-describe('click on a rendered block selects its source line', () => {
-  test('a click on the picture below an image line selects that line, shown as text', () => {
-    const doc = 'before\n![[a.png]]\nafter';
-    const state = EditorState.create({
-      doc,
-      extensions: [markdown({ extensions: [wikilinkConfig] }), blockEmbedsExtension({ resolveImage: () => ({ url: 'x' }) }), actAtCaretExtension()],
-    });
-    const view = new EditorView({ state, parent: document.body });
-    const row = view.dom.querySelector('.cm-lp-image-row') as HTMLElement;
-    expect(row).not.toBeNull();
-    row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe('![[a.png]]');
-    view.destroy();
-  });
-});
-
 describe('Mod-Enter act-at-caret', () => {
   test('Mod-Enter on a comment pin opens the popover (dispatches openCommentPopover)', () => {
     const doc = 'before {>>note<<} after';
     const state = EditorState.create({
       doc, selection: { anchor: doc.indexOf('note') },
-      extensions: [markdown(), commentExtension(), blockEmbedsExtension({}), actAtCaretExtension()],
+      extensions: [markdown(), commentExtension(), actAtCaretExtension()],
     });
     const view = new EditorView({ state });
     const dispatchSpy = vi.spyOn(view, 'dispatch');
@@ -60,7 +43,7 @@ describe('Mod-k opens the link card at the caret', () => {
   ])('Mod-k with the caret in %s opens the link card', (_where, anchor) => {
     const state = EditorState.create({
       doc: '[text](https://x)', selection: { anchor },
-      extensions: [markdown(), blockEmbedsExtension({}), actAtCaretExtension()],
+      extensions: [markdown(), actAtCaretExtension()],
     });
     const view = new EditorView({ state });
     expect(modK(view)).toBe(true);
@@ -81,7 +64,7 @@ describe('Mod-k opens the link card at the caret', () => {
   test('Mod-k with a selection and no link falls through to formatMark', () => {
     const state = EditorState.create({
       doc: 'hello world', selection: { anchor: 0, head: 5 },
-      extensions: [markdown(), blockEmbedsExtension({}), actAtCaretExtension()],
+      extensions: [markdown(), actAtCaretExtension()],
     });
     const view = new EditorView({ state });
     expect(modK(view)).toBe(false); // this module declines — cm-format-keys.ts's own Mod-k runs next

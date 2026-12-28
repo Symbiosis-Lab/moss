@@ -111,6 +111,29 @@ fn a_page_for_a_list_with_no_file_stops_the_build() {
 }
 
 #[test]
+fn a_synced_copy_an_unused_file_and_a_typo_row_leave_the_build_running() {
+    let typo = format!("{LIST}not an address,z\n");
+    let (c, _stage, result) = build(&[
+        (".moss/lists/applicants.csv", &typo),
+        (".moss/lists/applicants 2.csv", LIST),
+        (".moss/lists/old.csv", "name\nAda\n"),
+        ("apply.md", APPLY),
+    ], HOSTED);
+    result.unwrap();
+    let service = service(&c);
+    assert_eq!(service[".moss-lists/applicants.json"], serde_json::json!(["a@example.org", "b@example.org"]));
+    assert_eq!(service.keys().filter(|k| k.starts_with(".moss-lists/")).count(), 1, "only the list a page names leaves the folder");
+}
+
+#[test]
+fn a_page_for_a_list_over_its_caps_stops_the_build() {
+    let big = format!("email\n{}", (0..=5_000).map(|i| format!("u{i}@example.org\n")).collect::<String>());
+    let (_c, _stage, result) = build(&[(".moss/lists/applicants.csv", &big), ("apply.md", APPLY)], HOSTED);
+    let error = result.unwrap_err();
+    assert!(error.contains("applicants") && error.contains("5,000"), "{error}");
+}
+
+#[test]
 fn a_gated_file_whose_gate_is_lost_is_refused_not_sent_to_subscribers() {
     let (c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("apply.md", APPLY)], HOSTED);
     result.unwrap();

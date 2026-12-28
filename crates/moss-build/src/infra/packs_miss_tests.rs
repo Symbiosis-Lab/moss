@@ -11,6 +11,8 @@ use std::path::Path;
 use super::Pack;
 use crate::build::BuildTrigger;
 
+/// What a drawn equation carries; the source fallback is a `<code>` with no role.
+const EQUATION: &str = r#"role="img" class="moss-math""#;
 const DIAGRAM_PAGE: &str = "# Notes\n\n```mermaid\nflowchart TD\n  A --> B\n```\n";
 
 fn build(root: &Path, trigger: BuildTrigger) -> Result<(), String> {
@@ -134,4 +136,45 @@ fn a_damaged_pack_still_stops_the_build() {
     let (_dir, root) = site(DIAGRAM_PAGE);
     let error = build(&root, BuildTrigger::Full).expect_err("a damaged pack stops the build");
     assert!(error.contains("damaged"), "{error}");
+}
+
+/// Only a page with an equation reads the fonts pack; the miss is the proof of the read.
+#[test]
+fn only_a_page_with_math_asks_for_the_katex_fonts() {
+    let Some(packs) = std::env::var_os("MOSS_PACK_DIR") else {
+        return in_child("only_a_page_with_math_asks_for_the_katex_fonts", tempfile::tempdir().unwrap().path());
+    };
+    let packs = Path::new(&packs);
+    install_inter(packs);
+    let records = crate::system::build_records::records();
+    let fonts = Pack::KatexFonts.file_name();
+
+    let (_a, plain) = site("# Plain\n\nNo equations, only a price of $5 and $10.\n");
+    build(&plain, BuildTrigger::Full).unwrap();
+    assert!(records.pack_misses(&plain.to_string_lossy()).is_empty(), "a build without math never reads the fonts");
+
+    let (_b, math) = site("# Math\n\n$x^2 + \\frac{a}{b}$\n");
+    build(&math, BuildTrigger::Full).expect("a missing fonts pack does not stop the build");
+    assert_eq!(records.pack_misses(&math.to_string_lossy()), [fonts]);
+    assert!(!page(&math).contains(EQUATION), "the equation stays source without the fonts");
+
+    install(packs, Pack::KatexFonts);
+    build(&math, BuildTrigger::Unobserved).unwrap();
+    assert!(records.pack_misses(&math.to_string_lossy()).is_empty());
+    assert!(page(&math).contains(EQUATION), "the equation is drawn");
+}
+
+#[test]
+fn a_damaged_katex_pack_stops_only_a_site_with_math() {
+    let Some(packs) = std::env::var_os("MOSS_PACK_DIR") else {
+        let packs = tempfile::tempdir().unwrap();
+        fs::write(packs.path().join(Pack::KatexFonts.file_name()), b"not the pack").unwrap();
+        return in_child("a_damaged_katex_pack_stops_only_a_site_with_math", packs.path());
+    };
+    install_inter(Path::new(&packs));
+    let (_a, plain) = site("# Plain\n\nOnly a price of $5 and $10.\n");
+    build(&plain, BuildTrigger::Full).expect("a site with no equation builds");
+    let (_b, math) = site("# Math\n\n$x^2$\n");
+    let error = build(&math, BuildTrigger::Full).expect_err("a damaged pack stops the build");
+    assert!(error.contains("equations need") && error.contains("damaged"), "{error}");
 }

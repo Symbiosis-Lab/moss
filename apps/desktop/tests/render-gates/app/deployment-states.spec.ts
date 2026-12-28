@@ -4,19 +4,19 @@ import { test, expect } from '../../support/browser-test';
 import { openSettings } from './harness/stable-layout-page';
 
 /**
- * The Publishing page in each state a site can be in. The built-in host is named seta, and the time a
+ * The Publishing page in each state a site can be in. The built-in host is named moss hosting, and the time a
  * site last updated follows its state word ("Live · Updated 3 days ago"). `SETTINGS_SHOTS=<dir>` writes a
  * picture of each.
  */
 const DAY = 864e5;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-const seta = { targets: [{ id: 'moss', name: 'seta' }], current: 'moss' };
+const mossHosting = { targets: [{ id: 'moss', name: 'moss hosting' }], current: 'moss' };
 const record = { record_type: 'A', name: '@', value: '192.0.2.1', ttl: null };
 const live = (deployed_at: string | null) => ({
   // No domain setup running: the harness's default is a failed one.
   deployment_setup_get_snapshot: null,
   get_identity: { pubkey: 'p', email: 'mira@mail.example' },
-  get_deploy_targets: seta,
+  get_deploy_targets: mossHosting,
   get_deployment_status: { has_deployment: true, url: 'https://a-sitename.mosspub.page', deployed_at, dns_target: null },
   get_domain_status: {
     domain: 'example.com', dns_configured: true, dns_configured_at: '2026-11-01T00:00:00Z', deploy_method: 'moss',
@@ -58,7 +58,7 @@ const STATES: Array<[string, State]> = [
   ['domain-waiting-for-dns', { answers: pending() }],
   ['no-custom-domain', { answers: noDomain(ago(3 * DAY)), caption: 'a-sitename.mosspub.page · Updated 3 days ago' }],
   ['other-host', {
-    answers: { ...noDomain(ago(3 * DAY)), get_deploy_targets: { targets: [seta.targets[0], { id: 'github', name: 'GitHub Pages' }], current: 'github' } },
+    answers: { ...noDomain(ago(3 * DAY)), get_deploy_targets: { targets: [mossHosting.targets[0], { id: 'github', name: 'GitHub Pages' }], current: 'github' } },
     host: 'GitHub Pages',
   }],
   ['time-unknown', { answers: live(null), text: 'Live' }],
@@ -85,7 +85,7 @@ for (const [name, state] of STATES)
       if (state.publish)
         await page.evaluate((event) => (window as any).layoutGate.reportPublishProgress(event), state.publish);
       await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
-      await expect(page.locator('[data-field="host"] [data-action="host-trigger"] span').first()).toHaveText(state.host ?? 'seta');
+      await expect(page.locator('[data-field="host"] [data-action="host-trigger"] span').first()).toHaveText(state.host ?? 'moss hosting');
       const domain = page.locator('[data-field="domain"]');
       if (state.text) await expect(domain.locator('.moss-domain-state')).toHaveText(state.text);
       if (state.caption) await expect(domain.locator('.moss-field-caption').first()).toHaveText(state.caption);

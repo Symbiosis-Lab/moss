@@ -233,7 +233,11 @@ fn a_copy_opens_with_the_title_and_the_date_line_of_its_page() {
         ("posts/host.md", page("title: Host", "Before.\n\n<iframe src=\"https://example.org/x\"></iframe>")),
         ("posts/parts.md", page("title: Parts\ndate: 2026-01-05", "# Part one\n\nFourth.\n\n![[own]]")),
     ]);
-    let body = |rel: &str| built.read(rel).split_once("\n---\n").unwrap().1.to_string();
+    // Each page but the home opens with the way home, above the title.
+    let body = |rel: &str| {
+        let after = built.read(rel).split_once("\n---\n").unwrap().1.to_string();
+        if rel == "index.md" { after } else { after.strip_prefix("\n[Harbor](../../index.md)\n").expect(rel).to_string() }
+    };
     assert_eq!(body("posts/one/index.md"), "\n# One\n\nJan 2, 2026\n\nFirst.\n");
     assert_eq!(body("posts/own/index.md"), "\n# Own\n\nJan 3, 2026\n\nSecond.\n");
     let parts = body("posts/parts/index.md");

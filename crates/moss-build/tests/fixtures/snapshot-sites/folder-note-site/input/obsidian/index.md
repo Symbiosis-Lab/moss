@@ -7,7 +7,7 @@ Welcome to my vault! Check out:
 
 - [[guide|Getting Started Guide]]
 - [[notes/daily-note]]
-- [[recipes/pasta|Pasta Recipe]]
+- [[./recipes/pasta|Pasta Recipe]]
 - An image: ![[photo.jpg]]
 
 > [!tip] Pro Tip

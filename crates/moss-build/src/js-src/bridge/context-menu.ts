@@ -25,7 +25,7 @@
  * `installContextMenu`.
  */
 
-import { fileOf, resolveSourceTargets, themeRules, type SourceTarget } from "./source-target";
+import { ANNOTATED, fileOf, resolveSourceTargets, themeRules, type SourceTarget } from "./source-target";
 
 /** What the shell needs to build the menu. Posted to window.parent. */
 export interface PreviewContextPayload {
@@ -38,7 +38,7 @@ export interface PreviewContextPayload {
   /** Source targets under the cursor, nearest first; empty when none. */
   targets: SourceTarget[];
   /** Theme-sheet selectors that style the clicked element; empty when none. */
-  styles: string[];
+  styles: ReturnType<typeof themeRules>;
   /** Absolute URL of the enclosing <a>, or null. */
   link: string | null;
   /** Absolute URL of the <img> under the cursor, or null. */
@@ -51,6 +51,7 @@ export interface PreviewContextPayload {
   imageIndex: number | null;
   /** Current selection text (trimmed), or null when collapsed/empty. */
   selection: string | null;
+  paragraph?: { block: string; offset: number; text: string };
 }
 
 /**
@@ -154,6 +155,27 @@ export function buildContextPayload(
   };
 }
 
+// The clicked paragraph's words, which find it when its line is out of date,
+// and the selection within it (`text` empty without one). DOM ranges and
+// CodeMirror both count UTF-16 units. Keep the occurrence, since the same words
+// may appear twice within one paragraph.
+function clickedParagraph(el: Element | null, selection: Selection | null, text: string | null) {
+  const p = el?.closest(ANNOTATED);
+  if (!p?.matches("p[data-source-line]")) return;
+  const block = p.textContent ?? "";
+  const unselected = { block, offset: 0, text: "" };
+  if (!text || selection?.rangeCount !== 1) return unselected;
+  const range = selection.getRangeAt(0);
+  if (!p.contains(range.commonAncestorContainer)) return unselected;
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(p);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  if (raw.trim() !== text) return unselected;
+  const offset = prefix.toString().length + raw.indexOf(text);
+  return block.startsWith(text, offset) ? { block, offset, text } : unselected;
+}
+
 /**
  * Suppress the native context menu and post the moss context payload to the
  * shell. Editable targets keep the native menu (see isEditableTarget).
@@ -164,14 +186,14 @@ export function installContextMenu(win: Window): void {
     if (isEditableTarget(el)) return; // native editable menu stays (Paste)
 
     event.preventDefault();
-    win.parent.postMessage(
-      buildContextPayload(el, {
-        x: event.clientX,
-        y: event.clientY,
-        pageHref: win.location.href,
-        selection: win.getSelection()?.toString(),
-      }),
-      "*",
-    );
+    const selection = win.getSelection();
+    const payload = buildContextPayload(el, {
+      x: event.clientX,
+      y: event.clientY,
+      pageHref: win.location.href,
+      selection: selection?.toString(),
+    });
+    payload.paragraph = clickedParagraph(el, selection, payload.selection);
+    win.parent.postMessage(payload, "*");
   });
 }

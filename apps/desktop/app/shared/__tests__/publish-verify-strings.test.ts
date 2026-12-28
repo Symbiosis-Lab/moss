@@ -144,6 +144,7 @@ describe("receiptLiveTitle — the receipt modal's title, keyed on live state", 
       ["checking", t("publish_verify.checking")],
       ["live", t("publish.success_title")],
       ["unreachable_here", t("publish_verify.title_unreachable_here")],
+      ["outdated", t("publish_verify.title_outdated")],
       ["offline", t("publish_verify.title_offline")],
       ["incomplete", t("publish_verify.title_incomplete")],
     ];
@@ -153,7 +154,7 @@ describe("receiptLiveTitle — the receipt modal's title, keyed on live state", 
   });
 
   test("the word 'live' appears only in the checking and live titles", () => {
-    for (const state of ["unreachable_here", "offline", "incomplete"] as const) {
+    for (const state of ["unreachable_here", "outdated", "offline", "incomplete"] as const) {
       expect(receiptLiveTitle(state, "a.mosspub.com").toLowerCase()).not.toContain("live");
     }
   });
@@ -172,6 +173,7 @@ describe("receiptLiveDetail — the Live row's second line", () => {
       ["checking", t("publish_verify.detail_checking")],
       ["live", t("publish_verify.detail_live")],
       ["unreachable_here", t("publish_verify.detail_unreachable_here")],
+      ["outdated", t("publish_verify.detail_outdated")],
       ["offline", t("publish_verify.detail_offline")],
       ["incomplete", t("publish_verify.detail_incomplete")],
     ];

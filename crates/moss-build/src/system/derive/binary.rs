@@ -34,21 +34,17 @@ thread_local! {
 /// (the lookup, the status, the run) and a local binary's once per file, so
 /// this is one read per changed file, not one per question.
 pub(super) fn content_hash(path: &std::path::Path) -> Result<String, String> {
-    use std::sync::{Mutex, OnceLock};
-    type Key = (PathBuf, u64, Option<std::time::SystemTime>);
-    static HASHES: OnceLock<Mutex<std::collections::HashMap<Key, String>>> = OnceLock::new();
+    static HASHES: crate::build::cache::KeyedMemo<(PathBuf, u64, Option<std::time::SystemTime>), String> =
+        crate::build::cache::KeyedMemo::new();
     let meta = std::fs::metadata(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
     let key = (path.to_path_buf(), meta.len(), meta.modified().ok());
-    let hashes = HASHES.get_or_init(Default::default);
-    if let Some(hash) = hashes.lock().ok().and_then(|h| h.get(&key).cloned()) {
+    if let Some(hash) = HASHES.get(&key) {
         return Ok(hash);
     }
     #[cfg(test)]
     COMPUTED.with(|count| count.set(count.get() + 1));
     let hash = crate::build::cache::ObjectStore::hash_file(path)?;
-    if let Ok(mut hashes) = hashes.lock() {
-        hashes.insert(key, hash.clone());
-    }
+    HASHES.put(key, hash.clone());
     Ok(hash)
 }
 

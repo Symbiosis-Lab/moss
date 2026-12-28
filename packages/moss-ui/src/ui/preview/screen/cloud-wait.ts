@@ -72,7 +72,7 @@ import type { MeterMode, ScreenFraction } from "./shell";
 // language quoting a menu that renders in another — narrow, and still better
 // than omitting the tip.
 //
-// Keys are `CloudProvider::id()` from crates/moss-build/src/build/cloud_provider.rs,
+// Keys are `CloudProvider::id()` from crates/moss-build/src/build/cloud_readiness/provider.rs,
 // carried on the `icloud-sync` event's `provider` field.
 
 /**

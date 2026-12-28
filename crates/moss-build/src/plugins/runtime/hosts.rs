@@ -53,6 +53,18 @@ impl AllowedHosts {
         Self(Allow::Hosts { plugin: plugin.to_string(), patterns })
     }
 
+    /// A plugin that lists `public` also reaches `local`, a test network on
+    /// this computer answering for it. Anything but a loopback address is
+    /// ignored.
+    pub(crate) fn with_stand_in(mut self, public: &str, local: Option<String>) -> Self {
+        if let (Allow::Hosts { patterns, .. }, Some(local)) = (&mut self.0, local) {
+            if patterns.iter().any(|p| p.host == public) {
+                patterns.extend(typed(&local).filter(|p| loopback(&p.host)));
+            }
+        }
+        self
+    }
+
     /// Refuses everything, for `why`.
     pub fn refused(why: Refusal) -> Self {
         Self(Allow::Refused(why))
@@ -209,6 +221,16 @@ mod tests {
         for refused in ["http://127.0.0.1:22/", "http://127.0.0.1/", "http://localhost:5001/", "http://bafy.ipfs.localhost:9000/", "https://api.example.com/", "http://0.0.0.0:22/", "http://[::]:22/", "http://[::ffff:127.0.0.1]:22/"] {
             assert!(allowed.check(&url(refused)).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_local_stand_in_is_reached_only_by_a_plugin_that_lists_what_it_stands_in_for() {
+        let plugin = |hosts: &[&str], local: &str| AllowedHosts::for_plugin("p", Some(&decl(hosts, &[], false)), |_| None, Vec::new).with_stand_in("plc.directory", Some(local.to_string()));
+        let listed = plugin(&["plc.directory"], "http://localhost:2582");
+        assert!(listed.check(&url("http://localhost:2582/did:plc:alex")).is_ok());
+        assert!(listed.check(&url("http://localhost:22/")).is_err());
+        assert!(plugin(&["bsky.social"], "http://localhost:2582").check(&url("http://localhost:2582/")).is_err());
+        assert!(plugin(&["plc.directory"], "https://elsewhere.example").check(&url("https://elsewhere.example/")).is_err());
     }
 
     #[test]

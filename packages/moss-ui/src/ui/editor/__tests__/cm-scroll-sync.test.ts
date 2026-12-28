@@ -8,6 +8,8 @@
  */
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
 import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, findTokenLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, titleMargin, REVEAL_FRACTION } from '../cm-scroll-sync';
 
@@ -290,6 +292,46 @@ describe('mapStrippedToOriginal', () => {
 
 // ── selectTextNearLine ────────────────────────────────────────────────
 
+test('Edit paragraph selects the rendered occurrence, excluding surrounding markup and link destinations', () => {
+  const span = { block: '🌿 red red', offset: 7, text: 'red', endLine: 3 };
+  const jump = (body: string, selected = span) => {
+    const state = EditorState.create({ doc: 'red\n\n' + body, extensions: [markdown()] });
+    const dispatch = vi.fn();
+    gotoLine({ ...layout(), state, dispatch, focus: vi.fn() } as any, 3, true, selected);
+    return dispatch.mock.calls[0][0].selection;
+  };
+  expect(jump('🌿 [red](red) **red**')).toEqual({ anchor: 21, head: 24 });
+  expect(jump('🌿 red red')).toEqual({ anchor: 12, head: 15 });
+  expect(jump('🌿 red red', { ...span, offset: 3 })).toEqual({ anchor: 8, head: 11 });
+  expect(jump('🌿 red red', { ...span, offset: 4 })).toEqual({ anchor: 5 });
+  expect(jump('🌿 red\nred', { ...span, block: '🌿 red\nred', endLine: 4 })).toEqual({ anchor: 12, head: 15 });
+  const across = { block: 'red blue', offset: 0, text: 'red blue', endLine: 3 };
+  expect(jump('[red](url) blue', across)).toEqual({ anchor: 5 });
+  expect(jump('**red** blue', across)).toEqual({ anchor: 5 });
+  expect(jump('[red](url) blue', { ...across, text: 'red' })).toEqual({ anchor: 6, head: 9 });
+  for (const stale of ['🌿 blue red', '🌿 red red now', '# 🌿 red red', '🌿 red red\n---', '~~~\n🌿 red red\n~~~', '🌿 red red\nmore']) {
+    expect(jump(stale)).toEqual({ anchor: 5 });
+  }
+});
+
+test('Edit paragraph finds the clicked paragraph after lines above it moved it', () => {
+  const span = { block: 'It’s delta, the fourth.', offset: 0, text: '', endLine: 5 };
+  const jump = (doc: string, selected = span) => {
+    const state = EditorState.create({ doc, extensions: [markdown()] });
+    const dispatch = vi.fn();
+    gotoLine({ ...layout(), state, dispatch, focus: vi.fn() } as any, 5, true, selected);
+    return dispatch.mock.calls[0][0].selection;
+  };
+  const delta = "It's delta, the *fourth*.";
+  const moved = `alpha\n\n\n\n\n\nbravo\n\n${delta}\n\necho`;
+  expect(jump(moved)).toEqual({ anchor: moved.indexOf(delta) });
+  const plain = 'alpha\n\n\n\n\n\nbravo\n\nred blue red\n';
+  expect(jump(plain, { ...span, block: 'red blue red', offset: 9, text: 'red' })).toEqual({ anchor: plain.length - 4, head: plain.length - 1 });
+  // At its own line, or with a twin elsewhere, the page's line stands.
+  expect(jump(`alpha\n\n${delta}\n\n${delta}`)).toEqual({ anchor: 7 + delta.length + 2 });
+  expect(jump(`alpha\n\n\n\n\n\n${delta}\n\n${delta}`)).toEqual({ anchor: 9 });
+});
+
 describe('selectTextNearLine', () => {
   // Helper to create a mock CM6 view with given content
   function createMockView(content: string) {
@@ -299,7 +341,7 @@ describe('selectTextNearLine', () => {
       view: {
         ...layout(),
         dispatch(spec: any) { dispatched.push(spec); },
-        focus() {},
+        focus: vi.fn(),
         state: {
           doc: {
             lines: lines.length,
@@ -323,9 +365,10 @@ describe('selectTextNearLine', () => {
     };
   }
 
-  test('exact match — selects text', () => {
+  test('selects matching source without taking focus from the preview menu', () => {
     const { view, dispatched } = createMockView('Hello world\nfoo bar baz\nend');
     selectTextNearLine(view as any, 2, 2, 'bar');
+    expect(view.focus).not.toHaveBeenCalled();
     expect(dispatched).toHaveLength(1);
     // "foo bar baz" starts at offset 12, "bar" is at offset 16
     expect(dispatched[0].selection.anchor).toBe(16);
@@ -360,6 +403,7 @@ describe('selectTextNearLine', () => {
   test('no match — falls back to goto line', () => {
     const { view, dispatched } = createMockView('Hello\nfoo bar\nend');
     selectTextNearLine(view as any, 2, 2, 'nonexistent');
+    expect(view.focus).not.toHaveBeenCalled();
     expect(dispatched).toHaveLength(1);
     // Falls back to line 2 start (offset 6)
     expect(dispatched[0].selection.anchor).toBe(6);

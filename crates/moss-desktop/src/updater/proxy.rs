@@ -31,15 +31,14 @@ fn resolve_updater_proxy(endpoint: &str) -> Option<url::Url> {
 /// The updater's configured endpoint URL (the GitHub `latest.json`), read from
 /// tauri.conf.json (`plugins.updater.endpoints[0]`) so proxy resolution targets
 /// the real update host and never drifts from the shipped config.
-fn updater_endpoint(app: &tauri::AppHandle) -> Option<String> {
-    app.config()
-        .plugins
-        .0
-        .get("updater")?
-        .get("endpoints")?
-        .get(0)?
-        .as_str()
-        .map(str::to_string)
+///
+/// `None` in a build that takes no updates (`tauri.test-build.conf.json`).
+pub(super) fn updater_endpoint(app: &tauri::AppHandle) -> Option<String> {
+    first_endpoint(app.config().plugins.0.get("updater")?)
+}
+
+fn first_endpoint(updater: &serde_json::Value) -> Option<String> {
+    updater.get("endpoints")?.get(0)?.as_str().map(str::to_string)
 }
 
 /// Match the browser's proxy for the update host, applying it to `builder`.
@@ -93,6 +92,19 @@ mod tests {
             .as_deref(),
             Some("https://updates.example.com:8443/")
         );
+    }
+
+    #[test]
+    fn only_the_shipped_config_names_an_update_endpoint() {
+        let updater = |config: &str| {
+            serde_json::from_str::<serde_json::Value>(config).unwrap()["plugins"]["updater"].clone()
+        };
+        let shipped = updater(include_str!("../../tauri.conf.json"));
+        let test_build = updater(include_str!("../../tauri.test-build.conf.json"));
+        assert!(first_endpoint(&shipped).is_some());
+        // Present and empty: a missing key would inherit the shipped endpoint.
+        assert_eq!(test_build["endpoints"], serde_json::json!([]));
+        assert_eq!(first_endpoint(&test_build), None);
     }
 
     #[test]

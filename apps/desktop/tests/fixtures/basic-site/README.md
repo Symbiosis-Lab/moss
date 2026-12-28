@@ -8,13 +8,5 @@ standard frontmatter and a wikilink or two. Exercises the happy-path build.
 ## Layout
 
 - `input/` — source site, as a user would author it.
-- `expected/` — build output from `moss build input` with `--no-plugins`. Canonical
-  snapshot; tests diff against this.
 
-## Regenerating `expected/`
-
-```bash
-# from the repository root
-./target/debug/moss build tests/fixtures/basic-site/input --no-plugins
-# then diff .moss/build/site vs expected/; if the diff is justified, replace expected/.
-```
+The recorded output of this site lives with the engine, in `crates/moss-build/tests/fixtures/snapshot-sites/basic-site/`.

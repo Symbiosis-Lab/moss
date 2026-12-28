@@ -14,9 +14,13 @@ use moss_core::ast::{parse_with_config, Block, ParseConfig, RecentShortcode, Res
 use moss_core::heading::{article_title_outcome, body_supplies_title, HeadingInputs, TitleOutcome};
 use moss_core::page::series;
 use moss_core::page::site_page::SitePage;
+use moss_core::resolve::ext_kind::ExtKind;
 use moss_core::resolve::Diagnostic;
 use moss_core::render::markdown::{blocks_to_markdown, text_to_markdown, MarkdownHost};
 use serde::{Deserialize, Serialize};
+
+mod bar;
+pub(crate) use bar::SiteBar;
 
 use crate::build::markdown::html_post;
 use crate::build::served_path::ServedPath;
@@ -43,6 +47,8 @@ enum Place {
     File(String),
     /// A folder listing's marker.
     Listing(String),
+    /// The name of a web page embedded without one: its address and file name.
+    WebPage(String, String),
 }
 
 const OPEN: char = '\u{1}';
@@ -86,6 +92,13 @@ impl ParseHost<'_> {
     }
 }
 
+impl ParseHost<'_> {
+    /// A file's address as the page's HTML writes it.
+    fn address_of(&self, href: &str) -> String {
+        if self.is_index { href.to_string() } else { as_src(href, html_post::adjust_relative_paths_for_pretty_urls) }
+    }
+}
+
 impl MarkdownHost for ParseHost<'_> {
     fn link(&self, url: &Url) -> Option<String> {
         let href = url.href();
@@ -105,8 +118,14 @@ impl MarkdownHost for ParseHost<'_> {
         if href.contains("://") || href.starts_with("data:") {
             return href.to_string();
         }
-        let href = if self.is_index { href.to_string() } else { as_src(href, html_post::adjust_relative_paths_for_pretty_urls) };
-        self.place(Place::File(href))
+        self.place(Place::File(self.address_of(href)))
+    }
+
+    fn embed_name(&self, embed: &moss_core::ast::Embedded) -> Option<String> {
+        // An unnamed embed is labelled by the file as the author wrote it.
+        let is_page = |name: &str| kind_of(name) == ExtKind::Iframe;
+        (is_page(&embed.label) && is_page(&embed.href) && !embed.href.contains("://"))
+            .then(|| self.place(Place::WebPage(self.address_of(&embed.href), embed.label.clone())))
     }
 
     fn elsewhere(&self) -> String {
@@ -154,6 +173,7 @@ pub(crate) struct Listings<'a> {
     pub dir_overrides: &'a HashMap<String, String>,
     pub place_maps: Option<&'a crate::build::place_map::PlaceMapRenderContext>,
     pub now: chrono::NaiveDateTime,
+    pub site_lang: crate::i18n::Language,
 }
 
 /// Whether the page gets a copy: one that search engines and feeds may have,
@@ -196,8 +216,14 @@ impl PageMarkdown {
     fn with_listings(mut self, doc: &ParsedDocument, all: &[ParsedDocument], site: &Listings) -> Self {
         use crate::build::folder_embed::{own_listing_marker, pages_shown, PagesShown};
         for place in &mut self.places {
-            if let Place::File(href) = place {
+            if let Place::File(href) | Place::WebPage(href, _) = place {
                 *href = published_film(&as_src(href, |html| html_post::apply_dir_overrides_to_asset_paths(html, site.dir_overrides)));
+            }
+        }
+        for (at, place) in self.places.iter().enumerate() {
+            if let Place::WebPage(href, file) = place {
+                let title = web_page_title(doc, href, site);
+                self.text = self.text.replace(&mark(at), &text_to_markdown(title.as_deref().unwrap_or(file)));
             }
         }
         self.when = date_line(doc, site.project.has_content_folders);
@@ -208,11 +234,11 @@ impl PageMarkdown {
         // The page's own listing is drawn by a fresh host, so the pages other
         // listings drew do not thin it.
         let own_shown = |(from, marker): (String, String)| {
-            pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut BTreeSet::new(), site.now)
+            pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut BTreeSet::new(), site.now, site.site_lang)
         };
         let mut drawn = BTreeSet::new();
         for (at, marker) in markers {
-            let shown = match pages_shown(&marker, &from, own.is_some(), all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now) {
+            let shown = match pages_shown(&marker, &from, own.is_some(), all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now, site.site_lang) {
                 PagesShown::Own => own.take().map(own_shown),
                 shown => Some(shown),
             };
@@ -232,7 +258,14 @@ impl PageMarkdown {
     fn rows(&mut self, shown: crate::build::folder_embed::PagesShown<'_>) -> Vec<String> {
         use crate::build::folder_embed::PagesShown;
         match shown {
-            PagesShown::Pages(pages) => pages.into_iter().map(|page| self.row(page)).collect(),
+            PagesShown::Pages(pages, more) => {
+                let mut rows: Vec<String> = pages.into_iter().map(|page| self.row(page)).collect();
+                if let Some((href, label)) = more {
+                    let link = self.page_link(&text_to_markdown(&label), href);
+                    rows.push(format!("- {link}"));
+                }
+                rows
+            }
             PagesShown::Count(count) => vec![count.to_string()],
             PagesShown::Elsewhere => vec![mark(0)],
             PagesShown::Own | PagesShown::Nothing => Vec::new(),
@@ -244,15 +277,18 @@ impl PageMarkdown {
         let outlet = moss_core::page::card::outlet_href(page.raw_frontmatter.get("external_url").and_then(|v| v.as_str()), pageless);
         let label = text_to_markdown(&page.label);
         let name = match outlet.or_else(|| (!pageless).then(|| site_address(&page.url_path))) {
-            Some(on_site) if on_site.starts_with('/') => {
-                self.places.push(Place::Page(on_site));
-                format!("[{label}]({})", mark(self.places.len() - 1))
-            }
+            Some(on_site) if on_site.starts_with('/') => self.page_link(&label, on_site),
             Some(elsewhere) => format!("[{label}]({elsewhere})"),
             None => label,
         };
         let date = page.date.as_deref().map(|d| format!(" · {}", moss_core::i18n::dates::format_article_date(d, page.lang)));
         format!("- {name}{}", date.unwrap_or_default())
+    }
+
+    /// A link to the page at `href`, filled once the copy's address is known.
+    fn page_link(&mut self, label: &str, href: String) -> String {
+        self.places.push(Place::Page(href));
+        format!("[{label}]({})", mark(self.places.len() - 1))
     }
 
     /// `rows` in the place of mark `at`, each under the quote or list item it
@@ -278,15 +314,45 @@ impl PageMarkdown {
     fn with_addresses(&self, title: &str, page: &str, address: impl Fn(&Place) -> String) -> String {
         filled(&self.text, |i| match self.places.get(i) {
             Some(Place::Elsewhere) => format!("[{}]({page})", text_to_markdown(title)),
-            Some(place) => address(place).replace(' ', "%20").replace('(', "%28").replace(')', "%29"),
+            Some(place) => destination(&address(place)),
             None => String::new(),
         })
     }
 }
 
+/// `address` as a markdown link may hold it.
+fn destination(address: &str) -> String {
+    address.replace(' ', "%20").replace('(', "%28").replace(')', "%29")
+}
+
 /// A page's address from the site's root: `/posts/hello/`.
 fn site_address(url_path: &str) -> String {
     format!("/{}", crate::build::scan::article_map::to_pretty_url(url_path)) // allow:served-path-url-construct (a page's permalink)
+}
+
+/// The `<title>` of the site's own web page that `doc` embeds from `href`.
+fn web_page_title(doc: &ParsedDocument, href: &str, site: &Listings) -> Option<String> {
+    let target = inside(&doc.url_path)?.join(href).ok()?;
+    let output = key(target.path());
+    let file = site.project.html_files.iter()
+        .find(|f| key(&crate::build::scan::page_map::resolve_path_with_overrides(&f.path, site.dir_overrides)) == output)?;
+    let head = crate::build::feeds::sitemap::read_head_at(&std::path::Path::new(&site.project.root_path).join(&file.path));
+    let title = moss_core::html_entities::decode(&head.title?).split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then_some(title)
+}
+
+/// What the extension of an address says it is.
+fn kind_of(address: &str) -> ExtKind {
+    let path = address.split(['?', '#']).next().unwrap_or(address);
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default();
+    moss_core::resolve::ext_kind::reference_kind_for_ext(&ext.to_ascii_lowercase())
+}
+
+/// Whether a cover is a picture, rather than a film, a sound, a document or a
+/// web page. An address with no telling extension counts as one.
+fn is_picture(cover: &str) -> bool {
+    let film_or_document = matches!(kind_of(cover), ExtKind::Iframe | ExtKind::Pdf | ExtKind::Video | ExtKind::Audio | ExtKind::Model);
+    !film_or_document && !moss_core::resolve::ext_kind::is_remote_player_embed(cover)
 }
 
 /// The head line of a page that has a copy.
@@ -307,6 +373,8 @@ pub(crate) struct Copies<'a> {
     dir_overrides: &'a HashMap<String, String>,
     /// Set when the source files are published: each copy ends with a link to its own.
     sources: Option<&'a crate::build::emit::source_copy::PublishedSource>,
+    /// The line each copy opens with.
+    bar: bar::Lines<'a>,
 }
 
 fn key(path: &str) -> String {
@@ -324,7 +392,7 @@ fn inside(path: &str) -> Option<url::Url> {
 }
 
 impl<'a> Copies<'a> {
-    pub(crate) fn of(documents: &'a [ParsedDocument], site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>, sources: Option<&'a crate::build::emit::source_copy::PublishedSource>) -> Self {
+    pub(crate) fn of(documents: &'a [ParsedDocument], site: &'a SiteBar, site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>, sources: Option<&'a crate::build::emit::source_copy::PublishedSource>) -> Self {
         let pages = documents.iter().filter(|d| d.markdown_copy.is_some()).map(|d| (key(&d.url_path), d)).collect();
         let mut neighbours = HashMap::new();
         for home in documents.iter().filter(|d| d.kind == moss_core::PageKind::Folder && series::chrome_on(*d)) {
@@ -336,7 +404,7 @@ impl<'a> Copies<'a> {
                 }
             }
         }
-        Self { pages, neighbours, site_url, dir_overrides, sources }
+        Self { pages, neighbours, site_url, dir_overrides, sources, bar: bar::Lines::of(documents, site) }
     }
 
     /// The copy of the page at `url_path`, for the file at `at`: its own
@@ -367,10 +435,13 @@ impl<'a> Copies<'a> {
         let body = copy.with_addresses(&doc.label, &html, |place| match place {
             Place::Page(href) => to_page(href),
             Place::File(href) => page.join(href).map_or_else(|_| href.clone(), |target| from_here(&target)),
-            Place::Elsewhere | Place::Listing(_) => String::new(),
+            Place::Elsewhere | Place::Listing(_) | Place::WebPage(..) => String::new(),
         });
 
         let mut out = self.front_matter(doc, &to_page);
+        if let Some(line) = self.bar.line(doc, &to_page) {
+            out.push_str(&format!("\n{line}\n"));
+        }
         if !copy.titled && !doc.untitled && !doc.title.trim().is_empty() {
             out.push_str(&format!("\n# {}\n", text_to_markdown(&doc.title)));
         }
@@ -397,7 +468,7 @@ impl<'a> Copies<'a> {
     /// The names BonBon reads, and no field of the author's or moss's own.
     fn front_matter(&self, doc: &ParsedDocument, to_page: &dyn Fn(&str) -> String) -> String {
         let description = doc.description.as_deref().map(crate::build::page::meta::strip_markdown_inline);
-        let image = self.site_url.zip(doc.listing_cover()).map(|(site, cover)| crate::build::feeds::json_feed::cover_url(cover, site, self.dir_overrides));
+        let image = self.site_url.zip(doc.listing_cover().filter(|cover| is_picture(cover))).map(|(site, cover)| crate::build::feeds::json_feed::cover_url(cover, site, self.dir_overrides));
         let (previous, next) = self.neighbours.get(doc.url_path.as_str()).copied().unwrap_or_default();
         let neighbour = |url_path: Option<&str>| url_path.map(|path| to_page(&site_address(path)));
         let fields = [

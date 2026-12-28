@@ -285,8 +285,8 @@ impl Shared {
         }
     }
 
-    fn push_action(&self, plugin: &str, hook: perf::Hook, (outcome, kind): (perf::Outcome, perf::Kind), took: Duration) {
-        self.push_perf(&perf::format_action(plugin, hook, outcome, kind, took));
+    fn push_action(&self, plugin: &str, hook: perf::Hook, verdict: perf::Verdict, took: Duration) {
+        self.push_perf(&perf::format_action(plugin, hook, verdict, took));
     }
 
     #[cfg(test)]
@@ -338,7 +338,7 @@ pub fn reread() {
 }
 
 /// Record a plugin hook the person started, begun at `started`.
-pub fn plugin_action(plugin: &str, hook: perf::Hook, outcome: (perf::Outcome, perf::Kind), started: std::time::Instant) {
+pub fn plugin_action(plugin: &str, hook: perf::Hook, outcome: perf::Verdict, started: std::time::Instant) {
     shared().push_action(plugin, hook, outcome, started.elapsed());
 }
 

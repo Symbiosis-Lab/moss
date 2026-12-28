@@ -148,8 +148,11 @@ export class InsertBar {
         // cluster's track (charged at its floor, `--band-cluster-min`, so the
         // two never chase each other) and the two column gaps.
         const band = this.dom.parentElement;
-        const host = band?.clientWidth ?? 0;
         const cs = band ? getComputedStyle(band) : null;
+        // The grid's own width: the band's padding is the text-column inset.
+        const host = band && cs
+          ? band.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+          : 0;
         const gap = cs ? parseFloat(cs.columnGap) || 0 : 0;
         const clusterMin = cs && band!.querySelector('.doc-state-cluster')
           ? parseFloat(cs.getPropertyValue('--band-cluster-min')) || 0

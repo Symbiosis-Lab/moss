@@ -30,7 +30,7 @@ pub struct FileArgs {
 }
 
 pub async fn parse_frontmatter(host: &dyn CommandHost, a: FileArgs) -> Result<ParsedFrontmatter, String> {
-    crate::editor::content::parse_frontmatter_from_disk(lossy(&resolve(host, &a.file_path)?)).await
+    crate::editor::content::parse_frontmatter_from_disk(lossy(&super::resolve_document(host, &a.file_path)?)).await
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -278,6 +278,27 @@ pub async fn resolve_page_source(
 
 #[derive(serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct FrameAreaArgs {
+    pub area: moss_core::media::Area,
+    /// The picture's width over height.
+    pub image_ratio: f64,
+    /// Each frame's width over height.
+    pub frame_ratios: Vec<f64>,
+}
+
+/// Where each frame shows an area not yet written, one answer per ratio.
+pub async fn frame_area(_host: &dyn CommandHost, a: FrameAreaArgs) -> Result<Vec<moss_core::media::Framed>, String> {
+    let moss_core::media::Area { x, y, w, h } = a.area;
+    let area = moss_core::media::Area::new(x, y, w, h).ok_or("the area is empty or leaves the picture")?;
+    let positive = |r: f64| r.is_finite() && r > 0.0;
+    if !positive(a.image_ratio) || !a.frame_ratios.iter().copied().all(positive) {
+        return Err("a ratio must be a positive number".into());
+    }
+    Ok(moss_core::media::frame::frame_area(area, a.image_ratio, &a.frame_ratios))
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct SetImageWidthArgs {
     pub image_md: String,
     /// `None`, or a token the syntax does not know, removes the width.
@@ -312,7 +333,7 @@ pub struct WikilinkCompletionsArgs {
     pub prefix: String,
     pub from_file: VaultPath,
     pub syntax: moss_core::link_completions::LinkSyntax,
-    /// A root-relative page: complete its headings instead of the folder's pages and files.
+    /// For headings, a wiki note as written (empty for this page) or an inline link’s project-relative page. None lists files.
     pub page: Option<String>,
     pub allowed_kinds: Option<Vec<moss_core::resolve::ext_kind::ExtKind>>,
 }
@@ -323,14 +344,13 @@ pub async fn wikilink_completions(
 ) -> Result<Vec<crate::editor::completions::WikilinkCompletion>, String> {
     use crate::editor::completions::{heading_completions, link_completions};
     let root = lossy(host.root());
+    let from_file = lossy(&resolve(host, &a.from_file)?);
+    let scope = host.scope();
     match a.page {
-        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &page, a.syntax, &a.prefix))
+        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &from_file, &page, a.syntax, &a.prefix, scope))
             .await
             .map_err(|e| format!("completion task failed: {e}"))?,
-        None => {
-            let from_file = lossy(&resolve(host, &a.from_file)?);
-            Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), host.scope()))
-        }
+        None => Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), scope)),
     }
 }
 

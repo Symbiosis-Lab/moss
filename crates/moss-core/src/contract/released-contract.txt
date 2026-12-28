@@ -212,6 +212,7 @@ class moss-country-swatch
 class moss-country-tip
 class moss-credit
 class moss-credit-role
+class moss-date-line
 class moss-derived
 class moss-derived--pending
 class moss-derived--skipped
@@ -334,6 +335,7 @@ class moss-label--small
 class moss-lang-mark
 class moss-link
 class moss-links
+class moss-list-door
 class moss-mark
 class moss-marquee-control
 class moss-marquee-set
@@ -422,6 +424,9 @@ class moss-recent
 class moss-recent__date
 class moss-recent__desc
 class moss-row
+class moss-row-morph-rule
+class moss-row-stand-in
+class moss-row-stand-in-ground
 class moss-scroll-dots
 class moss-scroll-dots-count
 class moss-scroll-dots-count-size
@@ -560,8 +565,10 @@ config-key site.lang
 config-key site.license
 config-key site.link_preview
 config-key site.locator
+config-key site.markdown
 config-key site.math
 config-key site.me
+config-key site.publish_source
 config-key site.rss_footer
 config-key site.search
 config-key site.search_engines
@@ -786,6 +793,7 @@ data moss-subscribe-form[data-state=success]
 data moss-thread[data-part=after]
 data moss-thread[data-part=before]
 front-matter _from_sidebar_alias
+front-matter access
 front-matter also_in
 front-matter analytics
 front-matter author
@@ -872,6 +880,13 @@ front-matter typesetting
 front-matter uid
 front-matter url
 front-matter weight
+property --moss-at
+property --moss-at-card
+property --moss-at-card-lead
+property --moss-at-card-narrow
+property --moss-at-cell
+property --moss-at-hero
+property --moss-at-hero-phone
 property --moss-bar-fill-1
 property --moss-bar-fill-2
 property --moss-bar-fill-3

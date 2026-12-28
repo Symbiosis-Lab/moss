@@ -21,7 +21,6 @@ use crate::build::scan::classify::{classify_extension, compute_passthrough_roots
 use crate::build::scan::page_map::pages_before_dedup;
 use crate::build::types::ParsedDocument;
 use crate::i18n::detect::SiteLang;
-use crate::i18n::Language;
 use crate::types::content::FileInfo;
 use crate::vault_root::VaultRoot;
 
@@ -104,7 +103,6 @@ impl ServedAddresses {
     /// `pairs` are `(path now, path in the tree this map is for)` for every
     /// file of the site, in the order the site folder lists them.
     fn build(root: &VaultRoot, site: SiteLang, pairs: &[(&str, &str)]) -> Self {
-        let site_lang = site.language();
         let html: Vec<FileInfo> =
             pairs.iter().filter(|(_, then)| bucket(then) == ScanBucket::Html).map(|(_, then)| file_info(then)).collect();
         let config = crate::build::site_config::get_build_passthrough(&root.path().to_string_lossy()).unwrap_or_default();
@@ -125,8 +123,8 @@ impl ServedAddresses {
         // `Shared`. The two extreme places bound every outcome that matters.
         let moved = |p: &ParsedDocument| p.source_path.as_deref().is_some_and(|s| now_of.get(s) != Some(&s));
         let (first, last): (Vec<_>, Vec<_>) = pages.iter().cloned().partition(|p| moved(p));
-        let late = (!first.is_empty()).then(|| final_addresses([last.clone(), first.clone()].concat(), site_lang));
-        let early = final_addresses([first, last].concat(), site_lang);
+        let late = (!first.is_empty()).then(|| final_addresses([last.clone(), first.clone()].concat(), &site.code));
+        let early = final_addresses([first, last].concat(), &site.code);
         let late = late.as_ref().unwrap_or(&early);
 
         // A page the passes left out was offline or unreadable.
@@ -188,7 +186,7 @@ fn site_language(root: &VaultRoot, pairs: &[(&str, &str)]) -> SiteLang {
 }
 
 /// Each page's final address after slug deduplication, slot files left out.
-fn final_addresses(mut pages: Vec<ParsedDocument>, site_lang: Language) -> HashMap<String, String> {
+fn final_addresses(mut pages: Vec<ParsedDocument>, site_lang: &str) -> HashMap<String, String> {
     resolve_duplicate_slugs_with_lang(&mut pages, site_lang);
     pages
         .into_iter()

@@ -4,6 +4,7 @@
  * Run via: bash scripts/render-gates.sh type-defaults
  */
 import { test, expect, type Page } from '../../support/browser-test';
+import { atWidths, gotoFramed } from "../../support/framed-page";
 
 const CARD_FIGURE = ".moss-grid-card figure.moss-image";
 
@@ -90,16 +91,20 @@ test.describe("a year range in a heading", () => {
     // The anchor's room is always laid out and only its opacity changes; the
     // room only matters on the width where the last line is just full, so
     // sweep every width a phone-to-tablet heading wraps at.
-    await open(page, "/range/", 390);
-    const heading = page.locator("h2").first();
-    for (let width = 240; width <= 440; width += 2) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.mouse.move(0, 0);
-      const rest = await heading.evaluate((h) => h.getBoundingClientRect().height);
-      await heading.hover();
-      const hovered = await heading.evaluate((h) => h.getBoundingClientRect().height);
-      expect(hovered, `${width}px`).toBe(rest);
-    }
+    const frame = await gotoFramed(page, "/range/");
+    await frame.evaluate(() => document.fonts.ready.then(() => {}));
+    const widths = Array.from({ length: 101 }, (_, i) => 240 + 2 * i);
+    const measure = () => {
+      const h = document.querySelector("h2")!;
+      return { height: h.getBoundingClientRect().height, hovered: h.matches(":hover") };
+    };
+    const rest = await atWidths(frame, widths, measure);
+    await frame.locator("h2").first().hover();
+    const hovered = await atWidths(frame, widths, measure);
+    widths.forEach((width, i) => {
+      expect(rest[i].hovered, `${width}px at rest`).toBe(false);
+      expect(hovered[i], `${width}px`).toEqual({ height: rest[i].height, hovered: true });
+    });
   });
 
   test("the anchor still shows a # on hover", async ({ page }) => {

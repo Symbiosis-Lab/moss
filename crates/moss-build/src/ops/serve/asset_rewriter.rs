@@ -232,7 +232,7 @@ pub async fn rewrite_ready_assets(
     }
 
     // Extract response parts
-    let (parts, body) = response.into_parts();
+    let (mut parts, body) = response.into_parts();
 
     // Read the body
     let bytes = match body.collect().await {
@@ -251,6 +251,9 @@ pub async fn rewrite_ready_assets(
         }
     };
 
+    if let Some(frame) = parts.extensions.get_mut::<super::iframe_bridge::FrameRead>() {
+        frame.before_rewrite(&bytes);
+    }
     // Rewrite video placeholders for ready assets
     let rewritten = rewrite_video_placeholders(&html, &request_path, &registry);
     // ...and take the inline blur-up off, so the preview shows the author their
@@ -258,7 +261,6 @@ pub async fn rewrite_ready_assets(
     let rewritten = strip_inline_lqip(&rewritten);
 
     // Remove Content-Length header since we may have modified the body
-    let mut parts = parts;
     parts.headers.remove(header::CONTENT_LENGTH);
 
     Ok(Response::from_parts(parts, Body::from(rewritten)))

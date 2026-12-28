@@ -1079,7 +1079,7 @@ fn build_inner(
     // scan reported its provider as "unknown", which the waiting screen renders
     // as "cloud" and which loses the pin tip naming the one fix the user can
     // actually apply.
-    let cloud_provider = super::cloud_provider::detect_from_path(Path::new(folder_path));
+    let cloud_provider = super::cloud_readiness::provider::detect_from_path(Path::new(folder_path));
     let provider_id = cloud_provider.map(|p| p.id()).unwrap_or("unknown"); // logs only
 
     // One emitter, called once, after the build knows its own answer.
@@ -1352,21 +1352,15 @@ fn build_inner(
         cfg.as_ref().unwrap_or(&crate::config::ConfigFile::empty()),
         &site_lang,
     );
-    let (mut field_decls, field_problems) = cfg.as_ref().map(|c| c.field_decls()).unwrap_or_default();
+    let (mut field_decls, mut table_problems) = cfg.as_ref().map(|c| c.field_decls()).unwrap_or_default();
     field_decls.extend(moss_core::fields::moss_decls());
-    for problem in cfg.as_ref().map(|c| c.warnings()).unwrap_or_default().iter().chain(&field_problems) {
-        crate::build::cli_output::log_warn_problem!("{problem}");
-    }
+    let services_config = cfg.as_ref().and_then(|c| {
+        crate::build::site_config::parse_services(c).map_err(|problem| table_problems.push(problem)).ok()
+    });
+    crate::build::progress::report_config_faults(progress_sender, cfg.as_ref(), &table_problems);
     for note in cfg.as_ref().map(|c| c.notes()).unwrap_or_default() {
         crate::build::cli_output::log_note!("{note}");
     }
-    let services_config = cfg.as_ref().and_then(|c| match crate::build::site_config::parse_services(c) {
-        Ok(services) => Some(services),
-        Err(problem) => {
-            crate::build::cli_output::log_warn_problem!("{problem}");
-            None
-        }
-    });
     let seta = crate::build::site_config::SetaSite::read(folder_path);
     // A site with no `[services]` still gets the moss host's default.
     let forms = services_config.as_ref().unwrap_or(&Default::default()).forms_endpoint(seta.hosted());
@@ -1472,6 +1466,7 @@ fn build_inner(
     // `archival` is the former name of `publish_source`.
     let publish_source = site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false)
         .then(|| crate::build::emit::source_copy::site_fields(&listing_field_decls, &cfg.as_ref().map(|c| c.terms_kinds()).unwrap_or_default()));
+    let channels = cfg.as_ref().map(|c| c.channels()).unwrap_or_default();
     let site_config = crate::build::render::SiteConfig {
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
@@ -1555,7 +1550,8 @@ fn build_inner(
         field_decls,
         forms,
         seta,
-        email_installed: cfg.as_ref().is_some_and(|c| c.channels().is_installed("email")),
+        email_installed: cfg.as_ref().is_some_and(|c| c.hosted_email_channel() == Ok(true)),
+        email_footer: channels.email_footer(),
         blocks: std::sync::Arc::new(crate::plugins::contributions::blocks::BlockPlan::from_plugins(&enabled_plugins)),
         public_data: public_files,
         booking: core_booking(cfg.as_ref(), &enabled_plugins),
@@ -1815,7 +1811,8 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq)
+        let restored = render.restored_output(&request.url_path, &content_hashes_for_watch);
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq, restored)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 

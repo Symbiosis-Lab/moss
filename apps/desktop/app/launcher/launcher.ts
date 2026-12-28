@@ -405,14 +405,14 @@ function init(): void {
       finished.catch(() => {});
     },
   });
-  let pendingSource: string | null = null;
+  let pending: Awaited<ReturnType<typeof takePendingImport>> = null;
   let draining = false;
   drainImportRequests = async () => {
     if (draining || !idle()) return;
     draining = true;
     try {
-      pendingSource = (await takePendingImport()) ?? pendingSource;
-      if (pendingSource !== null && idle() && importDoor?.offer(pendingSource, false, pendingSource !== "")) pendingSource = null;
+      pending = (await takePendingImport()) ?? pending;
+      if (pending !== null && idle() && importDoor?.offer(pending.source, false, !pending.typed)) pending = null;
     } finally { draining = false; }
   };
   window.addEventListener("launcher-home", () => { void drainImportRequests(); });

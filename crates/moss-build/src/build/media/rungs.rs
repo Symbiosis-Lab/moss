@@ -175,7 +175,7 @@ pub(crate) fn decode_oriented(source_file: &Path) -> Result<image::DynamicImage,
 /// Runs AFTER the base webp landed (on both the cache-hit fast path and the
 /// full encode path of [`convert_single_image`]) so a base failure never
 /// yields rung-only output. Per `ladder_rungs` width — warm: a cached
-/// `image/webp-w{N}` blob is linked to staging (no decode); cold:
+/// `image/webp-w{N}` blob is reused (no decode); cold:
 /// [`super::scale::scale_exact`] from the decoded ORIENTED original to EXACTLY
 /// `(rung, h·rung/w)` — the u64 mul/div `.max(1)` integer family of
 /// `asset_paths::deployed_width` — so the emitted `w`-descriptor and encoded
@@ -190,8 +190,8 @@ pub(crate) fn decode_oriented(source_file: &Path) -> Result<image::DynamicImage,
 /// EXIF swap (what scan stores, so membership byte-matches registration).
 ///
 /// Collision-mapped rung paths (a USER file named like a rung) are encoded
-/// and cached but NEVER written: the user's file wins there (registration
-/// skipped its promise too — it warned; we only debug-log). The encode still
+/// and cached like any other, and the worker never links them there: the user's
+/// file wins (registration skipped its promise too). The encode still
 /// runs so a singleflight WAITER — duplicate content at a non-colliding path
 /// — can link the shared blob; skipping would strand its REGISTERED rung.
 ///
@@ -223,7 +223,6 @@ pub(crate) fn encode_rungs(
     source_file: &Path,
     source_oid: &str,
     relative_webp: &str,
-    staging_dir: &Path,
     objects: &crate::build::cache::ObjectStore,
     transforms: &crate::build::cache::TransformCache,
     config: &ImageCompressionConfig,
@@ -279,19 +278,7 @@ pub(crate) fn encode_rungs(
     let mut outcomes = Vec::with_capacity(ladder.len());
     for rung in ladder {
         let rung_rel = asset_paths::to_webp_rung(relative_webp, rung);
-        // Same membership test as registration (blocking.rs) — the user's
-        // file wins at a collided path; never write there. Warn already
-        // fired at registration, so debug here.
-        let write_allowed = !rung_plan.collisions.contains_key(&rung_rel);
-        if !write_allowed {
-            log::debug!(
-                "[image] rung {} collides with a user file — encoding to cache only, \
-                 not writing the generated variant",
-                rung_rel
-            );
-        }
         let kind = format!("image/webp-w{}", rung);
-        let out_path = staging_dir.join(&rung_rel);
         // EXACT target dims: same integer family as `deployed_width` (u64
         // mul, truncating div, floor at 1).
         let target_h = ((h as u64 * rung as u64 / w as u64) as u32).max(1);
@@ -299,7 +286,7 @@ pub(crate) fn encode_rungs(
         // Design doc § Guards: a rung at least as heavy as the base webp is
         // an anomaly worth one log line — debug, not warn, because it is
         // expected near the ladder cap (e.g. w1600 with a 1603w base). The
-        // rung is still cached/linked (a registered rung must
+        // rung is still served (a registered rung must
         // exist), so this is observability only. DEBUG rather than INFO
         // because it fires per image PER RUNG: an expected outcome multiplied
         // by the ladder size is a flood, not a signal.
@@ -327,19 +314,7 @@ pub(crate) fn encode_rungs(
                 .unwrap_or(0);
             if blob_len > 0 {
                 log_rung_anomaly(blob_len);
-                let linked = if write_allowed {
-                    objects.link_to(&cached, &out_path)
-                } else {
-                    Ok(())
-                };
-                outcomes.push(match linked {
-                    Ok(()) => RungOutcome { width: rung, oid: Some(cached), error: None },
-                    Err(e) => RungOutcome {
-                        width: rung,
-                        oid: None,
-                        error: Some(format!("link_to staging failed: {}", e)),
-                    },
-                });
+                outcomes.push(RungOutcome { width: rung, oid: Some(cached), error: None });
                 continue;
             }
         }
@@ -391,19 +366,6 @@ pub(crate) fn encode_rungs(
                 continue;
             }
         };
-        // Staging write via the CAS COW-copy path (`link_to` = fs::copy /
-        // fclonefileat reflink — NEVER fs::hard_link; hardlink_invariant_test
-        // enforces the iCloud-eviction rule).
-        if write_allowed {
-            if let Err(e) = objects.link_to(&oid, &out_path) {
-                outcomes.push(RungOutcome {
-                    width: rung,
-                    oid: None,
-                    error: Some(format!("link_to staging failed: {}", e)),
-                });
-                continue;
-            }
-        }
         // Merge-preserve transform record (same read-modify-write idiom as
         // the base and the sized-raster pass).
         let source_size = fs::metadata(source_file).map(|m| m.len()).unwrap_or(0);

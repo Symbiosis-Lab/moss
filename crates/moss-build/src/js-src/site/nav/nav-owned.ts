@@ -7,13 +7,13 @@
  * imports it for the rest, so theme.js repeats the read on load, harmlessly.
  */
 
-const MODES = ["compact", "split", "stack", "scroll", "flat"] as const;
+const MODES = ["compact", "split", "stack", "scroll", "flat", "break"] as const;
 export type Mode = (typeof MODES)[number];
 
 /** The one writer of `.nav-content`'s `data-nav-*`: at most one mode, plus `data-nav-owned` for a masthead its theme lays out. */
-export function setMode(el: HTMLElement, mode: Mode | null, owned = false): void {
+export function setMode(el: HTMLElement, mode: Mode | null, owned = false, value = ""): void {
   for (const m of MODES) el.removeAttribute(`data-nav-${m}`);
-  if (mode) el.setAttribute(`data-nav-${mode}`, "");
+  if (mode) el.setAttribute(`data-nav-${mode}`, value);
   el.toggleAttribute("data-nav-owned", owned);
 }
 

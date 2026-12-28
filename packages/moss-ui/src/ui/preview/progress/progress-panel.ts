@@ -1970,6 +1970,7 @@ export class ProgressPanel {
       // Belt-and-suspenders alongside the failure advisory: a red status must
       // never become a one-way collapse trapdoor (the re-expand gate).
       this.lastFailure != null ||
+      this.buildUpdated ||
       this.activePrimaryLabel().text !== ""
     );
   }
@@ -2047,14 +2048,10 @@ export class ProgressPanel {
   }
 
   /**
-   * Show the "Updated" completion receipt in the panel header.
-   * To keep routine work quiet, it renders ONLY when the
-   * panel is already shown — a routine rebuild's completion is the pill flash,
-   * not a grown header. The max-dwell is armed BEFORE that check because it
-   * expires the receipt STATE, not its pixels: returning early left a quiet
-   * rebuild's receipt immortal, and a hover-peek an hour later still headlined a
-   * build long gone. Its other half is in `checkAutoClose`: this does not hold
-   * the glass.
+   * Show the "Updated" completion receipt. A closed panel stays closed: the
+   * seam line alone shows for the dwell, whatever ticks arrive meanwhile, and a
+   * peek then reads "Updated". It does not hold an open panel open either
+   * (`checkAutoClose`).
    */
   showUpdated(): void {
     this.buildUpdated = true;
@@ -2066,8 +2063,6 @@ export class ProgressPanel {
       this.renderPanel();
       this.checkAutoClose();
     }, ProgressPanel.RECEIPT_DWELL_MS);
-    // Silence (R11/R12): no receipt grows the glass on a quiet rebuild.
-    if (this._isHidden) return;
     this.renderPanel();
   }
 
@@ -2701,10 +2696,8 @@ export class ProgressPanel {
     // never sees the confirmation of the thing they asked for; its dwell timer
     // re-runs this. There is deliberately NO matching guard for the BUILD
     // receipt — the two run opposite disciplines, each owning one half. A
-    // publish is foreground, so it paints unconditionally and is held here. A
-    // build is ambient, so `showUpdated` refuses to paint unless the
-    // glass is already open (R11/R12), and a receipt that only paints into an
-    // open panel does not also get to keep it open — that would refuse to
+    // publish is foreground, so it is held here. A build is ambient: its
+    // receipt never opens the glass (R11/R12) nor keeps it open — that would refuse to
     // retract at the very moment the author's site appears. R11 gives that
     // moment the pill flash instead.
     if (this.publishReceipt != null) return;

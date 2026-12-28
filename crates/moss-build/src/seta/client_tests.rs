@@ -1184,6 +1184,33 @@ async fn redirect_to(location: &str) -> StandIn {
 }
 
 #[tokio::test]
+async fn private_subscribers_never_follow_redirects_even_on_the_same_origin() {
+    let destination = StandIn::json(200, "{}").await;
+    for location in ["/elsewhere".to_string(), destination.url()] {
+        let source = StandIn::new(307, &[("location", &location)], |_, _| String::new()).await;
+        let client = MossSetaClient::with_identity_and_url(&test_identity(), &source.url());
+        let rows = serde_json::json!({"email": "reader@example.org"});
+        let result = client.post_json::<_, serde_json::Value>("/api/sites/site/subscribers/imports", &rows).await;
+        assert!(matches!(result, Err(SetaError::Api { status: 307, .. })));
+        assert_eq!(source.requests().len(), 1);
+        assert!(destination.requests().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn private_subscribers_errors_keep_only_the_status() {
+    let source = StandIn::json(404, r#"{"error":"reader@example.org"}"#).await;
+    let client = MossSetaClient::with_identity_and_url(&test_identity(), &source.url());
+    for tail in ["imports", "imports-state?cursor=private", "imports/private"] {
+        let path = format!("/api/sites/site/subscribers/{tail}");
+        let error = client.get_json::<serde_json::Value>(&path).await.unwrap_err();
+        assert!(matches!(error, SetaError::Api { status: 404, message } if message == "Subscriber sync failed."));
+    }
+    let other = client.get_json::<serde_json::Value>("/api/sites/site/subscribers/batch").await.unwrap_err();
+    assert!(matches!(other, SetaError::Api { status: 404, message } if message.contains("reader@example.org")));
+}
+
+#[tokio::test]
 async fn transport_policy_blocks_redirect_credentials_before_the_destination() {
     let destination = StandIn::json(200, r#"{"status":"pending","email":null}"#).await;
     let credential_destination = destination.url().replacen("http://", "http://user:password@", 1);
@@ -1245,7 +1272,7 @@ const SUPERSEDED_SENTENCE: &str = "Another publish of this site started after th
 async fn failed_open(status: usize, body: &'static str) -> SetaError {
     let server = StandIn::json(status, body).await;
     MossSetaClient::with_identity_and_url(&test_identity(), &server.url())
-        .open_deploy("s1", &Default::default(), &Default::default(), false, None, &[], &Default::default())
+        .open_deploy("s1", &Default::default(), &Default::default(), false, None, &[], &Default::default(), None)
         .await
         .expect_err("a refusal is an error")
 }
@@ -1497,7 +1524,7 @@ signed_call! {
     assign_domain_is_signed: "PUT" "/api/domains/example.com/assign" => |c| c.assign_domain("example.com", "s1");
     get_domain_status_is_signed: "GET" "/api/domains/example.com/status" => |c| c.get_domain_status_for_host("example.com");
     register_site_is_signed: "POST" "/api/sites" => |c| c.register_site("s1");
-    open_deploy_is_signed: "POST" "/api/sites/s1/deploys" => |c| c.open_deploy("s1", &[("a.html".to_string(), "h".to_string())].into(), &[("a.html".to_string(), 1)].into(), false, None, &[], &Default::default());
+    open_deploy_is_signed: "POST" "/api/sites/s1/deploys" => |c| c.open_deploy("s1", &[("a.html".to_string(), "h".to_string())].into(), &[("a.html".to_string(), 1)].into(), false, None, &[], &Default::default(), None);
     send_to_deploy_is_signed: "POST" "/api/sites/s1/deploys/d%2F1/files" => |c| c.send_to_deploy("s1", "d/1", &[("h".to_string(), b"<p>".to_vec())]);
     commit_deploy_is_signed: "POST" "/api/sites/s1/deploys/d1/commit" => |c| c.commit_deploy("s1", "d1");
     upload_symlink_is_signed: "PUT" "/api/sites/s1/files/latest" => |c| c.upload_symlink("s1", "latest", "v2".into(), "g1");

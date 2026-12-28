@@ -80,7 +80,7 @@ export class PluginCatalogSection implements SettingsSection {
   // The roster leaves out preview plugins while Preview features is off; the
   // hint says so, so a short list is not taken for all there is.
   private previewOff = false;
-  private previewHint: HTMLElement | null = null;
+  private previewHint: ReturnType<typeof previewHint> | null = null;
   private unsubPreview: (() => void) | null = null;
 
   // Every row is drawn once per open; a segment only hides the rows outside
@@ -251,7 +251,7 @@ export class PluginCatalogSection implements SettingsSection {
     this.roster = result.data;
     this.previewOff = config?.status === "ok" && config.data.experimental?.preview_features !== true;
     // The same rows: change what changed in place, so nothing is drawn twice.
-    if (drawn) { this.showPreviewHint(); return this.paintInPlace(); }
+    if (drawn) return this.paintInPlace();
     await this.paintRoster(epoch);
   }
 
@@ -278,11 +278,9 @@ export class PluginCatalogSection implements SettingsSection {
     this.segments ??= new SegmentBar((view) => { if (view !== this.view) this.show(view); });
     this.panel = createPanel();
     this.panel.append(...lists);
-    this.empty = createStateMessage({ variant: "empty", title: t('channels.none') });
     this.previewHint = previewHint();
-    this.showPreviewHint();
     const trust = trustRow();
-    this.container.replaceChildren(...(trust ? [trust] : []), this.segments.element, this.panel, this.previewHint);
+    this.container.replaceChildren(...(trust ? [trust] : []), this.segments.element, this.panel, this.previewHint.element);
     this.applyView();
 
     // A stack download that is still in flight — or that died while the
@@ -350,13 +348,12 @@ export class PluginCatalogSection implements SettingsSection {
     return this.roster.filter(IN_VIEW[view]);
   }
 
-  private showPreviewHint(): void {
-    if (this.previewHint) this.previewHint.hidden = !this.previewOff;
-  }
-
   /** Select the view's segment and hide every row outside it. */
   private applyView(): void {
-    if (!this.segments || !this.panel || !this.empty) return;
+    if (!this.segments || !this.panel || !this.previewHint) return;
+    const hosts = this.view === 'hosts';
+    this.previewHint.element.hidden = !this.previewOff;
+    this.previewHint.text.data = t(hosts ? 'channels.hosts_preview_hint' : 'channels.preview_hint');
     this.segments.render((view) => this.rowsIn(view).length > 0, this.view);
     labelPanel(this.panel, this.view);
     const inView = new Set(this.rowsIn(this.view).map((row) => row.id));
@@ -365,8 +362,12 @@ export class PluginCatalogSection implements SettingsSection {
       for (const row of rows) row.hidden = !inView.has(row.dataset.pluginId!);
       list.hidden = rows.every((row) => row.hidden);
     }
-    if (inView.size === 0) this.panel.append(this.empty);
-    else this.empty.remove();
+    this.empty?.remove();
+    if (inView.size === 0) {
+      const title = t(hosts ? 'channels.no_hosts' : 'channels.none');
+      this.empty = createStateMessage({ variant: "empty", title });
+      this.panel.append(this.empty);
+    }
     this.paintViewMarks();
   }
 
@@ -812,7 +813,7 @@ export class PluginCatalogSection implements SettingsSection {
 }
 
 /** Points at the switch that lists preview plugins; App Settings holds it. */
-function previewHint(): HTMLElement {
+function previewHint() {
   const hint = document.createElement("p");
   hint.className = "moss-plugin-catalog-preview-hint";
   const open = document.createElement("button");
@@ -820,6 +821,7 @@ function previewHint(): HTMLElement {
   open.className = "moss-link";
   open.textContent = t('settings.app_settings_link');
   open.addEventListener("click", () => void commands.openAppSettings());
-  hint.append(t('channels.preview_hint'), " ", open);
-  return hint;
+  const text = document.createTextNode("");
+  hint.append(text, " ", open);
+  return { element: hint, text };
 }

@@ -136,7 +136,7 @@ vi.mock("@symbiosis-lab/moss-ui/ui/preview/preview-manager", () => ({
     scrollToSourceLine: mockScrollToSourceLine,
     readScrollPosition: mockReadScrollPosition,
     setLastEditorPosition: mockSetLastEditorPosition,
-    claimScrollForEditor: vi.fn(),
+    claimScrollForEditor: vi.fn(() => true),
     revealFooter: mockRevealFooter,
     revealSource: mockRevealSource,
     armFooterReveal: mockArmFooterReveal,

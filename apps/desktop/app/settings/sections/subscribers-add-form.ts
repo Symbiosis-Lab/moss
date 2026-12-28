@@ -16,6 +16,7 @@
  * dependency from a file (subscribers.ts) that's already on the allowlist.
  */
 
+import { checkboxRow } from '@symbiosis-lab/moss-ui/ui/shared/ui/toggle';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 // Reused rather than re-declared (and rather than imported from
 // subscribers.ts, which would close a cycle: that file is this one's
@@ -48,7 +49,8 @@ export interface AddFormDeps {
   emitSubscribersChanged: () => void;
   /** `commands.emailImportSubscribers(this.projectPath, rows)` — injected so
    *  this file never imports bindings.ts directly. */
-  submitImport: (rows: ImportRowLike[]) => Promise<{ status: 'ok' } | { status: 'error'; error: string }>;
+  statementAvailable: () => Promise<boolean>;
+  submitImport: (rows: ImportRowLike[], stated: boolean) => Promise<{ status: 'ok' } | { status: 'error'; error: string }>;
 }
 
 /** Mount the form into `form` (the `.moss-subscribers__add-form` placeholder
@@ -92,6 +94,17 @@ export function mountAddForm(form: HTMLElement, deps: AddFormDeps): void {
     </div>
   `;
 
+  const actions = form.querySelector('.moss-subscribers__add-actions')!;
+  let statement: HTMLInputElement | undefined;
+  if (!deps.isMultiLang) {
+    void deps.statementAvailable().then(available => {
+      if (!available || !form.contains(actions)) return;
+      const { row, input } = checkboxRow(t('subscribers.import_statement'));
+      statement = input;
+      actions.before(row);
+    }).catch(() => { /* Without the optional statement the ordinary limits apply. */ });
+  }
+
   const close = () => {
     form.hidden = true;
     form.innerHTML = '';
@@ -134,7 +147,9 @@ export function mountAddForm(form: HTMLElement, deps: AddFormDeps): void {
     if (emailsField.value.trim().length === 0) deps.applyPendingRepaintIfPossible();
   });
 
-  form.querySelector('[data-action="submit"]')?.addEventListener('click', async () => {
+  const submit = form.querySelector<HTMLButtonElement>('[data-action="submit"]')!;
+  submit.addEventListener('click', async () => {
+    if (submit.disabled) return;
     const emailsEl = form.querySelector<HTMLTextAreaElement>('[data-field="emails"]');
     if (!emailsEl) return;
 
@@ -152,7 +167,10 @@ export function mountAddForm(form: HTMLElement, deps: AddFormDeps): void {
     deps.clearSectionError();
 
     const rows: ImportRowLike[] = emails.map((email) => ({ email, scope }));
-    const result = await deps.submitImport(rows);
+    submit.disabled = true;
+    const result = await deps.submitImport(rows, statement?.checked === true)
+      .finally(() => { submit.disabled = false; });
+    if (!form.contains(actions)) return;
     if (result.status === 'error') {
       deps.setSectionError(t('subscribers.add_failed', { error: result.error }));
       return;

@@ -93,6 +93,8 @@ pub enum DomainPurchaseResult {
         domain: String,
         expires_at: String,
         verification_email_sent: bool,
+        /// Registration succeeded. Retry only the local write.
+        save_error: Option<String>,
     },
     /// Payment received, processing
     PaymentPending {

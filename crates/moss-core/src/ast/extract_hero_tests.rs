@@ -45,17 +45,17 @@ fn caption_is_read_from_every_hero_syntax() {
     let cfg = ParseConfig::default();
     let cap = "Cover: the memorial wall (photo: A. Photographer)";
 
-    let (attr_form, _, _) = parse_hero(&format!("{{image=cover.jpg caption=\"{cap}\"}}"), "", &cfg);
+    let (attr_form, _) = parse_hero(&format!("{{image=cover.jpg caption=\"{cap}\"}}"), "", &cfg);
     assert_eq!(caption_text(&attr_form.caption), cap);
     assert_eq!(attr_form.overlay_text, "", "a caption is not overlay text");
 
-    let (directive_form, _, _) = parse_hero(&format!("./cover.jpg {{caption=\"{cap}\"}}"), "", &cfg);
+    let (directive_form, _) = parse_hero(&format!("./cover.jpg {{caption=\"{cap}\"}}"), "", &cfg);
     assert_eq!(caption_text(&directive_form.caption), cap);
 
-    let (body_form, _, _) = parse_hero(&format!("{{caption=\"{cap}\"}}"), "![[cover.jpg]]\n", &cfg);
+    let (body_form, _) = parse_hero(&format!("{{caption=\"{cap}\"}}"), "![[cover.jpg]]\n", &cfg);
     assert_eq!(caption_text(&body_form.caption), cap);
 
-    let (plain, _, _) = parse_hero("{image=cover.jpg}", "", &cfg);
+    let (plain, _) = parse_hero("{image=cover.jpg}", "", &cfg);
     assert!(plain.caption.is_empty(), "no caption written, none invented");
 }
 
@@ -206,16 +206,16 @@ fn extract_hero_with_no_top_level_hero_in_nested_block() {
 fn alt_key_sets_the_hero_image_alt() {
     let cfg = ParseConfig::default();
 
-    let (with_alt, _, _) = parse_hero("{image=cover.jpg alt=\"Harbour at dawn\"}", "", &cfg);
+    let (with_alt, _) = parse_hero("{image=cover.jpg alt=\"Harbour at dawn\"}", "", &cfg);
     assert_eq!(with_alt.image_alt, "Harbour at dawn");
 
-    let (directive_form, _, _) = parse_hero("./cover.jpg {alt=\"Harbour at dawn\"}", "", &cfg);
+    let (directive_form, _) = parse_hero("./cover.jpg {alt=\"Harbour at dawn\"}", "", &cfg);
     assert_eq!(directive_form.image_alt, "Harbour at dawn");
 
-    let (embed, _, _) = parse_hero("{alt=\"Harbour at dawn\"}", "![old](cover.jpg)\n# T", &cfg);
+    let (embed, _) = parse_hero("{alt=\"Harbour at dawn\"}", "![old](cover.jpg)\n# T", &cfg);
     assert_eq!(embed.image_alt, "Harbour at dawn");
 
-    let (without_alt, _, _) = parse_hero("{image=cover.jpg}", "", &cfg);
+    let (without_alt, _) = parse_hero("{image=cover.jpg}", "", &cfg);
     assert_eq!(without_alt.image_alt, "");
 }
 
@@ -223,9 +223,9 @@ fn alt_key_sets_the_hero_image_alt() {
 #[test]
 fn dark_picture_is_read_from_the_attribute_block() {
     let cfg = ParseConfig::default();
-    let (hero, _, _) = parse_hero("{image=day.jpg dark=night.jpg}", "", &cfg);
+    let (hero, _) = parse_hero("{image=day.jpg dark=night.jpg}", "", &cfg);
     assert_eq!(hero.dark, Some(Url::unresolved("night.jpg")));
-    let (plain, _, _) = parse_hero("{image=day.jpg}", "", &cfg);
+    let (plain, _) = parse_hero("{image=day.jpg}", "", &cfg);
     assert_eq!(plain.dark, None);
 }
 
@@ -373,8 +373,42 @@ fn near_misses_keep_the_picture_in_the_body() {
 #[test]
 fn a_pixel_size_on_a_hero_picture_is_neither_its_caption_nor_its_alt() {
     let cfg = ParseConfig::default();
-    let (wiki, _, _) = parse_hero("", "![[cover.jpg|120]]\n# T", &cfg);
+    let (wiki, _) = parse_hero("", "![[cover.jpg|120]]\n# T", &cfg);
     assert!(wiki.slide_captions.iter().all(|c| c.is_empty()), "{:?}", wiki.slide_captions);
-    let (standard, _, _) = parse_hero("", "![Harbour|120](cover.jpg)\n# T", &cfg);
+    let (standard, _) = parse_hero("", "![Harbour|120](cover.jpg)\n# T", &cfg);
     assert_eq!(standard.image_alt, "Harbour");
+}
+
+#[test]
+fn a_hero_body_picture_reads_its_settings_inside_the_brackets() {
+    let cfg = ParseConfig::default();
+    let (after, _) = parse_hero("", "![Two herons](p.png|focus:50%,72%)\n# T", &cfg);
+    let (inside, _) = parse_hero("", "![Two herons|focus:50%,72%](p.png)\n# T", &cfg);
+    assert_eq!(after.attrs, "focus:50%,72%");
+    assert_eq!(inside.attrs, after.attrs);
+    assert_eq!(inside.image_alt, "Two herons");
+    assert!(inside.slide_captions.is_empty());
+    let (bare, _) = parse_hero("", "![|cover top](p.png)\n# T", &cfg);
+    assert_eq!((bare.attrs.as_str(), bare.image_alt.as_str()), ("cover top", ""));
+}
+
+#[test]
+fn unknown_bracket_words_stay_in_the_alt_text_and_never_become_a_caption() {
+    let cfg = ParseConfig::default();
+    for alt in ["Salt | Pepper", "a|cover tpo"] {
+        let (hero, _) = parse_hero("", &format!("![{alt}](p.png)\n# T"), &cfg);
+        assert_eq!(hero.image_alt, alt);
+        assert_eq!(hero.attrs, "");
+        assert!(hero.slide_captions.is_empty(), "{alt}");
+    }
+}
+
+#[test]
+fn settings_after_the_path_win_over_those_in_the_brackets() {
+    let cfg = ParseConfig::default();
+    let (hero, _) = parse_hero("", "![A|contain](p.png|cover top)\n# T", &cfg);
+    assert_eq!(hero.attrs, "cover top");
+    assert_eq!(hero.image_alt, "A");
+    let (hero, _) = parse_hero("", "![A | B](p.png|cover top)\n# T", &cfg);
+    assert_eq!(hero.image_alt, "A | B");
 }

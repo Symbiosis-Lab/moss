@@ -9,6 +9,7 @@ import type { Unlisten } from '@symbiosis-lab/moss-ui/ui/host';
 import { listen } from '../platform/listen';
 import { breathe, dry, WET } from '../shared/breathing-drop';
 import { dropCover } from '../shared/drop-cover';
+import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 
 /**
  * The slide takes 0.3 s (panel_animator.rs). This page lays out a frame or more
@@ -24,7 +25,7 @@ export function showClosingDrop(): void {
   const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const { el, canvas } = dropCover({ ink: token('--moss-color-text'), paper: token('--moss-color-bg') }, 'moss-editor-closing');
   el.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(el);
+  mountOverlay(el);
   shown = { el, canvas, stop: breathe(canvas, el, () => WET, { steady: true }) };
 }
 

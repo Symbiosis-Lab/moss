@@ -211,8 +211,9 @@ static RENDER_POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock
 /// an overflowing input from ever reaching the pool.
 pub(super) fn render_on_big_stack(tex: &str) -> Result<RawRender, MathRefusal> {
     let owned = tex.to_string();
+    let fonts = super::font_dir()?;
     RENDER_POOL.install(|| {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::render_inner(&owned)))
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::render_inner(&owned, fonts)))
             .unwrap_or(Err(MathRefusal::RenderFailed))
     })
 }

@@ -2,7 +2,9 @@
 //! bundle, ends the session, and clears the browser before anything is imported.
 pub mod bundle;
 mod http;
+mod refusal;
 pub use http::resolve_admin;
+pub(crate) use refusal::Refusal;
 use bundle::Bundle;
 use http::{Admin, SESSION_COOKIE};
 use moss_build::vault::import::{ImportOptions, RecognisedSource, SourceKind};
@@ -30,10 +32,18 @@ pub trait LoginPanel: Send + Sync {
     async fn open(&self, url: &url::Url) -> Result<(), String>;
     async fn cookies(&self, domain: &str) -> Result<Vec<crate::system::window::ExtractedCookie>, String>;
     async fn close(&self) -> Result<(), String>;
+    async fn transferring(&self) -> Result<(), String> { Ok(()) }
     fn signal(&self) -> Signal;
 }
 
 pub enum Export { Bundle(Bundle), PublicOnly }
+
+/// A folder can be replaced without changing the window's session.
+pub(super) fn destination<'a>(folder: &'a Path, active: impl Fn() -> bool + 'a) -> Result<impl Fn() -> bool + 'a, String>
+{
+    let identity = bundle::folder_identity(folder)?;
+    Ok(move || active() && bundle::folder_identity(folder) == Ok(identity))
+}
 
 /// The content-import boundary. A bundle the engine does not read as a Ghost
 /// export keeps no readers and never reaches `import`. Otherwise the folder's
@@ -43,24 +53,35 @@ pub enum Export { Bundle(Bundle), PublicOnly }
 /// the import succeeded, and the second value says so; otherwise they are
 /// gone. Staging is always removed.
 /// `own_site` is the address the person typed; the export's own address grants nothing.
-pub async fn import_export<T, E, F, Fut>(exported: Export, own_site: Option<String>, data: &Path, folder: &Path, import: F) -> (Result<T, E>, bool)
+pub async fn import_export<T, E, F, Fut>(exported: Export, own_site: Option<String>, data: &Path, folder: &Path, current: impl Fn() -> bool, import: F) -> (Result<T, E>, bool)
 where F: FnOnce(Option<std::path::PathBuf>, ImportOptions, bool) -> Fut,
       Fut: std::future::Future<Output = Result<T, E>>,
       E: From<String> {
+    let cancelled = || E::from("Import cancelled.".to_string());
+    if !current() { return (Err(cancelled()), false); }
+    let finish = |result| if current() { result } else { Err(cancelled()) };
     match exported {
-        Export::PublicOnly => (import(None, ImportOptions { own_site, ..Default::default() }, false).await, false),
+        Export::PublicOnly => {
+            let result = import(None, ImportOptions { own_site, ..Default::default() }, false).await;
+            (finish(result), false)
+        }
         Export::Bundle(bundle) => {
             let found = moss_build::vault::import::recognise_source(&bundle.path().to_string_lossy(), None).await;
             if !matches!(found, Ok(RecognisedSource { kind: SourceKind::Ghost, .. })) {
                 return (Err(String::from("Ghost sent an export this version cannot import.").into()), false);
             }
-            let readers = match bundle::preserve_members(data, folder) {
+            if !current() { return (Err(cancelled()), false); }
+            let readers = match bundle::preserve_signed_in(data, folder, &bundle.source) {
                 Ok(readers) => readers,
                 Err(error) => return (Err(error.into()), false),
             };
-            let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), own_site, ..Default::default() };
-            let result = import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await;
-            let kept = readers.settle(&result);
+            let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), capture_ghost_design: true, own_site, ..Default::default() };
+            if !current() { return (Err(cancelled()), false); }
+            let result = finish(import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await);
+            let kept = match readers.settle_signed_in(&result) {
+                Ok(kept) => kept,
+                Err(error) => return (Err(error.into()), false),
+            };
             match bundle.remove() {
                 Ok(()) => (result, kept),
                 Err(error) => (Err(error.into()), kept),
@@ -74,7 +95,7 @@ fn captured_cookie(cookies: Vec<crate::system::window::ExtractedCookie>, host: &
         && c.domain.trim_start_matches('.').eq_ignore_ascii_case(host) && !c.value.is_empty());
     let first = matches.next().map(|c| c.value);
     if matches.next().is_some() {
-        return Err("Ghost returned more than one admin session. Sign in again.".into());
+        return Err(Refusal::SignInAgain.into());
     }
     Ok(first)
 }
@@ -104,12 +125,12 @@ pub async fn export(panel: &impl LoginPanel, source: &str, cache: &Path, admin_u
         let mut read_errors = 0;
         let session = loop {
             match panel.signal() {
-                Signal::PublicOnly => return Ok(Export::PublicOnly),
+                Signal::PublicOnly => { panel.transferring().await?; return Ok(Export::PublicOnly); }
                 Signal::Cancel => return Err("Import cancelled.".into()),
                 Signal::Continue => {}
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err("Ghost sign-in timed out.".into());
+                return Err(Refusal::SignInTimedOut.into());
             }
             match panel.cookies(&host).await {
                 Ok(cookies) => {
@@ -128,7 +149,9 @@ pub async fn export(panel: &impl LoginPanel, source: &str, cache: &Path, admin_u
             tokio::time::sleep(Duration::from_millis(500)).await;
         };
         admin = Some(Admin::new(admin_url, &session)?);
+        panel.transferring().await?;
         let mut bundle = Bundle::create(cache)?;
+        bundle.source = source.to_owned();
         tokio::select! {
             biased;
             signal = interrupted(panel) => match signal {

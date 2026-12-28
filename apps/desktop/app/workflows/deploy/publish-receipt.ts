@@ -23,7 +23,7 @@ import { info } from '@symbiosis-lab/moss-ui/ui/log';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { showToast, showAck } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { t, formatNumber } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createCopyButton } from '@symbiosis-lab/moss-ui/ui/shared/ui/copy-button';
 import { pageUrl } from '@symbiosis-lab/moss-ui/ui/shared/page-url';
 import {
@@ -44,7 +44,7 @@ import {
 } from '../../shared/publish-verify-strings';
 
 export type PublishTarget = 'moss' | 'onionpress' | 'github-pages' | 'other';
-export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'offline' | 'incomplete';
+export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'outdated' | 'offline' | 'incomplete';
 
 export interface PublishReceiptUploaded {
   files_uploaded: number;
@@ -127,8 +127,8 @@ export interface PublishReceipt {
 }
 
 /** The headline: a run that pushed no site says what happened to the channels, never that the site was published. */
-function receiptTitle(r: PublishReceipt, live: ReceiptLiveState = r.live): string {
-  if (r.uploaded) return receiptLiveTitle(live, r.host);
+function receiptTitle(r: PublishReceipt): string {
+  if (r.uploaded) return receiptLiveTitle(r.live, r.host);
   return r.copies ? copiesHeadline(r.copies) : t('status.done');
 }
 
@@ -190,6 +190,7 @@ export function uploadedDetail(u: PublishReceiptUploaded): string {
  * a jump cut but the text still swaps at the same 100ms mark either way.
  */
 function fadeSwapText(el: HTMLElement, text: string): void {
+  if (el.textContent === text && !el.classList.contains('fading')) return;
   el.classList.add('fading');
   setTimeout(() => {
     el.textContent = text;
@@ -208,6 +209,7 @@ const LIVE_MARK: Record<Exclude<ReceiptLiveState, 'unverifiable'>, 'pending' | '
   checking: 'pending',
   live: 'done',
   unreachable_here: 'attention',
+  outdated: 'attention',
   incomplete: 'attention',
   offline: 'unknown',
 };
@@ -584,8 +586,12 @@ export class PublishReceiptModal extends BaseModal {
     this.receipt = { ...this.receipt, live: state };
     if (pages.length > 0) this.pageCause = pageVerdictCause(pages, this.receipt.removed_public_addresses);
     this.paintWebsiteRow();
-    const titleEl = this.container.querySelector<HTMLElement>('.moss-modal-title');
-    if (titleEl) fadeSwapText(titleEl, receiptTitle(this.receipt, state));
+    this.paintTitle();
+  }
+
+  private paintTitle(): void {
+    const title = this.container.querySelector<HTMLElement>('.moss-modal-title');
+    if (title) fadeSwapText(title, receiptTitle(this.receipt));
   }
 
   /**
@@ -602,6 +608,7 @@ export class PublishReceiptModal extends BaseModal {
     const list = this.container.querySelector('ul.receipt');
     if (list) patchInPlace(list, buildReceiptRows(r, this.deps, open));
     this.paintWebsiteRow();
+    this.paintTitle();
     if ((asked && !emailAsks(r)) || before !== placeInPanel(r)) {
       const footer = this.container.querySelector('.moss-modal-actions');
       const hadFocus = footer?.contains(document.activeElement) ?? false;
@@ -736,7 +743,10 @@ export interface PublishScope {
   readonly copiesDue: readonly string[];
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
-  readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
+  /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
+  readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean; failed?: string }>;
+  /** Some channel is on, even with nothing to send. */
+  readonly anyOn?: boolean;
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;
   /** Send to each channel by name: another one the post is set for waits for the author. */
@@ -821,7 +831,8 @@ export function applyPublishVerdictToReceipt(verdict: {
   generation: string;
 }): void {
   if (verdict.state === 'unreachable') return;
-  if (verdict.origin === 'publish') {
+  // A later check of the same publish answers for its receipt too.
+  if (verdict.origin === 'publish' || lastVerdict?.generation === verdict.generation) {
     // An empty page list (the probe never confirmed the generation) keeps the last one's pages.
     const pages = verdict.pages.length > 0 || lastVerdict?.generation !== verdict.generation ? verdict.pages : lastVerdict.pages;
     lastVerdict = { generation: verdict.generation, state: verdict.state, pages };
@@ -841,6 +852,10 @@ export function applyPublishVerdictToReceipt(verdict: {
   });
 }
 
+/** What to say of a letter held after its first readers; null when it reached nobody or everybody. */
+export const partlySent = ({ sent, failed }: { sent: number; failed: number }): string | null =>
+  sent > 0 && failed > 0 ? t('copies.sent_of', { sent: formatNumber(sent), total: formatNumber(sent + failed) }) : null;
+
 export function noteEmail(outcome: NewsletterOutcome): void {
   const r = lastRun?.receipt ?? null;
   if (!r?.newsletter) return;
@@ -858,15 +873,21 @@ export function noteCopies(copies: ReceiptCopies): void {
 
 /**
  * At the run's end, with the sheet closed: it comes back when something is
- * unresolved. Otherwise, after a step that took the panel (`announceDone`),
+ * unresolved, or when the last network's turn is over (`sendEnded`), whatever
+ * each copy ended as. Otherwise, after a step that took the panel (`announceDone`),
  * a toast that can open it says what a channel refused, or else that every
  * step held. A channel's page still open in the panel (`panelOpen`) is the
  * hand-over: nothing opens over it.
  */
-export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
+export function returnRunSheet(announceDone: boolean, panelOpen = false, sendEnded = false): void {
   const r = lastRun?.receipt ?? null;
   if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
   if (r.newsletter?.outcome?.kind === 'failed' || copiesInTrouble(r.copies, !!r.newsletter) || picturesGone(r.pictures)) {
+    openRunSheet();
+    return;
+  }
+  // The last network's turn is over: what was sent shows, however each copy ended.
+  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'not-confirmed', 'handoff', 'scheduled'].includes(x.state))) {
     openRunSheet();
     return;
   }

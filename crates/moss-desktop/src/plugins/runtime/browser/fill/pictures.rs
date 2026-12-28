@@ -246,7 +246,7 @@ mod tests {
     #[tokio::test]
     async fn a_picture_goes_through_the_editors_own_control_at_its_mark() {
         let (said, out) = run_own(true).await;
-        assert_eq!(said, ["spot", "count", "click #add", "file", "click #ok", "wait", "unmark"]);
+        assert_eq!(said, ["spot", "count", "click #add", "file", "probe", "click #ok", "probe", "wait", "unmark"]);
         assert_eq!(out, json!({ "result": "filled", "placed": 2, "missing": ["gone.png"] }));
     }
 

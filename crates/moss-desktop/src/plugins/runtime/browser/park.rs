@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use moss_build::engine::app_host::PanelReveal;
-use moss_build::syndication::signals::Standing;
 use tauri::Manager;
 
 use super::fill::step;
@@ -13,6 +12,10 @@ use super::{next_navigation, opener, with_panel_load, BROWSER_PANEL_LABEL};
 
 /// How long a parked page waits for a fill to start.
 const PARK_DEADLINE: Duration = Duration::from_secs(30);
+/// How long a refused page keeps its input guard for the second fill the plugin may make.
+const GUARD_DEADLINE: Duration = Duration::from_secs(20);
+/// The longest a second fill keeps that guard, whether or not it answers.
+const GUARD_FILL_LIMIT: Duration = Duration::from_secs(60);
 const SIGN_IN_PROBE_MS: u64 = 2_000;
 const GUARD_TRIES: u32 = 3;
 const GUARD_RETRY: Duration = Duration::from_millis(500);
@@ -25,19 +28,20 @@ pub(super) enum Line {
     /// `read`: the pictures whose file the plugin could give.
     FillStart { parts: usize, pictures: usize, read: usize, cover: bool },
     /// `why`: the exit a refusal took, in `fill_editor.js`'s fixed words.
-    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str, why: &'static str },
+    /// `held`: what kept a refused editor from being filled, in `fill_editor.js`'s fixed words.
+    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str, why: &'static str, held: &'static str, shape: String },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
     /// One step of a picture through the editor's own control, and the ms it took.
     PictureStep { number: usize, step: &'static str, found: bool, ms: u64 },
+    /// How the editor's body differs from what was pasted: lengths and the first difference's place, never text.
+    Differs { half: &'static str, want: u64, have: u64, at: u64, node: String },
+    /// What the page showed at one point of a picture's control, as counts (`probe` in `fill_editor.js`).
+    Probe { at: &'static str, n: [u64; 8] },
     /// How one picture's paste ended in the editor.
     Paste { number: usize, result: &'static str },
-    /// How the waiting draft stands, as its load said.
-    Load(Standing),
     /// The cover's own step, and whether the page showed what it needs.
     Cover { step: &'static str, found: bool },
-    /// The shapes of the other GETs a page made when its load was not seen.
-    LoadOthers(Vec<String>),
     CoverCutOff,
     /// Its dialog was left over the editor, so the page starts again.
     CoverLeftOpen,
@@ -56,20 +60,32 @@ impl std::fmt::Display for Line {
             Self::PanelOpen(_) => write!(f, "panel-open shown=on-load"),
             Self::Reveal(why) => write!(f, "reveal why={why}"),
             Self::FillStart { parts, pictures, read, cover } => write!(f, "fill-start parts={parts} pictures={pictures} read={read} cover={cover}"),
-            Self::FillEnd { result, placed, missing, at, why: "" } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
-            Self::FillEnd { result, placed, missing, at, why } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why}"),
+            Self::FillEnd { result, placed, missing, at, why: "", .. } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
+            Self::FillEnd { result, placed, missing, at, why, held: "", .. } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why}"),
+            Self::FillEnd { result, placed, missing, at, why, held, shape } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why} held={held} shape={shape}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::PictureStep { number, step, found, ms } => write!(f, "picture number={number} step={step} found={} ms={ms}", yes_no(*found)),
+            Self::Differs { half, want, have, at, node } => write!(f, "fill-diff half={half} want={want} have={have} at={at} node={node}"),
+            Self::Probe { at, n } => write!(f, "probe at={at} figures={} dialog={} inputs={} files={} field={} confirms={} enabled={} own={}", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]),
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
-            Self::Load(standing) => write!(f, "load {standing}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
-            Self::LoadOthers(shapes) if shapes.is_empty() => write!(f, "load others none"),
-            Self::LoadOthers(shapes) => write!(f, "load others {}", shapes.join(" · ")),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
             Self::CoverLeftOpen => write!(f, "cover result=left-open"),
             Self::HandOver { dialog, editable } => write!(f, "hand-over guard=off dialog={} editable={}", yes_no(*dialog), yes_no(*editable)),
         }
     }
+}
+
+/// What kept an editor from being filled, in the script's fixed words.
+pub(super) fn held_word(v: &serde_json::Value) -> &'static str {
+    ["title", "body-text", "body-node", "page-changed"].into_iter().find(|w| *v == *w).unwrap_or("")
+}
+
+/// The body's shape as the script writes it: tag names, `!` for a non-editable node, and a text length.
+/// Checked again here, since the page can write its own answer: it carries no content.
+pub(super) fn shape_word(v: &serde_json::Value) -> String {
+    static SHAPE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:[a-z0-9]{1,10}!?(?:,[a-z0-9]{1,10}!?){0,7})?/[0-9]{1,5}$").expect("shape grammar"));
+    v.as_str().filter(|s| SHAPE.is_match(s)).map(str::to_owned).unwrap_or_default()
 }
 
 impl Line {
@@ -84,10 +100,27 @@ impl Line {
     }
 
     pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
-        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at, why: "" } };
+        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at, why: "", held: "", shape: String::new() } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
         let why = ["no-upload", "no-body", "no-change", "not-cleared", "differs", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
-        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why }
+        let held = held_word(&a["held"]);
+        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why, held, shape: shape_word(&a["shape"]) }
+    }
+
+    /// The page's counts at `at` (`probe`'s answer, capped here since the page writes its own answer).
+    pub(super) fn probe(at: &'static str, answer: &serde_json::Value) -> Self {
+        let n = ["figures", "dialog", "inputs", "files", "field", "confirms", "enabled", "own"].map(|k| answer[k].as_u64().unwrap_or(0).min(999));
+        Self::Probe { at, n }
+    }
+
+    /// The body's difference from the paste (`answer.diff` in `fill_editor.js`), re-checked here since the page writes its own answer.
+    pub(super) fn differs(answer: &Result<serde_json::Value, String>) -> Option<Self> {
+        static NODE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[a-z0-9]{0,10}$").expect("node grammar"));
+        let d = answer.as_ref().ok().map(|a| &a["diff"]).filter(|d| d.is_object())?;
+        let half = ["text", "media"].into_iter().find(|h| d["half"] == *h)?;
+        let n = |k: &str| d[k].as_u64().unwrap_or(0).min(99_999);
+        let node = d["node"].as_str().filter(|s| NODE.is_match(s)).unwrap_or("").to_owned();
+        Some(Self::Differs { half, want: n("want"), have: n("have"), at: n("at"), node })
     }
 
     /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).
@@ -130,14 +163,19 @@ pub(super) fn park(webview: &tauri::Webview, parked: bool) {
 pub(super) fn begin_navigation(app: &tauri::AppHandle) {
     let id = next_navigation();
     with_panel_load(|s| s.begin_parked_navigation(id));
-    spawn_deadline(app.clone(), id);
+    spawn_deadline(app.clone(), id, PARK_DEADLINE);
 }
 
-fn spawn_deadline(app: tauri::AppHandle, token: u64) {
+fn spawn_deadline(app: tauri::AppHandle, token: u64, wait: Duration) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(PARK_DEADLINE).await;
+        tokio::time::sleep(wait).await;
+        let guarded = with_panel_load(|s| s.is_guarded());
         if with_panel_load(|s| s.park_deadline(token)) {
-            reveal(&app, "deadline");
+            if guarded {
+                release(&app, "deadline");
+            } else {
+                reveal(&app, "deadline");
+            }
         }
     });
 }
@@ -145,13 +183,39 @@ fn spawn_deadline(app: tauri::AppHandle, token: u64) {
 /// Show the parked page and take the loading view down.
 fn reveal(app: &tauri::AppHandle, why: &'static str) {
     note(Line::Reveal(why));
+    show(app);
+    hand_over_page(app);
+    crate::events::emit_moss_event(app, crate::events::MossEvent::ActionPanelLoaded);
+}
+
+/// What a page kept guarded for a second fill says, in the app's language.
+fn filling_line(app: &tauri::AppHandle) -> &'static str {
+    use moss_build::i18n::AppLanguage::*;
+    match crate::infra::app_config::ensure_language_detected(app) {
+        En => "Still filling in your article\u{2026}",
+        De => "Dein Artikel wird noch eingef\u{fc}gt\u{2026}",
+        ZhHans => "\u{6b63}\u{5728}\u{586b}\u{5165}\u{4f60}\u{7684}\u{6587}\u{7ae0}\u{2026}",
+        ZhHant => "\u{6b63}\u{5728}\u{586b}\u{5165}\u{4f60}\u{7684}\u{6587}\u{7ae0}\u{2026}",
+    }
+}
+
+/// Show the parked page, input guard left on.
+fn show(app: &tauri::AppHandle) {
     if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
         park(&webview, false);
         let _ = webview.show();
     }
+}
+
+fn hand_over_page(app: &tauri::AppHandle) {
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move { hand_over(&app2).await });
-    crate::events::emit_moss_event(app, crate::events::MossEvent::ActionPanelLoaded);
+}
+
+/// End a refused page's guard; the page is already showing.
+fn release(app: &tauri::AppHandle, why: &'static str) {
+    note(Line::Reveal(why));
+    hand_over_page(app);
 }
 
 /// Give the person's input back to the page, and say so: a page whose guard
@@ -188,24 +252,64 @@ pub(super) fn finished(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let job = serde_json::json!({ "step": "sign-in", "ms": SIGN_IN_PROBE_MS });
         let seen = step(&app, job, SIGN_IN_PROBE_MS + 3_000).await.is_ok_and(|a| a["signIn"] == true);
+        let guarded = with_panel_load(|s| s.is_guarded());
         if seen && with_panel_load(|s| s.sign_in_seen()) {
-            reveal(&app, "sign-in");
+            if guarded {
+                release(&app, "sign-in");
+            } else {
+                reveal(&app, "sign-in");
+            }
         }
     });
 }
 
 /// A fill that puts something in began.
-pub(super) fn fill_started() {
-    with_panel_load(|s| s.fill_started());
+pub(super) fn fill_started(app: &tauri::AppHandle) {
+    if let Some(token) = with_panel_load(|s| {
+        s.fill_started();
+        s.guard_token()
+    }) {
+        tauri::async_runtime::spawn({
+            let app = app.clone();
+            async move {
+                tokio::time::sleep(GUARD_FILL_LIMIT).await;
+                if with_panel_load(|s| s.guard_limit(token)) {
+                    release(&app, "limit");
+                }
+            }
+        });
+    }
 }
 
 /// That fill ended: reveal, unless it put the article in and another follows.
-pub(super) fn fill_ended(app: &tauri::AppHandle, more: bool) {
-    let next = more.then(next_navigation);
+/// `refused`: the editor took no paste, so the page shows with its guard on until
+/// the next fill ends; a page already so kept is released instead.
+pub(super) fn fill_ended(app: &tauri::AppHandle, more: bool, refused: bool) {
+    let guarded = with_panel_load(|s| s.is_guarded());
+    if refused && !guarded {
+        let token = next_navigation();
+        if with_panel_load(|s| s.fill_refused(token)) {
+            note(Line::Reveal("refused"));
+            show(app);
+            let (app2, line) = (app.clone(), filling_line(app));
+            tauri::async_runtime::spawn(async move {
+                let job = serde_json::json!({ "step": "guard", "on": true, "sign": line });
+                let _ = step(&app2, job, 2_000).await;
+            });
+            crate::events::emit_moss_event(app, crate::events::MossEvent::ActionPanelLoaded);
+            spawn_deadline(app.clone(), token, GUARD_DEADLINE);
+            return;
+        }
+    }
+    let next = (more && !guarded).then(next_navigation);
     if with_panel_load(|s| s.fill_ended(next)) {
-        reveal(app, "fill");
+        if guarded {
+            release(app, "fill");
+        } else {
+            reveal(app, "fill");
+        }
     } else if let Some(token) = next {
-        spawn_deadline(app.clone(), token);
+        spawn_deadline(app.clone(), token, PARK_DEADLINE);
     }
 }
 

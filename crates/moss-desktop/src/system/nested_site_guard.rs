@@ -166,6 +166,38 @@ pub fn opened_inside_toast(
     }
 }
 
+/// What the window says after an open of a folder inside a site went to the
+/// whole site: publishing from there sends all of it, so the person is told.
+pub fn opened_whole_site_toast(
+    lang: crate::infra::app_config::AppLanguage,
+    opened: &Path,
+    site: &Path,
+) -> crate::system::utils::ToastPayload {
+    let t = |key| crate::infra::app_strings::app_t(lang, key);
+    crate::system::utils::ToastPayload {
+        await_attention: Some(true),
+        ..crate::system::utils::ToastPayload::advisory(
+            t("guard_opened_whole_site").replace("{name}", &folder_name(site)).replace("{folder}", &folder_name(opened)),
+            moss_build::advisory::Severity::ShippedDegraded,
+        )
+    }
+}
+
+/// The one notice an open owes: the site it went into below the folder, or
+/// the whole site it went up to from a folder inside it.
+pub fn open_notice(
+    lang: crate::infra::app_config::AppLanguage,
+    asked_for: Option<&Path>,
+    rerooted_from: Option<&Path>,
+    site: &Path,
+) -> Option<crate::system::utils::ToastPayload> {
+    match (asked_for, rerooted_from) {
+        (Some(folder), _) => Some(opened_inside_toast(lang, folder, site)),
+        (None, Some(opened)) => Some(opened_whole_site_toast(lang, opened, site)),
+        (None, None) => None,
+    }
+}
+
 /// The folder an open settled on. `asked_for` is the folder the person
 /// opened when the guard went into the one site inside it without asking,
 /// so the window can say where it landed; a site the person picked is None.

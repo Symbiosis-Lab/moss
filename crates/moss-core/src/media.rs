@@ -120,7 +120,7 @@ impl Position {
             Position::Area(area) => area.for_frame(image_ratio, frame_ratio),
             other => {
                 let (x, y) = other.percentages();
-                Framed { x: f64::from(x), y: f64::from(y) }
+                Framed { x: f64::from(x), y: f64::from(y), cut: false }
             }
         }
     }

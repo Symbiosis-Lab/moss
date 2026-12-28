@@ -115,15 +115,6 @@ pub async fn record_landed(
     summary
 }
 
-/// Bring waiting drafts up to a live page an earlier publish left them behind:
-/// a landing that changed no page makes no copy due.
-pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &str) {
-    let mp = MossPaths::new(folder);
-    let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
-    let Some(live) = ArticleMap::from_generation(&mp, sealed.generation_id()) else { return };
-    before.apply_only(folder, &live, |e| e.action == crate::syndication::plan::Action::Update);
-}
-
 /// Record a publish that landed: the folder's deployment state, which is
 /// what reads as "published" afterwards, and what went live. `site_url` is
 /// the address the next build bakes in, when the host minted it. `host` is
@@ -181,6 +172,9 @@ async fn settle_services(folder: &Path, sealed: &SealedManifest, address: &str) 
     }
     let environment = crate::build::site_config::resolve_environment(&folder_str);
     crate::vault::read_back::pull_after_publish(&client, &environment, site_id, folder, None).await;
+    if let Ok(identity) = crate::identity::Identity::load_for_signing(folder) {
+        crate::plugins::contributions::live_settings::after_publish(folder, sealed, &identity).await;
+    }
 }
 
 /// The settings moss's service reads, by the path its server reads them at,
@@ -239,15 +233,13 @@ async fn record_what_is_live(
 ) -> PageChangeSummary {
     let now = chrono::Utc::now().to_rfc3339();
 
+    // This target's own last publish, read before `save` below moves it.
+    let prev_snapshot = published_record::load_for(mp, Some(target));
     let summary = match live {
         Some(live) => {
-            // Both pure reads of the standing record, made before `save`
-            // below moves it — `prev_snapshot` is this target's own last
-            // publish (what `change_set::classify` diffs against);
             // `prev_baseline` is the cross-target union `detect_renames`
             // reads, the same baseline `feeds::redirects::emit_redirect_table`
             // loads at build time for the identical reason.
-            let prev_snapshot = published_record::load_for(mp, Some(target));
             let prev_change_set = change_set::classify(prev_snapshot.as_ref(), sealed.site_hashes_view());
             // The list this build computed at its seal, against the baseline
             // the gate used. Recomputing here could disagree with it if another
@@ -284,6 +276,10 @@ async fn record_what_is_live(
     let mut record = PublishedSnapshot::from_sealed(sealed, target, now.clone());
     record.server_generation_id = sent.generation_id.clone();
     record.files.extend(sent.kept.iter().map(|(path, entry)| (path.clone(), entry.clone())));
+    if target.starts_with("moss:") {
+        record.unconfirmed_pages =
+            super::public_pages::owed_pages(mp.project_root(), prev_snapshot.as_ref(), &record.source_to_output, &record.files);
+    }
     for (path, hash) in stamped {
         if let Some(recorded) = record.sources.get_mut(path) {
             recorded.clone_from(hash);

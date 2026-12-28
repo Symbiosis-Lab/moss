@@ -24,13 +24,14 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { failedTooltip, lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
-import { addressToastActions, SETA_PAGE, showPublishedAddresses } from "./deploy-addresses";
+import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
 import { checkingReason, terminalReason, terminalTitle, liveTitle } from "../../shared/publish-verify-strings";
-import { startRun, channelOnlyReceipt, registerReceiptEmailHooks, applyPublishVerdictToReceipt, showPublishReceipt, forgetRun, openRunSheet, noteEmail, noteCopies, updateRunReceipt, returnRunSheet, PublishReceiptModal, type PublishReceiptNewsletter, type PublishReceipt, type PublishScope, type ReceiptRun, type RunForReceipt, type ShipCopies } from "./publish-receipt";
+import { startRun, channelOnlyReceipt, registerReceiptEmailHooks, applyPublishVerdictToReceipt, showPublishReceipt, forgetRun, openRunSheet, noteEmail, partlySent, noteCopies, updateRunReceipt, returnRunSheet, PublishReceiptModal, type PublishReceiptNewsletter, type PublishReceipt, type PublishScope, type ReceiptRun, type RunForReceipt, type ShipCopies } from "./publish-receipt";
 import { channelOutcome, copyFromSent, plannedCopies, postInFolder, withoutSkipped, type NoAnswer } from "./receipt-copies";
 import { announcePictures, type ReceiptPictures } from "./receipt-pictures";
 import type { OnionPressCommands, OnionDeployOutcome } from "./onionpress-commands";
@@ -40,7 +41,7 @@ import { openEmailComposerPanel } from "../../editor/email-composer-panel-view";
 import { getEmailIconState, hasEmailIconState } from "../email/channel-icon-state";
 import { setPanelSkip } from "../../action-panel-titlebar";
 import { ShipRing, announceStep, announceCopy, dropLeftNotice, noticeLeft, placeName, type SegmentOutcome } from "./ship-ring";
-import { sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
+import { confirmCopy, sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
 import { DEPLOY_TARGET_CHANGED } from "../../settings/sections/deployment/host-row";
 import { startStackDownload } from "../../settings/sections/stack-download";
 import { ReverifyConfirmModal, siteAddress } from "../../settings/sections/deployment/reverify-modal";
@@ -125,9 +126,8 @@ const SHIP_SEAL_WATCHDOG_MS = 90_000;
 /**
  * Narrow the wire type to what the ring and the tooltip actually read.
  *
- * `assets` and `pages` are deliberately dropped: assets are consequences of
- * page changes rather than peers and never enter the ring, and
- * `pages` is the progress panel's second disclosure level, not the button's.
+ * `pages` is deliberately dropped: it is the progress panel's second
+ * disclosure level, not the button's.
  * `flat_remove` IS carried — omitting it let a degraded-mode publish that
  * removes pages report only its uploads. `removedAddresses` counts public removals no verb does.
  */
@@ -141,7 +141,7 @@ function toCompositionCounts(cs: ChangeSet): CompositionCounts {
     restyled: cs.restyled,
     flatUpload: cs.flat_upload,
     flatRemove: cs.flat_remove,
-    removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
+    assets: cs.assets, removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
   };
 }
 
@@ -534,13 +534,13 @@ export class DeployHandler {
       if (this.isDeploying || this.shipRingMounted) this.updateDisabledState();
     }).then((un) => { this.unlistenDeployProgress = un; });
 
-    void listen<{ sent: number; failed: number }>('email-send-result', (e) => {
-      const result = e.payload;
+    void listen<{ sent: number; failed: number; followed?: boolean }>('email-send-result', (e) => {
+      const { followed, ...result } = e.payload;
       // Only while a ship is live: a send outside a publish has no ring to advance.
-      if (this.shipInProgress) {
+      if (this.shipInProgress && !followed) {
         this.shipRing?.settle('email', result.failed > 0 ? 'failed' : 'sent');
-        announceStep(result.failed > 0 ? t('publish_run.email_failed') : result.sent === 1 ? t('publish_run.email_sent_one') : t('publish_run.email_sent', { n: result.sent }));
-        noteEmail(result.failed > 0 ? { kind: 'failed', message: t('publish_receipt.newsletter_not_sent') } : { kind: 'sent', recipients: result.sent });
+        announceStep(result.failed > 0 ? partlySent(result) ?? t('publish_run.email_failed') : result.sent === 1 ? t('publish_run.email_sent_one') : t('publish_run.email_sent', { n: result.sent }));
+        noteEmail(result.failed > 0 ? { kind: 'failed', message: partlySent(result) ?? t('publish_receipt.newsletter_not_sent') } : { kind: 'sent', recipients: result.sent });
         this.afterEmailTerminal();
       }
       // Outside that guard on purpose: a send that bounced needs attention
@@ -548,6 +548,8 @@ export class DeployHandler {
       // with no route to the amber lamp, so a failed newsletter left the chip
       // looking healthy.
       this.settleChannelLamp('email', result.failed > 0 ? 'failed' : 'sent');
+      // A letter followed for days ends on whatever article and publish are open by then.
+      if (followed) return;
       // Always re-broadcast for the email lamp (PublicationManager) + analytics
       // consumers — they care about every send, ship or not.
       eventBus.emit<EmailSendResultEvent>(Events.EMAIL_SEND_RESULT, result);
@@ -611,7 +613,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -693,17 +695,18 @@ export class DeployHandler {
   public sendOnly(...targets: Array<{ channel: string } & Target>): void {
     if (this.publishBusy()) return this.clickHandler();
     const channels = targets.map((target) => target.channel);
-    const resume = targets.find((target) => target.kind === 'resume');
     void this.handleDeployClick({
       ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true,
-      resumeDraft: resume?.kind === 'resume' ? resume.draft : undefined,
       retry: targets.some((target) => target.kind === 'retry') ? targets.filter((target) => target.kind === 'retry').map((target) => target.channel) : undefined,
     });
   }
 
-  private async handleDeployClick(asked?: PublishScope): Promise<void> {
+  /** `asTheyAre`: this click already chose to publish unlinked folders unanswered. */
+  private async handleDeployClick(asked?: PublishScope, asTheyAre = false): Promise<void> {
     const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
+    // Nothing to check or send: the press is for the question alone.
+    if (!pressed.platforms.length && pressed.asking?.length) return window.mossPublicationManager?.askFirst(pressed.asking.map((a) => a.channel));
 
     if (this.verificationPhase) {
       // Supersede: a click during checking nulls the pending walk,
@@ -736,7 +739,7 @@ export class DeployHandler {
     const scope = checkedScope(pressed, this.page);
     if (!scope.platforms.length) {
       this.setNormalState();
-      return window.mossPublicationManager?.askSignIn(pressed.platforms);
+      return window.mossPublicationManager?.askFirst(pressed.platforms);
     }
     if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
@@ -758,22 +761,22 @@ export class DeployHandler {
     // already opened its own way out; the button goes back to normal under it,
     // and answering re-fires this click.
     const gates = await runPrePublishGates({
-      retry: () => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope); },
+      retry: (leave = asTheyAre) => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope, leave); },
       publishPreflight: () => runPublishPreflightGate(
         publishPreflightStore,
         this.folderPath,
         (occurrence) => eventBus.emit(Events.OPEN_FILE_IN_EDITOR, occurrence),
       ),
       ...removalGateDeps(this.folderPath, commands),
+      ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
-        try {
-          const r = await commands.getDeployConfig();
-          return r.status === "ok" ? r.data : null;
-        } catch {
-          // Unreadable and unset are the same answer here: not configured.
-          return null;
-        }
+        const r = await commands.getDeployConfig();
+        if (r.status === "ok") return r.data;
+        // Settings that can't be read are not a site with nothing set up: the
+        // throw holds the publish instead of asking for an address again.
+        this.failDeploy(r.error);
+        throw new Error(r.error);
       },
       setupNeeds: async () => {
         const r = await commands.checkPublishSetup(this.folderPath);
@@ -1695,7 +1698,7 @@ export class DeployHandler {
     };
     const told: Sent[] = [];
     const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
-    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])], ...(scope?.resumeDraft && platforms.includes(scope.resumeDraft.channel) ? { resume_draft: scope.resumeDraft } : {}) }, (s) => {
+    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])] }, (s) => {
       told.push(s);
       note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
       if (seq !== this.deploySeq) return;
@@ -1722,7 +1725,7 @@ export class DeployHandler {
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => returnRunSheet(tookPanel, panelOpen));
+      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, Boolean(panelOpen), true); });
     });
   }
 
@@ -1744,7 +1747,7 @@ export class DeployHandler {
   }
 
   private noteNetworks(platforms: string[], sent: CopiesAnswer, source: string, noRecord: (c: string) => NoAnswer = () => 'skipped'): void {
-    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => copyFromSent(c, n, sent, source, noRecord(c))) });
+    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, source, noRecord(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
   }
 
   private skipSegment(place: string): void {
@@ -1755,7 +1758,7 @@ export class DeployHandler {
   private turnOf(place: string | undefined, source: string | null): void {
     const changed = this.openPlace !== place;
     this.openPlace = place;
-    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place) } : null);
+    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place), published: () => this.publishedPlace(source, place) } : null);
     if (changed) this.updateDisabledState();
   }
 
@@ -1767,6 +1770,12 @@ export class DeployHandler {
       UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
     };
     skipCopy(this.folderPath, source, place).then((r) => { if (r.status === 'ok') window.mossPublicationManager?.refreshChannels(); else failed(); }, failed);
+  }
+
+  /** The author says the page open for `place` is published: its copy is recorded as posted and the send goes on. */
+  private publishedPlace(source: string, place: string): void {
+    const failed = () => { if (this.openPlace === place) this.turnOf(place, source); UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' }); };
+    confirmCopy(place).then((r) => { if (r.status !== 'ok') failed(); }, failed);
   }
 
   /** The newsletter's composer was shut unsent: the run ends before the networks. */
@@ -1924,7 +1933,6 @@ export class DeployHandler {
     // is shipping").
     this.shipSyndicators = this.enabledSyndicators(scope);
     this.runScope = scope;
-    if (scope.resumeDraft) window.mossPublicationManager?.consumeDraft(scope.sourcePath, scope.resumeDraft);
     this.emailAsked = false;
     const steps = [
       ...(this.syndicatorsOnly(scope) ? [] : ["site"]),
@@ -1969,8 +1977,7 @@ export class DeployHandler {
     this.failWebsite();
     this.setNormalState();
     if (!errorText.includes("subscription_expired")) return;
-    const action = { label: t('deployment.trial.open_seta'), url: SETA_PAGE };
-    UIUtils.showToast({ what: t('deployment.trial.expired'), severity: "NeedsAction", action }, {
+    UIUtils.showToast({ what: t('deployment.trial.expired'), severity: "NeedsAction" }, {
       persistent: true,
     } satisfies ToastOptions);
   }
@@ -2214,11 +2221,11 @@ export class DeployHandler {
     this.syncSite();
     const inFlight = this.isDeploying || (this.shipRingMounted && !this.verificationPhase);
     if (applyPublishWait(this.button, inFlight)) return;
-    const hasChannels = this.page.platforms.length > 0;
+    const { platforms, asking = [] } = this.page;
 
-    if (!hasChannels) {
+    if (!platforms.length && !asking.length) {
       this.button.disabled = true;
-      this.button.setAttribute('data-tooltip', t('deploy_toast.no_channel_selected'));
+      this.button.setAttribute('data-tooltip', t(this.page.anyOn ? 'changeset.nothing' : 'deploy_toast.no_channel_selected'));
       return;
     }
 
@@ -2254,7 +2261,13 @@ export class DeployHandler {
     this.button.disabled = false;
     // The enabled button's tooltip is the change set, which has an honest
     // sentence in every shape; with none yet the attribute is removed.
-    if (this.changeSet) {
+    if (!platforms.length) {
+      const signedOut = asking.filter((a) => a.signedOut).map((a) => placeName(a.channel));
+      this.button.setAttribute('data-tooltip', [
+        ...(signedOut.length ? [t('copies.held.signed_out', { name: andList(signedOut) })] : []),
+        ...asking.filter((a) => !a.signedOut).map((a) => a.failed ? failedTooltip(placeName(a.channel), a.failed) : lampTooltip(placeName(a.channel), 'attention')),
+      ].join(' · '));
+    } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never
       // published" from "published, but not from THIS machine" — it derives
       // from `last_deployment_url` in config.toml, which travels with the site

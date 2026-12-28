@@ -176,9 +176,9 @@ fn a_plugin_action_streams_its_record() {
     let shared = Shared::default();
     let shipped = crate::plugins::bundled_embed::seed().names[0];
     let took = Duration::from_millis(40);
-    shared.push_action(shipped, Hook::Login, (Outcome::Cancelled, Kind::None), took);
+    shared.push_action(shipped, Hook::Login, (Outcome::Cancelled, Kind::None, None), took);
     shared.start_capture(shared.generation());
-    shared.push_action(shipped, Hook::Login, (Outcome::Cancelled, Kind::None), took);
+    shared.push_action(shipped, Hook::Login, (Outcome::Cancelled, Kind::None, None), took);
     let batch = shared.buffer().take_batch().unwrap();
     assert_eq!(
         batch.split_once("[support-stream] ").map(|(_, line)| line),

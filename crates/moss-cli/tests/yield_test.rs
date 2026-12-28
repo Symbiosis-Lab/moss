@@ -89,12 +89,88 @@ async fn a_yielded_folder_goes_to_the_next_process_and_comes_back_with_a_page_op
     std::env::remove_var("MOSS_HOME");
 }
 
+/// Another process takes `a`'s folder and leaves again. Returns `a`'s stderr
+/// length from before the return, and the port it serves on after it.
+async fn give_the_folder_away_and_get_it_back(a: &ServedChild, site: &std::path::Path, moss_home: &std::path::Path) -> (usize, u16) {
+    use moss_build::ops::serve::ownership::{find_live_owner, request_yield, YieldOutcome};
+
+    let mut b = spawn_served_build(site, moss_home, &["--no-plugins"]);
+    wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
+        .unwrap_or_else(|| panic!("B never stood by; stderr:\n{}", joined(&b.stderr)));
+
+    assert_eq!(request_yield(site).await.expect("yield request"), YieldOutcome::Accepted);
+    let yielded = Instant::now();
+    while find_live_owner(site).await.map(|o| o.pid) != Some(b.child.id()) {
+        assert!(yielded.elapsed() < Duration::from_secs(10), "B never took the folder; A:\n{}", joined(&a.stderr));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    wait_for_line(&a.stderr, "standing by", Duration::from_secs(30))
+        .unwrap_or_else(|| panic!("A never stood by; stderr:\n{}", joined(&a.stderr)));
+    let before_return = a.stderr_len();
+    b.child.kill().expect("kill B");
+    let _ = b.child.wait();
+    b.join_drain_threads();
+    let port = port_from_url_line(&a.wait_for_access_line_after(before_return, Duration::from_secs(60)));
+    (before_return, port)
+}
+
+fn home_page(port: u16) -> String {
+    use std::io::{Read, Write};
+    let mut page = String::new();
+    if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let _ = write!(stream, "GET / HTTP/1.0\r\nHost: localhost:{port}\r\n\r\n");
+        let _ = stream.read_to_string(&mut page);
+    }
+    page
+}
+
+/// The watcher here is blind, as when the system loses the file event, so
+/// only the sweep can find a save.
+#[tokio::test]
+async fn a_save_after_the_folder_comes_back_shows_even_when_its_event_is_lost() {
+    let _guard = MOSS_HOME_ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let moss_home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let site = std::fs::canonicalize(root.path()).unwrap().join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(site.join("index.md"), "# Home\n").unwrap();
+    std::env::set_var("MOSS_HOME", moss_home.path());
+
+    // With a finished build on disk, the returned server starts on that build
+    // and shows a save only if the rebuild moves it.
+    let built = std::process::Command::new(env!("CARGO_BIN_EXE_moss-cli")).arg("build").arg(&site).arg("--no-plugins").output().unwrap();
+    assert!(built.status.success() && moss_build::moss_paths::MossPaths::new(&site).current_ptr().exists(), "{}", String::from_utf8_lossy(&built.stderr));
+
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_moss-cli"));
+    command.arg("build").arg(&site).args(["--serve", "--no-plugins"]);
+    command.env("MOSS_TEST_WATCH_BLIND", "1").env("MOSS_TEST_SWEEP_TICK_MS", "300");
+    let mut a = spawn_piped(command, moss_home.path());
+    a.wait_for_access_line(Duration::from_secs(60));
+    let (_, port) = give_the_folder_away_and_get_it_back(&a, &site, moss_home.path()).await;
+
+    // The returning watch looks once for pages saved before it started. The
+    // first save may be found that way; once it shows, that look is over.
+    for text in ["Saved during the return.", "Saved after the return."] {
+        std::fs::write(site.join("index.md"), format!("# Home\n\n{text}\n")).unwrap();
+        let saved = Instant::now();
+        while !home_page(port).contains(text) {
+            // Under the 20 s a finished build waits before it replaces the last one.
+            assert!(saved.elapsed() < Duration::from_secs(10), "{text:?} never showed; stderr:\n{}", joined(&a.stderr));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    a.child.kill().expect("kill A");
+    let _ = a.child.wait();
+    a.join_drain_threads();
+    std::env::remove_var("MOSS_HOME");
+}
+
 /// A watch that took its folder back still previews: a picture added after
 /// the return is left to the background rather than decoded in front of the save.
 #[tokio::test]
 async fn a_watch_back_from_a_yield_leaves_a_new_picture_to_the_background() {
-    use moss_build::ops::serve::ownership::{find_live_owner, request_yield, YieldOutcome};
-
     let _guard = MOSS_HOME_ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let moss_home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -107,21 +183,7 @@ async fn a_watch_back_from_a_yield_leaves_a_new_picture_to_the_background() {
     command.arg("build").arg(&site).args(["--serve", "--no-plugins"]).env("MOSS_LOG_LEVEL", "debug");
     let mut a = spawn_piped(command, moss_home.path());
     a.wait_for_access_line(Duration::from_secs(60));
-    let mut b = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
-    wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
-        .unwrap_or_else(|| panic!("B never stood by; stderr:\n{}", joined(&b.stderr)));
-
-    assert_eq!(request_yield(&site).await.expect("yield request"), YieldOutcome::Accepted);
-    let yielded = Instant::now();
-    while find_live_owner(&site).await.map(|o| o.pid) != Some(b.child.id()) {
-        assert!(yielded.elapsed() < Duration::from_secs(10), "B never took the folder; A:\n{}", joined(&a.stderr));
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let before_return = a.stderr_len();
-    b.child.kill().expect("kill B");
-    let _ = b.child.wait();
-    b.join_drain_threads();
-    a.wait_for_access_line_after(before_return, Duration::from_secs(60));
+    let (before_return, _) = give_the_folder_away_and_get_it_back(&a, &site, moss_home.path()).await;
     let back = Instant::now();
     while !a.stderr.lock().unwrap()[before_return..].iter().any(|l| l.contains("File watcher active")) {
         assert!(back.elapsed() < Duration::from_secs(30), "A never watched again; stderr:\n{}", joined(&a.stderr));

@@ -195,7 +195,7 @@ export function revealLines(
 
   view.dispatch({ effects: setRevealFlash.of({ fromLine: from, toLine: to }) });
   if (!opts.preserveScroll) revealLine(view, from);
-  clearRevealFlashLater(view);
+  clearAfter(view, REVEAL_FLASH_MS);
 }
 
 /**
@@ -209,10 +209,6 @@ export function outsideWashOf(changes: ChangeSet, doc: Text): StateEffect<readon
     ranges.push({ fromLine: doc.lineAt(fromB).number, toLine: doc.lineAt(Math.min(toB, doc.length)).number });
   });
   return ranges.length ? setOutsideWash.of(ranges) : null;
-}
-
-export function clearRevealFlashLater(view: EditorView): void {
-  clearAfter(view, REVEAL_FLASH_MS);
 }
 
 export function clearOutsideWashLater(view: EditorView): void {

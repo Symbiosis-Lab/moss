@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 
 async function bootEditorMain() {
   // A fresh host per boot, as the editor webview loads it; the bus records emits.
@@ -53,6 +54,7 @@ const mockOnWebviewDragDrop = vi.fn().mockResolvedValue(vi.fn());
 vi.mock('../../engine', () => ({ engine: mockCommands }));
 vi.mock('../chip-bar', () => ({
   ChipBar: vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(), render: vi.fn(), destroy: vi.fn(), getValues: vi.fn().mockReturnValue({}),
   })),
 }));
@@ -73,6 +75,8 @@ vi.mock('../folder-mode/folder-mode', async (orig) => ({
   unmountFolderMode: vi.fn(),
   isFolderModeMounted: vi.fn().mockReturnValue(false),
 }));
+
+await loadEditorOnce();
 
 describe('editor-main new page during a file switch', () => {
   const originalLocation = window.location;

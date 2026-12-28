@@ -7,7 +7,7 @@ import { buildReceiptRow, type MarkState } from './receipt-row';
 import { eventBus, Events, type OpenFileInEditorEvent, type OpenSettingsModalEvent } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { andList, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createPillInput } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
-import { adoptCopyAt, sendCopies, setPostChannel, stopCopies, type AdoptRefusal, type CopiesAnswer, type HeldWhy, type Sent } from '../../platform/copies';
+import { adoptCopyAt, askWhoIsSignedIn, sendCopies, setPostChannel, stopCopies, type AdoptRefusal, type CopiesAnswer, type HeldWhy, type Sent } from '../../platform/copies';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 
 export type CopyState =
@@ -15,7 +15,6 @@ export type CopyState =
   | 'after-email'
   | 'in-editor'
   | 'draft-saved'
-  | 'left-as-it-was'
   | 'scheduled'
   | 'busy'
   | 'sending'
@@ -24,6 +23,7 @@ export type CopyState =
   | 'kept'
   | 'failed'
   | 'uncertain'
+  | 'not-confirmed'
   | 'handoff'
   | 'held'
   | 'deleted'
@@ -51,6 +51,8 @@ export interface ReceiptCopy {
   text?: string;
   /** The remote outcome still stands when a local write fails. */
   unrecorded?: boolean;
+  /** The account is signed out now, whatever the copy failed for: only a sign-in helps. */
+  signedOut?: boolean;
 }
 
 export interface ReceiptCopies {
@@ -83,7 +85,7 @@ export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' 
 
 /** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
 const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 /** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
@@ -172,8 +174,8 @@ function copyMark(s: CopyState): MarkState {
       return 'done';
     case 'failed':
     case 'uncertain':
+    case 'not-confirmed':
     case 'held':
-    case 'left-as-it-was':
     case 'deleted':
       return 'attention';
     default:
@@ -206,22 +208,24 @@ function actionsFor(x: ReceiptCopy): CopyAction[] {
 function fixesFor(x: ReceiptCopy): CopyAction[] {
   switch (x.state) {
     case 'failed':
-      if (x.cause === 'auth') return ['reconnect', 'retry', 'skip'];
+      if (x.cause === 'auth' || x.signedOut) return ['reconnect', 'retry', 'skip'];
       if (x.cause === 'content') return ['edit-post', 'skip'];
       return ['retry', 'skip'];
     case 'uncertain':
       return ['check', 'post-anyway', 'adopt'];
+    case 'not-confirmed':
+      return ['retry', 'adopt'];
     case 'handoff':
       return ['copy-text', 'adopt'];
     case 'held':
       // Signed out: sending again cannot succeed until the channel's Settings signs it in.
       // Off for this post: only turning the channel on sends it.
       if (x.why === 'not_named') return [];
+      if (x.why === 'unnamed_account') return ['check', 'skip'];
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
-      return ['open-draft', 'skip'];
-    case 'left-as-it-was':
-      return ['open-draft', 'retry', 'skip'];
+      // A message names what the editor did not take; a whole draft asks nothing.
+      return x.message ? ['open-draft', 'skip'] : [];
     case 'scheduled':
       return ['open-draft', 'adopt'];
     default:
@@ -286,7 +290,6 @@ const STATUS = {
   'after-email': 'copies.state.after_email',
   'in-editor': 'copies.state.in_editor',
   'draft-saved': 'copies.state.draft_saved',
-  'left-as-it-was': 'copies.state.left_as_it_was',
   scheduled: 'copies.state.scheduled',
   busy: 'copies.state.busy',
   sending: 'copies.state.sending',
@@ -295,6 +298,7 @@ const STATUS = {
   kept: 'copies.state.kept',
   failed: 'copies.state.failed',
   uncertain: 'copies.state.uncertain',
+  'not-confirmed': 'copies.state.not_confirmed',
   handoff: 'copies.state.handoff',
   held: 'copies.state.held',
   deleted: 'copies.state.deleted',
@@ -308,7 +312,7 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
   const line1 = document.createElement('span');
   line1.className = 'receipt-detail-line1';
   const text = document.createElement('span');
-  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
+  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved' || x.state === 'in-editor') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
   if (x.unrecorded) text.textContent += ' · ' + t('copies.state.local_save_failed');
   line1.appendChild(text);
   const note = formNote(x);
@@ -394,9 +398,13 @@ export interface CopySent {
   scheduled?: boolean;
   cause?: string;
   reason?: string;
+  /** An open page whose editor took none of the text. */
+  refused?: { cause: string; reason: string } | null;
   /** A held copy's kind; `reason` is its detail, which the log keeps. */
   why?: HeldWhy;
   write_back?: string | null;
+  /** An unconfirmed copy sent through an editor, not an API. */
+  editor?: boolean;
 }
 
 /**
@@ -413,7 +421,7 @@ export function postInFolder(folder: string, source: string): string {
 
 /** A skipped place's draft, refusal or hold is nothing to act on; that it went out, or may have, still is. */
 export function withoutSkipped<T extends CopiesAnswer>(sent: T, skipped: ReadonlySet<string>): T {
-  const left = (s: Sent) => ['open', 'sending', 'refused', 'held', 'left_as_it_was'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
+  const left = (s: Sent) => ['open', 'sending', 'refused', 'held'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
   return (Array.isArray(sent) ? sent.filter((s) => !skipped.has(s.channel) || !left(s)) : sent) as T;
 }
 
@@ -443,7 +451,8 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'sending':
       return { state: 'sending' };
     case 'open':
-      return { state: 'in-editor' };
+      // The editor is the author's now: only the network's own words about the post stay, never advice to try again.
+      return s.refused && (s.refused.cause === 'auth' || s.refused.cause === 'content') && s.refused.reason ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
     case 'posted':
     case 'updated':
       return { state: s.outcome, url: s.url };
@@ -457,12 +466,10 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return s.missing?.length
         ? { state: 'draft-saved', url: s.open_url ?? undefined, message: t('copies.state.draft_saved_missing', { name, list: s.missing.map(missingName).join(', ') }) }
         : { state: 'draft-saved', url: s.open_url ?? undefined };
-    case 'left_as_it_was':
-      return { state: 'left-as-it-was', url: s.open_url ?? undefined };
     case 'refused':
       return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
     case 'unconfirmed':
-      return { state: 'uncertain' };
+      return { state: s.editor ? 'not-confirmed' : 'uncertain' };
     case 'held':
       return { state: 'held', why: s.why, message: heldWords(s.why, name) };
     case 'deleted':
@@ -494,6 +501,7 @@ const HELD_WORDS = {
   page_not_answering: 'copies.state.held',
   not_recorded: 'copies.held.not_recorded',
   other_account: 'copies.held.other_account',
+  unnamed_account: 'copies.held.unnamed_account',
   stopped: 'copies.held.stopped',
   signed_out: 'copies.held.signed_out',
   not_named: 'copies.held.not_named',
@@ -538,12 +546,10 @@ export function fixCopy(channel: string, action: CopyAction, ctx: CopyFixContext
       eventBus.emit<OpenFileInEditorEvent>(Events.OPEN_FILE_IN_EDITOR, { path: ctx.copies.post });
       return;
     case 'reconnect':
-      // A channel's settings section is named by its plugin id, which is the channel.
-      ctx.stepAside();
-      eventBus.emit<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, { section: channel });
+      openChannelSettings(channel, ctx);
       return;
     case 'check':
-      resend(channel, [], ctx);
+      resend(channel, [], ctx, copy?.why === 'unnamed_account' ? () => askWhoIsSignedIn(channel) : undefined);
       return;
     // Naming the channel presses it: a refused copy is sent again and a draft moss
     // cannot find is filled anew, so only rows known not to stand offer these.
@@ -598,27 +604,47 @@ async function skip(channel: string, folder: string, post: string, ctx: CopyFixC
   window.mossPublicationManager?.refreshChannels();
 }
 
+/** A channel's settings section is named by its plugin id, which is the channel. */
+function openChannelSettings(channel: string, ctx: CopyFixContext): void {
+  ctx.stepAside();
+  eventBus.emit<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, { section: channel });
+}
+
 /**
- * Send this post's copy on one channel again, its row ticking as it goes. An
- * uncertain copy is looked up first, so Check sends only when the network says
- * it has none. A send that answers nothing for the channel leaves the row.
+ * Send this post's copy on one channel again, its row reading as sending from
+ * the press on. With `signIn`, only after it; one that could not run sends
+ * nothing and opens the channel's settings. An uncertain copy is looked up first, so
+ * Check sends only when the network says it has none. A send that answers
+ * nothing for the channel puts the row back.
  */
-function resend(channel: string, retry: string[], ctx: CopyFixContext): void {
+function resend(channel: string, retry: string[], ctx: CopyFixContext, signIn?: () => Promise<boolean>): void {
   const post = ctx.copies.post;
   if (!post || !ctx.folder) return;
   const told: Sent[] = [];
+  const was = ctx.copies.copies.find((x) => x.channel === channel);
+  const put = (row: (x: ReceiptCopy) => ReceiptCopy) => ctx.note((c) => ({ ...c, copies: c.copies.map((x) => (x.channel === channel ? row(x) : x)) }));
+  const putBack = () => put((x) => (x.state === 'sending' ? was ?? x : x));
   const paint = (sent: CopiesAnswer) => {
-    if (Array.isArray(sent) && !sent.some((s) => s.channel === channel)) return;
-    ctx.note((c) => ({ ...c, copies: c.copies.map((x) => (x.channel === channel ? copyFromSent(channel, x.name, sent, post) : x)) }));
+    const unanswered = Array.isArray(sent) && !sent.some((s) => s.channel === channel);
+    if (unanswered) putBack();
+    else put((x) => copyFromSent(channel, x.name, sent, post));
   };
+  put((x) => ({ channel, name: x.name, state: 'sending' }));
   const request = { only_source: post, only_channel: channel, retry };
-  void sendCopies(ctx.folder, ctx.siteUrl, true, request, (s) => {
-    told.push(s);
-    paint(told);
-  }).then((sent) => {
-    paint(sent);
+  const { folder, siteUrl } = ctx;
+  const send = async () => {
+    if (signIn && !(await signIn())) {
+      putBack();
+      openChannelSettings(channel, ctx);
+      return;
+    }
+    paint(await sendCopies(folder, siteUrl, true, request, (s) => {
+      told.push(s);
+      paint(told);
+    }));
     window.mossPublicationManager?.refreshChannels();
-  });
+  };
+  void send();
 }
 
 /**
@@ -629,7 +655,7 @@ function resend(channel: string, retry: string[], ctx: CopyFixContext): void {
 export function channelOutcome(sent: Sent[], stands = false): "sent" | "failed" | "skipped" {
   // `stands`: no answer because the copy is already up, which counts as sent.
   const states = sent.length === 0 && stands ? ["posted"] : sent.map((s) => copyState(s, s.channel).state);
-  if (states.some((x) => x === "failed" || x === "uncertain")) return "failed";
+  if (states.some((x) => x === "failed" || x === "uncertain" || x === "not-confirmed")) return "failed";
   if (states.some((x) => x === "posted" || x === "updated")) return "sent";
   return "skipped";
 }

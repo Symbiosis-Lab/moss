@@ -4,7 +4,7 @@
 // themselves by closing the previous handle before opening a new one. The
 // primitive owns:
 //   - DOM lifecycle (create root, append to <body>, remove on close)
-//   - Positioning (below an anchor, or at a cursor point) with viewport clamping
+//   - Positioning (below an anchor, or at a cursor point), through overlay-layer.ts
 //   - Outside-click dismissal (and dismissal when the webview loses focus)
 //   - The internal click-stopPropagation rule (so clicks inside don't bubble
 //     to the bar/document and self-close)
@@ -17,7 +17,7 @@
 //   - Manage focus inside the overlay (caller can rAF-focus after `open`
 //     returns; in practice every caller does its own input.focus())
 
-import { clampIntoViewport } from "../shared/ui/ctx-menu";
+import { elementAnchor, mountOverlay, placeOverlay, pointAnchor } from "../shared/overlay-layer";
 import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
 
 /** Pixel gap between an overlay and the bottom edge of its anchor. */
@@ -76,7 +76,7 @@ export function openOverlay(opts: OpenOverlayOptions): OverlayHandle {
   root.addEventListener('click', (e) => e.stopPropagation());
 
   opts.build(root);
-  document.body.appendChild(root);
+  mountOverlay(root);
 
   // Outside-click scoping: clicks on this element are treated as "inside"
   // and don't dismiss. For 'below', the positioning anchor doubles as the
@@ -85,11 +85,9 @@ export function openOverlay(opts: OpenOverlayOptions): OverlayHandle {
   const outsideAnchor: HTMLElement | null =
     opts.position.kind === 'below' ? opts.position.anchor : (opts.position.outsideAnchor ?? null);
 
-  if (opts.position.kind === 'below') {
-    positionBelow(opts.position.anchor, root);
-  } else {
-    positionAtCursor(opts.position.x, opts.position.y, root);
-  }
+  const placement = opts.position.kind === 'below'
+    ? placeOverlay(root, elementAnchor(opts.position.anchor), 'bottom', { align: 'start', gap: OVERLAY_ANCHOR_GAP })
+    : placeOverlay(root, pointAnchor(opts.position.x, opts.position.y), 'bottom', { align: 'start', gap: 0 });
 
   let closed = false;
   // Outside-click plus the two gestures that never reach this document —
@@ -108,24 +106,10 @@ export function openOverlay(opts: OpenOverlayOptions): OverlayHandle {
       if (closed) return;
       closed = true;
       disarmOutside();
+      placement.stop();
       root.remove();
       opts.onClose?.();
     },
   };
   return handle;
-}
-
-function positionBelow(anchor: HTMLElement, el: HTMLElement): void {
-  const r = anchor.getBoundingClientRect();
-  el.style.position = 'fixed';
-  el.style.left = `${r.left}px`;
-  el.style.top = `${r.bottom + OVERLAY_ANCHOR_GAP}px`;
-  requestAnimationFrame(() => clampIntoViewport(el));
-}
-
-function positionAtCursor(x: number, y: number, el: HTMLElement): void {
-  el.style.position = 'fixed';
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
-  requestAnimationFrame(() => clampIntoViewport(el));
 }

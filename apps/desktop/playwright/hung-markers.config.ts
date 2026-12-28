@@ -13,7 +13,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: '../tests/render-gates/editor',
-  testMatch: /(hung-markers|list-hang)\.spec\.ts$/,
+  testMatch: /(hung-markers|list-hang|block-pick|margin-tiles)\.spec\.ts$/,
   fullyParallel: true,
   reporter: 'list',
   outputDir: '../../../target/test-tmp/playwright-hung-markers',

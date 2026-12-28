@@ -5,7 +5,7 @@ fn input(files: &[&str], from: &str, targets: &[(&str, bool)]) -> ResolveInput {
     ResolveInput {
         files: files.iter().map(|s| s.to_string()).collect(), directories: vec![],
         scope: EditorScope::Site, from_source: from.into(),
-        targets: targets.iter().map(|(text, is_embed)| RefTarget { text: text.to_string(), is_embed: *is_embed }).collect(),
+        targets: targets.iter().map(|(text, is_embed)| RefTarget { is_wiki: false, text: text.to_string(), is_embed: *is_embed }).collect(),
         url_index: None, root_name: "Site".into(), passthrough: vec![],
     }
 }
@@ -27,6 +27,15 @@ fn file_paths_and_provenance_are_host_independent() {
         assert_eq!(asset.provenance, provenance, "{target}");
         assert_eq!((asset.width, asset.height, asset.size_bytes), (None, None, 0));
     }
+}
+
+#[test]
+fn a_stale_folder_path_is_found_by_name_with_the_label_the_editor_ignores_and_a_missing_one_is_not_found() {
+    let out = resolve_references(&input(&["圖片/頭像.png", "關於/index.md"], "關於/index.md", &[("舊資料夾/頭像.png", true), ("舊資料夾/不存在.png", true)]));
+    let found = out[0].resolved.as_ref().unwrap();
+    assert_eq!((found.absolute_path.as_str(), found.provenance), ("圖片/頭像.png", AssetProvenance::SeparatorFallback));
+    assert_eq!(out[1].kind, ReferenceKind::NotFound);
+    assert!(out[1].resolved.is_none());
 }
 
 #[test]
@@ -133,6 +142,42 @@ fn folder_overrides_static_indexes_and_passthrough() {
     assert_eq!(resolve_references(&i)[1].kind, ReferenceKind::FolderListing);
 }
 
+/// A folder whose home sets `url:` is served at that address (a nested
+/// folder keeps its parent path), and the build reads a folder reference of
+/// either spelling, the source path or the published one, with or without
+/// options, as an embed. A link reads the URL space, so it takes the
+/// published address only.
+#[test]
+fn a_folder_with_a_url_override_resolves_by_source_path_or_address() {
+    let files = ["index.md", "awards-src/film-src/film-src.md", "awards-src/film-src/a.md", "年鑑/年鑑.md", "年鑑/b.md"];
+    let targets = [
+        "/awards-src/film-src/", "/awards-src/film-src/|style:grid,covers:only,sort:date,limit:1,more:none",
+        "/awards-src/film/", "/awards-src/film/|style:grid,limit:1", "/年鑑/", "/年鑑/|style:grid", "/annals/", "/missing-src/", "/missing-src/|style:grid",
+    ];
+    let film = Some("awards-src/film-src/film-src.md");
+    let annals = Some("年鑑/年鑑.md");
+    let homes = [film, film, film, film, annals, annals, annals];
+    for is_embed in [true, false] {
+        let targets: Vec<(&str, bool)> = targets.iter().map(|t| (*t, is_embed)).collect();
+        let mut i = input(&files, "index.md", &targets);
+        i.url_index = Some(UrlMap {
+            pages: [("awards-src/film/".into(), "awards-src/film-src/film-src.md".into()), ("annals/".into(), "年鑑/年鑑.md".into())].into(),
+            dir_overrides: [("awards-src/film-src".into(), "film".into()), ("年鑑".into(), "annals".into())].into(),
+            ..Default::default()
+        });
+        let out = resolve_references(&i);
+        let seen: Vec<_> = out.iter().map(|o| (o.target.as_str(), o.kind.clone(), o.resolved_path.as_deref())).collect();
+        for (n, home) in homes.iter().enumerate() {
+            let want = if is_embed { ReferenceKind::FolderListing } else { ReferenceKind::Link { anchor: None } };
+            if is_embed || [2, 3, 6].contains(&n) {
+                assert_eq!((&out[n].kind, out[n].resolved_path.as_deref()), (&want, *home), "embed={is_embed} {seen:?}");
+            }
+        }
+        assert_eq!(out[7].kind, ReferenceKind::NotFound, "a folder that is not there keeps its mark (embed={is_embed})");
+        assert_eq!(out[8].kind, ReferenceKind::NotFound);
+    }
+}
+
 #[test]
 fn loose_targets_do_not_expand_each_others_search_scope() {
     let mut i = input(&["beside.png", "img/shot.png", "img/deep/far.png", "notes/Page.md"], "note.md", &[("beside.png", true), ("img/shot.png", true), ("./img/deep/far.png", true), ("far.png", true), ("notes/Page", false), ("Page", false), ("/img/", true)]);
@@ -181,4 +226,175 @@ fn the_single_asset_lookup_opens_the_file_the_build_links_for_an_ambiguous_name(
     let asset = resolve_asset(&i, "photo.jpg").expect("the single lookup opens a file");
     assert_eq!(asset.absolute_path, built);
     assert_eq!(asset.provenance, AssetProvenance::SeparatorFallback);
+}
+
+#[test]
+fn a_wiki_note_shows_the_nearest_match_and_a_literal_path_only_its_own() {
+    let files = ["a/group/Status.md", "b/group/Status.md", "c/group/Status.md", "d/group/Status.md",
+        "a/pages/post.md", "a/group/Owner.md", "a/group/screen.png"];
+    let from = "a/pages/post.md";
+    let i = input(&files, from, &[]);
+    for embed in [true, false] {
+        let run = |text: &str| {
+            let mut batch = i.clone();
+            batch.targets = vec![RefTarget { text: text.into(), is_embed: embed, is_wiki: true }];
+            resolve_references(&batch).remove(0)
+        };
+        // `other` holds no Status, so that link is answered by the name alone.
+        for text in ["Status", "group/Status.md", "group/Status#News|label", "other/Status"] {
+            let r = run(text);
+            assert_eq!(r.candidates, files[..4]);
+            assert_eq!(r.resolved_path.as_deref(), Some(files[0]));
+        }
+        for text in ["./Status.md", "../wrong/Status", "/group/Status", "../../../a/group/Status.md"] {
+            assert_eq!(run(text).kind, ReferenceKind::NotFound, "{text}");
+        }
+        for text in ["../group/Status", "/a/group/Status.md", "a/group/Status"] {
+            let r = run(&format!("{text}#News|label"));
+            assert_eq!(r.resolved_path.as_deref(), Some(files[0]));
+            assert_eq!(r.anchor.as_deref(), Some("news"));
+        }
+        assert_eq!(run("Owner").resolved_path.as_deref(), Some(files[5]));
+    }
+    let g = files::graph(&i.files);
+    let render = |body: &str| crate::resolve::resolve_content(from, body, &g, &|file| Some(format!("READ {file}"))).content_markdown;
+    assert!(!render("![[../wrong/Status.md]]").contains("READ"));
+    for text in ["group/Status", "Status"] {
+        assert!(render(&format!("![[{text}]]")).contains("READ a/group/Status.md"));
+    }
+    assert!(render("![[../group/Status.md]]").contains("READ a/group/Status.md"));
+    assert!(render("![[/d/group/Status]]").contains("READ d/group/Status.md"));
+}
+
+#[test]
+fn a_wiki_source_pins_its_own_url_and_heading_in_a_built_site() {
+    let mut i = input(&["a/Page.md", "b/Page.md"], "index.md", &[("/a/Page.md#New Things", false)]);
+    i.targets[0].is_wiki = true;
+    i.url_index = Some(UrlMap { pages: [("first/".into(), "a/Page.md".into()), ("second/".into(), "b/Page.md".into())].into(), ..Default::default() });
+    let hit = resolve_references(&i).remove(0);
+    assert_eq!(hit.url.as_deref(), Some("/first/#new-things"));
+    assert_eq!(hit.resolved_path.as_deref(), Some("a/Page.md"));
+    assert_eq!(hit.anchor.as_deref(), Some("new-things"));
+}
+
+#[test]
+fn wiki_notes_preserve_case_twins_and_invalidate_a_formerly_unique_name() {
+    use crate::content_graph::{recorded, ContentGraph};
+    use crate::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
+    let first = ContentGraph::from_paths(&["docs/Note.md"]);
+    let twins = ContentGraph::from_paths(&["docs/Note.md", "docs/note.md"]);
+    let (_, reads) = recorded(|| resolve_wikilink("Note", &first, "index.md"));
+    assert!(reads.iter().any(|r| r.resolved_path() == Some("docs/Note.md")));
+    assert!(reads.iter().any(|r| !r.holds(&twins)));
+    assert_eq!(resolve_wikilink("Note", &twins, "index.md"), ResolvedRef::Found("docs/Note.md".into()));
+    assert_eq!(resolve_wikilink("/docs/note.md", &twins, "index.md"), ResolvedRef::Found("docs/note.md".into()));
+}
+
+#[test]
+fn wiki_notes_keep_outer_space_matching_with_and_without_the_folder() {
+    let files = ["a/Deep Time .md", "b/Deep Time.md", "a/Deep Time.markdown"];
+    let mut i = input(&files, "index.md", &[("a/Deep Time.md", false), ("a/Deep Time", true), ("c/Deep Time", false), ("Deep Time", false)]);
+    for target in &mut i.targets { target.is_wiki = true; }
+    let out = resolve_references(&i);
+    assert_eq!(out[0].resolved_path.as_deref(), Some(files[0]));
+    assert_eq!(out[1].resolved_path.as_deref(), Some(files[2]));
+    assert_eq!(out[1].candidates, [files[2], files[0]]);
+    // No folder c: the link shows what the bare name shows, and names every page.
+    assert!(out[2].resolved_path.is_some());
+    assert_eq!(out[2].resolved_path, out[3].resolved_path);
+    let mut named = out[2].candidates.clone();
+    named.sort();
+    assert_eq!(named, [files[0], files[2], files[1]]);
+    i.files.pop();
+    let out = resolve_references(&i);
+    assert_eq!(out[1].resolved_path.as_deref(), Some(files[0]));
+}
+
+#[test]
+fn a_shared_note_name_warns_only_when_the_page_does_not_settle_it() {
+    use crate::content_graph::ContentGraph;
+    use crate::resolve::fuzzy_path::{resolve_wikilink_warned, ResolvedRef};
+    let ask = |files: &[&str], reference: &str, from: &str| {
+        let (found, warning) = resolve_wikilink_warned(reference, &ContentGraph::from_paths(files), from);
+        (match found { ResolvedRef::Found(path) => Some(path), ResolvedRef::Unresolved => None }, warning)
+    };
+    // One file per language: each page shows its own, with nothing to say.
+    let langs = ["index.md", "work/x.md", "zh-hans/index.md", "zh-hans/work/x.md"];
+    assert_eq!(ask(&langs, "x", "index.md"), (Some("work/x.md".into()), None));
+    assert_eq!(ask(&langs, "x", "zh-hans/index.md"), (Some("zh-hans/work/x.md".into()), None));
+    // Beside the page is settled too; two elsewhere are not.
+    let two = ["a/p.md", "a/x.md", "b/x.md", "c/p.md"];
+    assert_eq!(ask(&two, "x", "a/p.md"), (Some("a/x.md".into()), None));
+    let (found, warning) = ask(&two, "x", "c/p.md");
+    assert_eq!(found.as_deref(), Some("a/x.md"));
+    let warning = warning.unwrap();
+    assert!(warning.contains("not b/x.md") && warning.contains("[[/a/x.md]]"), "{warning}");
+    // A file beside the page that is not the written path does not hide the ones that are.
+    let (found, warning) = ask(&["x/a/plan.md", "y/a/plan.md", "z/p.md", "z/plan.md"], "a/plan", "z/p.md");
+    assert_eq!(found.as_deref(), Some("x/a/plan.md"));
+    assert!(warning.unwrap().contains("not y/a/plan.md"));
+    // A bare name means a note before a folder's own page.
+    assert_eq!(ask(&["a/p.md", "a/plan/index.md", "b/plan.md"], "plan", "a/p.md").0.as_deref(), Some("b/plan.md"));
+}
+
+#[test]
+fn a_path_from_a_vault_above_the_site_drops_only_folders_the_site_lacks() {
+    use crate::content_graph::{recorded, ContentGraph};
+    use crate::resolve::fuzzy_path::{resolve_wikilink, resolve_wikilink_warned, ResolvedRef};
+    let site = ContentGraph::from_paths(&["index.md", "work/x.md", "zh-hans/index.md"]);
+    let (found, warning) = resolve_wikilink_warned("vault/work/x", &site, "index.md");
+    assert_eq!(found, ResolvedRef::Found("work/x.md".into()));
+    assert!(warning.unwrap().contains("no folder vault"));
+    for broken in ["/vault/work/x", "./vault/work/x", "../vault/x", "vault/work/y"] {
+        assert_eq!(resolve_wikilink(broken, &site, "index.md"), ResolvedRef::Unresolved, "{broken}");
+    }
+    let (_, reads) = recorded(|| resolve_wikilink("vault/work/x", &site, "index.md"));
+    let grown = ContentGraph::from_paths(&["index.md", "vault/other.md", "work/x.md", "zh-hans/index.md"]);
+    assert!(reads.iter().any(|r| !r.holds(&grown)), "a new top folder asks again");
+    let (found, reads) = recorded(|| resolve_wikilink("vault/work/x", &grown, "index.md"));
+    assert_eq!(found, ResolvedRef::Found("work/x.md".into()));
+    assert!(reads.iter().any(|r| !r.holds(&site)), "a top folder that goes away asks again");
+}
+
+#[test]
+fn a_path_whose_folder_is_out_of_date_shows_the_nearest_note_of_that_name() {
+    use crate::content_graph::{recorded, ContentGraph};
+    use crate::resolve::fuzzy_path::{resolve_wikilink, resolve_wikilink_warned, ResolvedRef};
+    let files = ["index.md", "About.md", "New/Moved.md", "Old/Stay.md", "notes/p.md",
+        "work/plan.md", "zh-hans/work/plan.md", "zh-hant/work/plan.md"];
+    let site = ContentGraph::from_paths(&files);
+    for (written, shown) in [("Old/Moved", "New/Moved.md"), ("Old/Moved.md", "New/Moved.md"),
+        ("Vault/Moved", "New/Moved.md"), ("Vault/About", "About.md")] {
+        let (found, warning) = resolve_wikilink_warned(written, &site, "notes/p.md");
+        assert_eq!(found, ResolvedRef::Found(shown.into()), "{written}");
+        assert!(warning.unwrap().contains(&format!("[[/{shown}]]")), "{written}");
+        for is_embed in [false, true] {
+            let mut i = input(&files, "notes/p.md", &[(written, is_embed)]);
+            i.targets[0].is_wiki = true;
+            let out = resolve_references(&i);
+            assert_eq!(out[0].resolved_path.as_deref(), Some(shown), "{written}");
+            assert_eq!(out[0].candidates, [shown], "{written}");
+        }
+    }
+    // Several have the name: the one the bare name shows, and the others are named.
+    for (from, shown) in [("notes/p.md", "work/plan.md"), ("zh-hans/p.md", "zh-hans/work/plan.md"), ("zh-hant/work/p.md", "zh-hant/work/plan.md")] {
+        let (found, warning) = resolve_wikilink_warned("Old/plan", &site, from);
+        assert_eq!(found, ResolvedRef::Found(shown.into()), "{from}");
+        assert_eq!(found, resolve_wikilink("plan", &site, from), "{from}");
+        let warning = warning.unwrap();
+        assert!(files[5..].iter().all(|file| warning.contains(file)), "{warning}");
+        for is_embed in [false, true] {
+            let mut i = input(&files, from, &[("Old/plan", is_embed)]);
+            i.targets[0].is_wiki = true;
+            let out = resolve_references(&i);
+            assert_eq!(out[0].resolved_path.as_deref(), Some(shown), "{from}");
+            assert_eq!((out[0].candidates[0].as_str(), out[0].candidates.len()), (shown, 3), "{from}");
+        }
+    }
+    for blank in ["Old/Nobody", "/Old/Moved", "./Old/Moved", "../Old/Moved"] {
+        assert_eq!(resolve_wikilink_warned(blank, &site, "notes/p.md"), (ResolvedRef::Unresolved, None), "{blank}");
+    }
+    let (_, reads) = recorded(|| resolve_wikilink("Old/Moved", &site, "notes/p.md"));
+    let twin = ContentGraph::from_paths(&["New/Moved.md", "Other/Moved.md", "Old/Stay.md", "notes/p.md"]);
+    assert!(reads.iter().any(|r| !r.holds(&twin)), "a second note of that name asks again");
 }

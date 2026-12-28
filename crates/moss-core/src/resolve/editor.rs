@@ -43,6 +43,30 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
             Some(graph) => graph,
             None => { loose = files::scope_graph(&input.files, input.scope, &input.from_source, &norm); &loose }
         };
+        if target.is_wiki {
+            let written = norm.split('|').next().unwrap_or(&norm).trim();
+            let (file, suffix) = super::fuzzy_path::split_url_path(written);
+            // A rooted link that names no source is an address, looked up below as any other.
+            let note = super::fuzzy_path::wiki_note(file, assets, &input.from_source)
+                .filter(|note| note.file.is_some() || target.is_embed || !file.starts_with('/'));
+            if let Some(note) = note {
+                let suffix = crate::ast::resolve_urls::slug_wikilink_suffix(suffix);
+                let anchor = suffix.split_once('#').map(|(_, fragment)| fragment.to_owned());
+                let mut out = EditorReferenceResolution {
+                    target: target.text.clone(), is_embed: target.is_embed, kind: ReferenceKind::NotFound,
+                    resolved: None, url: None, anchor: anchor.clone(), resolved_path: None,
+                    message: None, candidates: note.choices(),
+                };
+                if let Some(path) = note.file {
+                    out.kind = if target.is_embed { ReferenceKind::Transclusion } else {
+                        out.url = article_index.as_ref().and_then(|idx| idx.by_source.get(&path)).map(|url| format!("{url}{suffix}"));
+                        ReferenceKind::Link { anchor }
+                    };
+                    out.resolved_path = Some(path);
+                }
+                return out;
+            }
+        }
         let pages = FolderPages(assets);
         let urls: &dyn UrlIndex = article_index.as_ref().map_or(&pages as &dyn UrlIndex, |idx| idx);
         let resolved = classify_reference(&norm, &input.from_source, target.is_embed,

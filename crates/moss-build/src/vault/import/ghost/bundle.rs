@@ -70,7 +70,9 @@ impl Bundle {
         } else {
             let path = fs::canonicalize(self.root.join(name)).map_err(|e| e.to_string())?;
             if !path.starts_with(&self.root) { return Err("Export entry leaves its directory".into()); }
-            fs::File::open(path).map_err(|e| e.to_string())?.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?; // allow:raw_read an export the person handed to the import, read once outside any site folder
+            let file = fs::File::open(path).map_err(|e| e.to_string())?; // allow:raw_read the supplied export outside the site folder
+            if file.metadata().map_err(|e| e.to_string())?.len() > MAX_FILE { return Err("Export entry exceeds size limit".into()); }
+            file.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         }
         if bytes.len() as u64 > MAX_FILE { return Err("Export entry exceeds size limit".into()); }
         Ok(Some(bytes))

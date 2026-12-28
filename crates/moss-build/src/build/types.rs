@@ -9,6 +9,7 @@ use specta::Type;
 
 // SeriesField moved to moss-core. Re-exported for backward compat.
 pub use moss_core::frontmatter_typed::SeriesField;
+pub use crate::build::scan::sort_inference::UnlinkedFolder;
 pub use crate::build::render::{DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, SourceRevision, SourceSpan};
 
 /// Validated event facts shared by page metadata, listings and calendar files.
@@ -60,6 +61,19 @@ impl EventFields {
 pub use moss_core::page::card::SectionAccent;
 
 pub use moss_core::page::card::TermCardFacts;
+
+/// What a parsed page's markup places in frames: paths as written, resolved
+/// from the site root. The frames the cover chain picks come later, from the
+/// whole build.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PicturePlaces {
+    /// The opening hero's pictures, one per slide.
+    pub hero: Vec<String>,
+    /// The width over height of the hero's desktop frame: its box, or the cap an author set.
+    pub hero_ratio: f64,
+    /// Every picture in a grid's cells.
+    pub cells: Vec<String>,
+}
 
 /// Parsed markdown document with frontmatter and content.
 ///
@@ -637,6 +651,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub hero_overlay_text: Option<String>,
+    /// The pictures the page's own markup places in frames the cover chain does
+    /// not name: its opening hero and its grid cells.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub picture_places: PicturePlaces,
     /// The sources of the page's cited quotations, one per distinct address,
     /// in page order. Feeds the JSON-LD `citation` list.
     #[serde(skip)]
@@ -909,6 +928,7 @@ impl ParsedDocument {
             opening_heading: full.opening_heading.clone(),
             body_cover_path: full.body_cover_path.clone(),
             body_cover_candidates: full.body_cover_candidates.clone(),
+            picture_places: full.picture_places.clone(),
             body_claims_eager: full.body_claims_eager,
             lists_folders: full.lists_folders,
             has_own_map_embed: full.has_own_map_embed,

@@ -149,3 +149,10 @@ fn a_sort_list_naming_the_page_still_matches_its_folder() {
     let name = |is_folder, path: &'static str| moss_core::sort::order_match_name(is_folder, Some(path), "about/index.html", "About");
     assert_eq!(name(false, "About.md"), name(true, "About/About.md"));
 }
+
+#[test]
+fn a_new_note_needs_a_unique_suffix_even_beside_its_author() {
+    let files = ["notes/Idea.md", "other/Idea.md", "sub/notes/Idea.md"].map(String::from);
+    assert_eq!(shortest_spelling(&files[..2], "notes/index.md", &files[0], false).as_deref(), Some("notes/Idea"));
+    assert_eq!(shortest_spelling(&files, "notes/index.md", &files[0], false).as_deref(), Some("/notes/Idea.md"));
+}

@@ -83,15 +83,28 @@ pub fn link_completions(
         .collect()
 }
 
-/// Rank the headings of one project-relative page against `prefix`. Reads the
-/// file path-guarded, waiting briefly for one still in the cloud, so it
-/// **blocks**; a missing or unreadable file yields no rows.
+/// A wiki heading names a note as written, or the current file for `[[#`.
+/// Only a selected project-relative source reaches the guarded file read.
 pub fn heading_completions(
     project_path: &str,
-    relative_page: &str,
+    from_file: &str,
+    page: &str,
     syntax: LinkSyntax,
     prefix: &str,
+    scope: EditorScope,
 ) -> Result<Vec<WikilinkCompletion>, String> {
+    let from = rel_to_root(Path::new(from_file), Path::new(project_path));
+    let note;
+    let relative_page = if !matches!(syntax, LinkSyntax::Wikilink | LinkSyntax::Embed) {
+        page
+    } else if page.is_empty() {
+        &from
+    } else {
+        let names = names_of(&scoped_targets(project_path, scope));
+        note = moss_core::resolve::fuzzy_path::wiki_note(page, &names, &from).and_then(|note| note.file);
+        let Some(file) = note.as_deref() else { return Ok(Vec::new()) };
+        file
+    };
     let targets = heading_targets(project_path, relative_page)?;
     let ctx = InsertCtx { syntax, prefix, from_rel: relative_page, names: None };
     Ok(rank_completions(&targets, &ctx)

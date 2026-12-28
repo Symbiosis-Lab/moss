@@ -7,9 +7,7 @@
 
 use rquickjs::allocator::{Allocator, RustAllocator};
 use std::cell::Cell;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Budgets {
@@ -34,27 +32,6 @@ thread_local! {
     /// compares it across what it ran, so a refusal is never blamed on code
     /// that ran later.
     static REFUSALS: Cell<u64> = const { Cell::new(0) };
-    /// Woken by a pause trip. Code resumed after an `await` that is stopped never
-    /// settles its promise, so its hook learns of the stop only by being polled.
-    static TRIPPED: Rc<Notify> = Rc::new(Notify::new());
-}
-
-/// `fut`, polled again whenever the pause limit stops code, so a hook whose
-/// code was stopped after an `await` sees the stop instead of waiting forever.
-/// Every waiting hook is polled; only the stopped one holds the interrupt.
-pub(crate) async fn polled_again_on_trips<F: std::future::Future>(fut: F) -> F::Output {
-    let trips = TRIPPED.with(Rc::clone);
-    let mut fut = std::pin::pin!(fut);
-    loop {
-        let tripped = trips.notified();
-        let mut tripped = std::pin::pin!(tripped);
-        tripped.as_mut().enable();
-        tokio::select! {
-            biased;
-            r = &mut fut => return r,
-            _ = tripped => {}
-        }
-    }
 }
 
 /// Control is back in moss: whatever JS runs next starts a fresh slice.
@@ -75,7 +52,6 @@ pub(crate) fn over_pause(limit: Duration) -> bool {
         return false;
     }
     TRIPS.with(|t| t.set(t.get() + 1));
-    TRIPPED.with(|n| n.notify_waiters());
     paused();
     true
 }
@@ -84,8 +60,8 @@ pub(crate) fn trips() -> u64 {
     TRIPS.with(Cell::get)
 }
 
-/// Whether `thrown` is moss's interrupt. Plugin code can neither catch nor
-/// throw one, so only the code that was stopped ever fails with it.
+/// Both watchdog stops and allocation failures are uncatchable. The budget
+/// counters distinguish them, with allocation refusal taking precedence.
 pub(crate) fn is_interrupt(thrown: &rquickjs::Value<'_>) -> bool {
     // SAFETY: reads a flag on a live value's object header.
     unsafe { rquickjs::qjs::JS_IsUncatchableError(thrown.as_raw()) }
@@ -272,6 +248,56 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_shared_context_stop_leaves_both_outcomes_unknown() {
+        let engine = engine();
+        let bundle = r#"var P = {
+            async publish_copy() { globalThis.started = true; await new Promise(() => {}); },
+            async find_copy() {
+                while (!globalThis.started) await new Promise(r => setTimeout(r, 10));
+                await null;
+                while (true) {}
+            }
+        };"#;
+        let call = |hook| engine.dispatch_hook_raw("p", bundle, "P", hook, "{}", "", "");
+        let (send, lookup) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(call("publish_copy"), call("find_copy"))
+        }).await.unwrap();
+        for result in [send, lookup] {
+            assert!(result.unwrap_err().contains("outcome unknown"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_parked_call_survives_its_plugins_other_job_stopping() {
+        let engine = engine();
+        let bundle = r#"var P = {
+            async publish_copy() {
+                globalThis.sent = (globalThis.sent || 0) + 1;
+                await new Promise(r => setTimeout(r, 100));
+                return { sent: globalThis.sent };
+            },
+            async find_copy() {
+                while (!globalThis.sent) await new Promise(r => setTimeout(r, 10));
+                await null;
+                while (true) {}
+            }
+        };"#;
+        for reverse in [false, true] {
+            let call = |hook| engine.dispatch_hook_raw("p", bundle, "P", hook, "{}", "", "");
+            let (send, lookup) = tokio::time::timeout(Duration::from_secs(5), async {
+                if reverse {
+                    let (lookup, send) = tokio::join!(call("find_copy"), call("publish_copy"));
+                    (send, lookup)
+                } else {
+                    tokio::join!(call("publish_copy"), call("find_copy"))
+                }
+            }).await.unwrap();
+            assert_eq!(send.unwrap(), r#"{"sent":1}"#);
+            assert!(lookup.unwrap_err().contains("outcome unknown"));
+        }
+    }
+
     /// A cancel stops spinning code through the same interrupt as a pause, so
     /// another plugin's stop during the cancelled hook's run must not make it
     /// report a pause. `hold` keeps the engine thread busy while the other two
@@ -318,8 +344,9 @@ mod tests {
         let grow = "const kept = []; for (;;) kept.push(new Array(4096).fill(1));";
         assert_eq!(run(&engine, "a", grow).await.unwrap_err(), memory_message("a", memory), "a local the throw frees");
         assert!(fresh(&engine, "b", "").await, "a refusal restarts every plugin");
-        run(&engine, "a", &format!("try {{ {grow} }} catch {{}} return {{}};")).await.unwrap();
-        assert!(fresh(&engine, "b", "").await, "even one the plugin caught");
+        // QuickJS makes internal allocation failures uncatchable, even inside try.
+        assert_eq!(run(&engine, "a", &format!("try {{ {grow} }} catch {{}} return {{}};")).await.unwrap_err(), memory_message("a", memory));
+        assert!(fresh(&engine, "b", "").await, "even when the plugin tries to catch it");
         run(&engine, "t", &format!("setTimeout(() => {{ {grow} }}, 0); return {{}};")).await.unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(run(&engine, "q", "throw new Error('its own');").await.unwrap_err(), "hook process error: Error: its own");

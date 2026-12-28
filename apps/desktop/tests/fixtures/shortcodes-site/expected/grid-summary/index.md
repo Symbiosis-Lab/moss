@@ -2,6 +2,8 @@
 title: Hand-Picked Summary Cards
 ---
 
+[Shortcodes Demo](../index.md) · [Buttons Shortcode](../buttons/index.md) · [Gallery Shortcode](../gallery/index.md) · [Grid Use Cases](../grid-test/index.md) · [Hand-Picked Grid Cards](../grid-cards/index.md) · Hand-Picked Summary Cards · [Hero Shortcode](../hero/index.md) · [Named-Class Fenced Divs](../fenced-divs/index.md) · [Nested Shortcodes](../nested/index.md) · [Table of Contents Shortcode](../toc-demo/index.md)
+
 # Hand-Picked Summary Cards
 
 `:::grid {.summary}` renders a hand-picked set of pages as SUMMARY cards — the same full-measure rows a folder listing with `children_style: summary` emits, through the same card emitter and the same `.moss-cards[data-layout="list"]` container. The cells stay in the author's order: no sort, no folder/article separation, no year grouping, no "More →" link.

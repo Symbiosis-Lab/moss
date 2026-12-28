@@ -305,7 +305,7 @@ export interface HostIdentityLineInput {
  * The Host row's caption — the account. Composition per state:
  *   verified          → "{email}"   (only once deployed)
  *   revoked           → "{email} · signed out · sign in to {url}"
- *   reconcile_failed  → "Couldn't reach seta · retry (Ns)"
+ *   reconcile_failed  → "Couldn't reach moss · retry (Ns)"
  * The sign-in affordance needs a moss-hosted site (site_id + site URL),
  * same rule as the old Email row. Returns null when there is nothing to say.
  */

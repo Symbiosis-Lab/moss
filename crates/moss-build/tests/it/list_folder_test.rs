@@ -12,7 +12,7 @@ fn attr(html: &str, css: &str, name: &str) -> Vec<String> {
 #[test]
 fn a_listing_names_its_folder_where_it_lives_and_where_it_is_embedded() {
     let site = Site::new(&[
-        ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[reading/|style:summary]]\n\n:::grid 2\n[[Older Essay]]\n+++\n[[Newer Essay]]\n:::\n"),
+        ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[reading/|style:summary]]\n\n:::grid 2\n[[older]]\n+++\n[[newer]]\n:::\n"),
         ("reading/index.md", "---\ntitle: Reading\n---\n"),
         ("reading/older.md", "---\ntitle: Older Essay\ndate: 2021-03-04\n---\n\nText.\n"),
         ("reading/newer.md", "---\ntitle: Newer Essay\ndate: 2024-05-06\n---\n\nText.\n"),
@@ -23,7 +23,7 @@ fn a_listing_names_its_folder_where_it_lives_and_where_it_is_embedded() {
     assert_eq!(attr(&own, "body", "data-path"), ["/reading/"], "the same form as the folder's own address");
 
     let home = site.html("index.html");
-    assert!(home.contains("moss-grid-card"), "the hand-picked grid is drawn");
+    assert_eq!(attr(&home, ".moss-grid .moss-card", "data-source-file"), ["reading/older.md", "reading/newer.md"]);
     assert_eq!(attr(&home, "[data-list-folder]", "data-list-folder"), ["/reading/"], "only the embed names a folder, not the hand-picked grid");
 }
 

@@ -18,6 +18,7 @@ declare function nodeTouchesSelection(state: EditorState, from: number, to: numb
 //#region src/cm6/cm-link-extract.d.ts
 
 interface ExtractedTarget {
+  wiki?: boolean;
   /** The link target text (URL path or wikilink page name). */
   target: string;
   /** Start offset of the target text in the document (inclusive). */
@@ -54,6 +55,7 @@ declare function extractLinkTargets(state: EditorState): ExtractedTarget[];
  */
 declare function isEmbedNode(name: string): boolean;
 interface ImageTarget {
+  wiki?: boolean;
   /** The resolved asset reference: a URL path or a wikilink filename. */
   target: string;
   /** Start offset of the target span in the document (inclusive). */
@@ -347,6 +349,12 @@ interface ShortcodeBlockInfo {
   attrs: string;
   closeFrom: number;
   arity: number;
+  /** How many blocks enclose it, itself included: the outermost is 1. Its rail place; the stylesheet caps how many rails draw. */
+  depth: number;
+  /** How many named blocks enclose it, itself included. A nameless block (`::: {.row}`) has a rail and no shading of its own. */
+  shade: number;
+  /** The depth of the innermost named block around it, itself included, or 0: the rail its shading starts at. */
+  shadeFrom: number;
   children: ShortcodeBlockInfo[];
 }
 /** The margin run of a paired fence: an opening fence's colons, a closing fence whole. `depth` is the nesting depth (1 outermost). */
@@ -384,6 +392,8 @@ declare const shortcodeBlocksIn: (state: EditorState, tree: Tree) => ShortcodeBl
 declare const shortcodeFences: (state: EditorState) => readonly ShortcodeFence[];
 /** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
 declare const shortcodeDividers: (state: EditorState) => readonly ShortcodeDivider[];
+/** The start of every line of `block`, its fences included. */
+declare function blockLineStarts(state: EditorState, block: ShortcodeBlockInfo): number[];
 /** Flatten a block tree to a document-ordered list (parent before children). */
 declare function flattenBlocks(blocks: ShortcodeBlockInfo[]): ShortcodeBlockInfo[];
 /**
@@ -456,6 +466,14 @@ interface ShortcodeBlockOptions {
 }
 declare function shortcodeBlockExtension(opts?: ShortcodeBlockOptions): Extension;
 //#endregion
+//#region src/cm6/cm-shortcode-caret-rail.d.ts
+/** Needs `shortcodeBlockField` installed before it. */
+declare const shortcodeCaretRail: Extension;
+//#endregion
+//#region src/cm6/cm-shortcode-pick.d.ts
+/** Needs `shortcodeBlockField` installed before it. */
+declare const shortcodePick: Extension;
+//#endregion
 //#region src/cm6/cm-link-clickable.d.ts
 interface EditorReferenceResolution {
   /** The original reference text that was classified. */
@@ -486,9 +504,9 @@ interface EditorReferenceResolution {
   /** For Ambiguous: all candidate paths. */
   candidates: string[];
 }
-/** The (text, is_embed)-keyed lookup a host's reference cache exposes. */
+/** The syntax-aware lookup a host's reference cache exposes. */
 interface ReferenceCacheRead {
-  get(text: string, isEmbed: boolean): EditorReferenceResolution | undefined;
+  get(text: string, isEmbed: boolean, wiki?: boolean): EditorReferenceResolution | undefined;
 }
 /**
  * `cm-link-clickable` on every link NODE and every EMBED node — the class the
@@ -713,4 +731,4 @@ declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: Edit
 /** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
 declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeDivider, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, parsePixelSize, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe, withoutPixelSize };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeDivider, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, blockLineStarts, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, parsePixelSize, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeCaretRail, shortcodeDividers, shortcodeFences, shortcodePick, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe, withoutPixelSize };

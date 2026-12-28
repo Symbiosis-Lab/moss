@@ -84,6 +84,8 @@ impl Seta {
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }
+                } else if path.ends_with("/manifest") {
+                    ("200 OK", r#"{"files":{}}"#.to_string())
                 } else if path.ends_with("/generation") {
                     let (code, json) = g.lock().unwrap().pop_front().unwrap_or(("404 Not Found", "{}"));
                     (code, json.to_string())
@@ -449,7 +451,7 @@ async fn a_folder_not_signed_in_to_its_site_is_signed_in_by_email() {
     let identity = crate::identity::Identity::load_for_signing(folder.dir.path()).unwrap();
     let client = crate::seta::client::MossSetaClient::for_environment(&identity, &crate::build::site_config::resolve_environment(&folder.dir.path().to_string_lossy()));
     let sync = || async {
-        client.open_deploy("my-site", &Default::default(), &Default::default(), false, None, &[], &Default::default()).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
+        client.open_deploy("my-site", &Default::default(), &Default::default(), false, None, &[], &Default::default(), None).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
     };
 
     let err = sync().await.expect_err("not signed in");

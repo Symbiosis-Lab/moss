@@ -26,6 +26,7 @@ import { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 
 export interface ExtractedTarget {
+  wiki?: boolean;
   /** The link target text (URL path or wikilink page name). */
   target: string;
   /** Start offset of the target text in the document (inclusive). */
@@ -121,11 +122,8 @@ export function extractLinkTargets(state: EditorState): ExtractedTarget[] {
             closeMark != null &&
             state.doc.sliceString(targetNode.to, labelFrom) === '|' &&
             labelFrom < closeMark.from;
-          if (hasAlias && closeMark) {
-            results.push({ target, from: labelFrom, to: closeMark.from, nodeFrom: node.from, nodeTo: node.to });
-          } else {
-            results.push({ target, from: targetNode.from, to: targetNode.to, nodeFrom: node.from, nodeTo: node.to });
-          }
+          const visible = hasAlias && closeMark ? { from: labelFrom, to: closeMark.from } : targetNode;
+          results.push({ target, wiki: true, ...visible, nodeFrom: node.from, nodeTo: node.to });
         }
         return false; // stop descending
       }

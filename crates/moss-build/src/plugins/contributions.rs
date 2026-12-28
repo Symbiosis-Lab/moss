@@ -22,6 +22,7 @@ pub mod listing_style;
 pub mod provider;
 pub mod platform;
 pub mod public_data;
+pub mod live_settings;
 pub mod site_action;
 pub mod site_settings;
 pub mod settings;

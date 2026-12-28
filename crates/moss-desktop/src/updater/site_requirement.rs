@@ -29,7 +29,7 @@ pub fn check_on_open(app: &tauri::AppHandle, folder: &str) {
         }
         let needed = match &unmet {
             Unmet::Needs { version, .. } => Some(version.clone()),
-            Unmet::SchemaAhead { .. } => None,
+            Unmet::SchemaAhead { .. } | Unmet::UnreadableFloor { .. } => None,
         };
         log::info!("[Update] {folder} needs a newer moss ({unmet}); checking now");
         let outcome = super::check_for_updates_background(&app).await;

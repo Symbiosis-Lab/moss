@@ -1152,7 +1152,7 @@ mod tests {
 /// under `task`, carrying advisories and nothing else, its message the first
 /// advisory's text. `None` when there is nothing to say, so every caller can
 /// build its list unconditionally and hand it over.
-fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
+pub(crate) fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
     let message = advisories.first()?.what.clone();
     Some(PipelineEvent::BackgroundProgress {
         task: task.into(),
@@ -1278,31 +1278,33 @@ pub fn report_moss_requirement(
     if let Some(unmet) = &unmet {
         crate::build::cli_output::log_warn_problem!(target: "config", "{unmet}");
     }
+    let running = crate::system::app_version();
+    let needs_action = |what| {
+        advisory_event(
+            "config",
+            vec![Advisory {
+                scope: Scope::Config,
+                severity: Severity::NeedsAction,
+                item: None,
+                what,
+                action: Action::None,
+            }],
+        )
+    };
     let event = match unmet {
         Some(Unmet::SchemaAhead { found }) => make_config_version_ahead_advisory(found),
-        Some(Unmet::Needs { version, by }) => {
-            let running = crate::system::app_version();
-            let what = match by {
-                NeededBy::Site => crate::infra::app_advisory::fmt(
-                    "site_needs_newer_moss",
-                    &[("needed", &version), ("running", running)],
-                ),
-                NeededBy::Plugin(plugin) => crate::infra::app_advisory::fmt(
-                    "plugin_needs_newer_moss",
-                    &[("plugin", &plugin), ("needed", &version), ("running", running)],
-                ),
-            };
-            advisory_event(
-                "config",
-                vec![Advisory {
-                    scope: Scope::Config,
-                    severity: Severity::NeedsAction,
-                    item: None,
-                    what,
-                    action: Action::None,
-                }],
-            )
-        }
+        Some(Unmet::Needs { version, by: NeededBy::Site }) => needs_action(crate::infra::app_advisory::fmt(
+            "site_needs_newer_moss",
+            &[("needed", &version), ("running", running)],
+        )),
+        Some(Unmet::Needs { version, by: NeededBy::Plugin(plugin) }) => needs_action(crate::infra::app_advisory::fmt(
+            "plugin_needs_newer_moss",
+            &[("plugin", &plugin), ("needed", &version), ("running", running)],
+        )),
+        Some(Unmet::UnreadableFloor { floor, plugin }) => needs_action(crate::infra::app_advisory::fmt(
+            "plugin_floor_unreadable",
+            &[("plugin", &plugin), ("floor", &floor)],
+        )),
         // The check ran (config was readable) and found nothing this build:
         // an explicit clear, so the app's per-task sweep can retire a
         // fixed-and-rebuilt advisory instead of waiting for the folder to
@@ -1313,6 +1315,34 @@ pub fn report_moss_requirement(
         return;
     };
     reporter.report(&event);
+}
+
+/// Say each fault in config.toml, one build problem and one notice apiece. The
+/// panel tells notices of one task apart by their text, so no fault hides
+/// another. A config that could not be read clears nothing.
+pub(crate) fn report_config_faults(
+    reporter: Option<&dyn super::ports::reporter::BuildReporter>,
+    cfg: Option<&crate::config::ConfigFile>,
+    table_problems: &[String],
+) {
+    const TASK: &str = "config-faults";
+    let Some(cfg) = cfg else {
+        return;
+    };
+    let mut advisories = Vec::new();
+    for fault in cfg.warnings().iter().chain(table_problems) {
+        crate::build::cli_output::log_warn_problem!("{fault}");
+        advisories.push(Advisory {
+            scope: Scope::Config,
+            severity: Severity::NeedsAction,
+            item: None,
+            what: fault.to_string(),
+            action: Action::None,
+        });
+    }
+    if let Some(reporter) = reporter {
+        reporter.report(&advisory_event(TASK, advisories).unwrap_or_else(|| clear_tick(TASK)));
+    }
 }
 
 /// Build a `BackgroundProgress` advisory event for a config.toml a newer
@@ -1350,32 +1380,29 @@ pub fn make_config_version_ahead_advisory(found: u32) -> Option<PipelineEvent> {
 pub fn make_removed_addresses_advisory(
     removed: &[crate::build::manifest::change_set::RemovedAddress],
 ) -> PipelineEvent {
-    let lost: Vec<String> = crate::build::manifest::change_set::pending_removals(removed, None)
+    use crate::build::manifest::change_set::RemovalCause;
+    let (inbox, lost): (Vec<_>, Vec<_>) = crate::build::manifest::change_set::pending_removals(removed, None)
         .into_iter()
-        .map(|p| p.address)
-        .collect();
-    let shown = lost.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-    let list = match lost.len().saturating_sub(3) {
-        0 => shown,
-        rest => format!("{shown}, and {rest} more"),
-    };
-    advisory_event(
-        "addresses",
-        if lost.is_empty() {
-            vec![]
-        } else {
-            vec![Advisory {
+        .partition(|p| matches!(p.cause, RemovalCause::InInbox { .. }));
+    let advisories = [("inbox_pages_public", inbox), ("addresses_going_offline", lost)]
+        .into_iter()
+        .filter(|(_, pending)| !pending.is_empty())
+        .map(|(what, pending)| {
+            let shown = pending.iter().take(3).map(|p| p.address.as_str()).collect::<Vec<_>>().join(", ");
+            let list = match pending.len().saturating_sub(3) {
+                0 => shown,
+                rest => format!("{shown}, and {rest} more"),
+            };
+            Advisory {
                 scope: Scope::Config,
                 severity: Severity::NeedsAction,
                 item: None,
-                what: crate::infra::app_advisory::fmt(
-                    "addresses_going_offline",
-                    &[("list", &list)],
-                ),
+                what: crate::infra::app_advisory::fmt(what, &[("list", &list)]),
                 action: Action::None,
-            }]
-        },
-    )
+            }
+        })
+        .collect();
+    advisory_event("addresses", advisories)
     .unwrap_or_else(|| clear_tick("addresses"))
 }
 
@@ -1729,6 +1756,26 @@ mod route_tests {
     }
 
     #[test]
+    fn each_config_fault_is_its_own_notice_and_a_fixed_config_clears_them() {
+        let notices = |config: &str| {
+            let rec = RecordingReporter(std::sync::Mutex::new(Vec::new()));
+            let cfg = crate::config::ConfigFile::parse(config).unwrap();
+            report_config_faults(Some(&rec), Some(&cfg), &[]);
+            let events = rec.0.into_inner().unwrap();
+            let [PipelineEvent::BackgroundProgress { completed: true, advisories, .. }] = &events[..] else {
+                panic!("expected one completed tick, got {events:?}");
+            };
+            advisories.iter().map(|a| a.what.clone()).collect::<Vec<_>>()
+        };
+        let faults = notices("[site]\npublish_sourse = true\nai_answers = \"yes\"\n");
+        assert_eq!(faults.len(), 2, "{faults:?}");
+        for (key, change) in [("publish_sourse", "publish_source"), ("ai_answers", "true or false")] {
+            assert!(faults.iter().any(|f| f.contains(key) && f.contains("config.toml") && f.contains(change)), "{faults:?}");
+        }
+        assert!(notices("[site]\npublish_source = true\n").is_empty());
+    }
+
+    #[test]
     fn report_moss_requirement_emits_nothing_when_the_config_could_not_be_read() {
         // `cfg: None` is an UNKNOWN, not a "checked, clean" — the check did
         // not run, so it must not claim it did by emitting a clear.
@@ -1830,6 +1877,18 @@ mod removed_addresses_advisory_tests {
         assert!(found[0].what.contains("/feed.xml"), "{}", found[0].what);
         assert!(!found[0].what.contains("/gone/"), "an address the author removed is not news: {}", found[0].what);
         assert!(found[0].what.contains("moss publish --dry-run"), "{}", found[0].what);
+    }
+
+    /// A page in a form's inbox is never offered a redirect, nor listed with the pages going offline.
+    #[test]
+    fn pages_in_a_forms_inbox_are_announced_first_and_apart() {
+        let found = advisories(make_removed_addresses_advisory(&[
+            removed("about/index.html", RemovalReason::Unexplained),
+            removed("inbox/request-1/index.html", RemovalReason::InInbox),
+        ]));
+        let [inbox, lost] = &found[..] else { panic!("{found:?}") };
+        assert!(inbox.what.contains("/inbox/request-1/") && !inbox.what.contains("redirect"), "{}", inbox.what);
+        assert!(lost.what.contains("/about/") && !lost.what.contains("/inbox/"), "{}", lost.what);
     }
 
     /// Nothing to say still says so, so a fixed condition clears.

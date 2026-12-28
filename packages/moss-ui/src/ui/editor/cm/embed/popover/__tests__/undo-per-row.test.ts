@@ -53,7 +53,7 @@ describe('one undo step per popover row', () => {
     Object.defineProperty(box.parentElement!, 'clientWidth', { value: 400 });
     box.getBoundingClientRect = () => ({ width: 200 }) as DOMRect;
     Object.defineProperty(box, 'offsetWidth', { value: 200 });
-    box.querySelector('.cm-lp-image-handle')!.dispatchEvent(pointer('pointerdown', { clientX: 0 }));
+    box.querySelector('.moss-resize-handle')!.dispatchEvent(pointer('pointerdown', { clientX: 0 }));
     window.dispatchEvent(pointer('pointermove', { clientX: 40 }));
     window.dispatchEvent(pointer('pointerup', { clientX: 40 }));
     await vi.waitFor(() => expect(doc()).toContain('|60%]]'));

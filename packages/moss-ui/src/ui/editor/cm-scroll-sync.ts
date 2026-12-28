@@ -7,7 +7,8 @@
 // based sync. The anchor ID algorithm must match Rust's
 // obsidian_heading_anchor() in crates/moss-core/src/heading/anchor.rs.
 
-import { completionStatus } from '@codemirror/autocomplete';
+import { ensureSyntaxTree } from '@codemirror/language';
+import type { ParagraphSpan } from './session/editor-position';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 // ── Pure functions (tested directly) ────────────────────────────────────
@@ -249,74 +250,114 @@ export function revealLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | '
  * Room below the last line, so a jump can lift a file's last lines to
  * REVEAL_FRACTION, but only while the file already overflows the editor. A
  * file that fits gets none: the room would make it scroll, and WebKit's
- * scrollbar would narrow the measure. The room is `.moss-room-below`'s margin
+ * scrollbar would narrow the measure. The room is the part of the pane below
+ * the reveal line less the padding the content already has there, so it never
+ * outgrows a pane that shares the window with the file tree. It is written as
+ * `--moss-room-below` on the editor and read by the content's margin
  * (editor.css), so it changes neither the content's height (the test for
  * overflow) nor its width.
  */
 export const roomBelowLastLine = ViewPlugin.fromClass(class {
+  /** CodeMirror drops a resize that comes within 75 ms of its last update, so a pane resized on its own (the file tree opening) may never reach `update`. */
+  private readonly resize = new ResizeObserver(() => this.measure());
   constructor(readonly view: EditorView) {
+    this.resize.observe(view.scrollDOM);
     this.measure();
   }
   update(u: ViewUpdate): void {
     if (u.geometryChanged || u.heightChanged) this.measure();
   }
+  destroy(): void {
+    this.resize.disconnect();
+  }
   measure(): void {
     this.view.requestMeasure({
-      read: (v) => v.contentDOM.offsetHeight > v.scrollDOM.clientHeight,
-      write: (overflows, v) => { v.dom.classList.toggle('moss-room-below', overflows); },
+      read: (v) => {
+        const pane = v.scrollDOM.clientHeight;
+        return v.contentDOM.offsetHeight > pane ? Math.max(0, Math.round(pane * (1 - REVEAL_FRACTION) - v.documentPadding.bottom)) : 0;
+      },
+      write: (room, v) => {
+        const size = `${room}px`;
+        if (v.dom.style.getPropertyValue('--moss-room-below') !== size) v.dom.style.setProperty('--moss-room-below', size);
+      },
     });
   }
 });
 
-/**
- * Keep an open completion menu on screen when the page grows above the caret,
- * as a picture does when it draws late. CM6 hides a menu whose caret
- * line has left the visible part, and scrolls back to the caret only on a key:
- * its own scroll anchor is lost when a second update lands in the frame that
- * draws it. A caret the person scrolled away from is left alone.
- */
-export const menuStaysInView = ViewPlugin.fromClass(class {
-  /** The caret's height in the document when it was last visible; null with no menu, or scrolled away from. */
-  caretTop: number | null = null;
-  private gone = false;
-  constructor(readonly view: EditorView) {}
-  update(u: ViewUpdate): void {
-    if (completionStatus(u.state) === null) this.caretTop = null;
-    else this.measure();
-  }
-  measure(): void {
-    this.view.requestMeasure({
-      key: this,
-      read: (v) => {
-        const caret = v.coordsAtPos(v.state.selection.main.head);
-        const pane = v.scrollDOM.getBoundingClientRect();
-        const margins = v.state.facet(EditorView.scrollMargins).map((m) => m(v));
-        const top = pane.top + Math.max(0, ...margins.map((m) => m?.top ?? 0));
-        const bottom = pane.bottom - Math.max(0, ...margins.map((m) => m?.bottom ?? 0));
-        return caret && { top: caret.top - pane.top + v.scrollDOM.scrollTop, shown: caret.bottom > top && caret.top < bottom };
-      },
-      write: (caret) => {
-        const was = this.caretTop;
-        this.caretTop = caret?.shown ? caret.top : null;
-        if (!caret || caret.shown || was === null || Math.abs(caret.top - was) < 1) return;
-        // CM6 refuses a dispatch inside its measure.
-        queueMicrotask(() => { if (!this.gone) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); });
-      },
-    });
-  }
-  destroy(): void { this.gone = true; }
-}, { eventObservers: { scroll() { if (this.caretTop !== null) this.measure(); } } });
-
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
+
+// Use the live Markdown tree so a link destination cannot win a text match.
+// A changed paragraph or a different block at the old line gets only a caret.
+function paragraphSelection({ state }: RevealView, line: number, span: ParagraphSpan) {
+  const { block, offset, text, endLine } = span;
+  if (typeof block !== 'string' || typeof text !== 'string' || !text ||
+      !Number.isInteger(offset) || offset < 0 || !block.startsWith(text, offset)) return;
+  const mapped = paragraphProjection(state, line, endLine);
+  if (!mapped || mapped.text !== block) return;
+  // Replacing a range across a hidden link destination would break the link.
+  const anchor = mapped.positions[offset];
+  const head = mapped.positions[offset + text.length - 1] + 1;
+  if (head - anchor === text.length) return { anchor, head };
+}
+
+const words = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * The lines of the paragraph the page showed as `span.block`. The page may be
+ * older than the document, so its line can hold something else by now: then the
+ * only paragraph with the same words wins. None or several: the page's own line.
+ */
+function paragraphLines({ state }: RevealView, line: number, span: ParagraphSpan): { line: number; endLine: number } {
+  const asked = { line, endLine: span.endLine };
+  const block = typeof span.block === 'string' ? words(span.block) : '';
+  const holds = (at: typeof asked) => words(paragraphProjection(state, at.line, at.endLine)?.text ?? '') === block;
+  if (!block || holds(asked)) return asked;
+  const found: typeof asked[] = [];
+  ensureSyntaxTree(state, state.doc.length, 50)?.iterate({ enter(node) {
+    if (node.name !== 'Paragraph') return;
+    const at = { line: state.doc.lineAt(node.from).number, endLine: state.doc.lineAt(node.to).number };
+    if (holds(at)) found.push(at);
+  } });
+  return found.length === 1 ? found[0] : asked;
+}
+
+/** Visible paragraph text and the absolute source position of each UTF-16 unit. */
+export function paragraphProjection(state: EditorView['state'], line: number, endLine: number) {
+  const { doc } = state;
+  if (!Number.isInteger(line) || line < 1 || !Number.isInteger(endLine) || endLine < line || endLine > doc.lines) return;
+  const from = doc.line(line).from;
+  const to = doc.line(endLine).to;
+  const tree = ensureSyntaxTree(state, to, 50);
+  if (!tree) return;
+  let node: typeof tree.topNode | null = tree.resolve(from, 1);
+  while (node && node.name !== 'Paragraph') node = node.parent;
+  if (!node || node.from !== from || node.to !== to) return;
+  const positions: number[] = [];
+  let start = from;
+  function append(until: number) {
+    for (; start < until; start++) positions.push(start);
+  }
+  tree.iterate({ from, to, enter(part) {
+    if (!['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'LinkMark', 'URL', 'LinkTitle'].includes(part.name)) return;
+    append(part.from);
+    start = part.to;
+  } });
+  append(to);
+  const source = doc.sliceString(from, to);
+  return { text: positions.map(pos => source[pos - from]).join(''), positions };
+}
 
 /**
  * Put the caret at the start of a 1-based line and reveal it: the jump from
  * the preview (double click, the right-click rows, Style rule).
  */
-export function gotoLine(view: RevealView, lineNumber: number, focus = true): void {
+export function gotoLine(view: RevealView, pageLine: number, focus = true, span?: ParagraphSpan): void {
+  const at = span && { ...span, ...paragraphLines(view, pageLine, span) };
+  const lineNumber = at?.line ?? pageLine;
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
-  view.dispatch({ selection: { anchor: view.state.doc.line(clampedLine).from } });
-  revealLine(view, clampedLine);
+  const selection = at && clampedLine === lineNumber ? paragraphSelection(view, lineNumber, at) : undefined;
+  view.dispatch({ selection: selection ?? { anchor: view.state.doc.line(clampedLine).from } });
+  revealLine(view, selection ? view.state.doc.lineAt(selection.anchor).number : clampedLine);
   if (focus) view.focus();
 }
 
@@ -449,7 +490,7 @@ const MD_MARKERS = /\*{1,2}|~~|`/g;
 
 /**
  * Search for `text` near the given source line range and select it in the editor.
- * Falls back to gotoLine(startLine) if text is not found.
+ * Keep focus in the preview. A delayed selection must not close its context menu.
  *
  * @param view - The CM6 EditorView instance
  * @param startLine - 1-based start line (from data-source-line)
@@ -501,7 +542,6 @@ export function selectTextNearLine(
     view.dispatch({ selection: { anchor: line.from, head: line.from } });
     revealLine(view, fromLine);
   }
-  view.focus();
 }
 
 /**

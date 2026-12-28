@@ -686,7 +686,7 @@ pub async fn resume_publish_verification(
     let config = crate::domain::config::get_domain_config(&folder_path)?;
     // moss hosting resumes via its own fire-and-forget burst below.
     if let Some(session) = crate::infra::folder_state::session_for(std::path::Path::new(&folder_path)) {
-        crate::deploy::app_seam::resume_moss_verification(&app, &session, &folder_path, &config);
+        crate::deploy::app_seam::resume_moss_verification(&app, &session);
     }
 
     let (generation, already_live) = match verify::pending_verification(&config) {

@@ -149,13 +149,21 @@ pub fn nav_bar_pages<'a, P: SitePage>(pages: &'a [P], lang: Language, edition: &
         .collect()
 }
 
-/// One header entry: its link or group, and what the listing sort reads of the
-/// page (or term kind) behind it.
+/// One header entry: where it goes, what it says, and what the listing sort
+/// reads of the page (or term kind) behind it. The HTML bar and anything else
+/// that lists the site's menu are drawn from this.
 pub struct NavItem<'a> {
     pub order: Option<i32>,
     /// Plain-text label shown for the entry.
     pub label: &'a str,
-    pub html: String,
+    pub link: NavLink,
+    pub current: NavCurrent,
+    /// The entries of the header pages inside this folder entry.
+    pub children: Vec<NavItem<'a>>,
+    /// The number that ties a group's button to its list.
+    group: usize,
+    cta: bool,
+    source: Option<&'a str>,
     sort_label: &'a str,
     date: Option<&'a str>,
     url_path: String,
@@ -164,19 +172,130 @@ pub struct NavItem<'a> {
     is_folder: bool,
 }
 
+/// An entry's target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavLink {
+    /// A page of the site, at its address from the root, written as it is.
+    Page(String),
+    /// An `external_url:` or a term kind's root, escaped in HTML.
+    Address(String),
+}
+
+impl NavLink {
+    pub fn href(&self) -> &str {
+        match self {
+            NavLink::Page(href) | NavLink::Address(href) => href,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavCurrent {
+    No,
+    /// The entry is the page being drawn.
+    Page,
+    /// The page being drawn is inside the entry's folder.
+    Section,
+}
+
 impl<'a> NavItem<'a> {
-    fn page<P: SitePage + ?Sized>(page: &'a P, html: String) -> Self {
+    fn page<P: SitePage + ?Sized>(page: &'a P, link: NavLink, current: NavCurrent) -> Self {
         Self {
-            order: page.order(), label: page.nav_text(), html, sort_label: page.label(), date: page.date(),
+            order: page.order(), label: page.nav_text(), link, current, children: Vec::new(), group: 0,
+            cta: page.nav_cta(), source: page.source_path(), sort_label: page.label(), date: page.date(),
             url_path: page.url_path().to_string(), stem: page.clean_stem(), match_name: page.order_match_name(),
             is_folder: page.is_folder_index(),
         }
     }
 
     /// The entry of a term kind's root, which no page backs: a folder with no date.
-    pub fn term(key: &'a str, label: &'a str, order: Option<i32>, html: String) -> Self {
-        Self { order, label, html, sort_label: label, date: None, url_path: format!("{key}/index.html"), stem: key, match_name: key, is_folder: true }
+    pub fn term(key: &'a str, label: &'a str, order: Option<i32>, current_url: Option<&str>) -> Self {
+        let url_path = format!("{key}/index.html");
+        let current = if current_url == Some(url_path.as_str()) { NavCurrent::Page } else { NavCurrent::No };
+        let link = NavLink::Address(format!("/{key}/")); // allow:served-path-url-construct (nav href to a term kind's root page, not a framework asset)
+        Self { order, label, link, current, children: Vec::new(), group: 0, cta: false, source: None, sort_label: label, date: None, url_path, stem: key, match_name: key, is_folder: true }
     }
+
+    /// The entry back to the home at `href`, which no sort moves.
+    fn home(label: &'a str, href: &str, current_url: Option<&str>) -> Self {
+        let is_current = current_url.is_some_and(|url| {
+            format!("/{}", crate::resolve::output_url::to_pretty_url(url).trim_start_matches('/')) == href // allow:served-path-url-construct (compares the page's address with its home's)
+        });
+        let url_path = format!("{}index.html", href.trim_start_matches('/'));
+        let current = if is_current { NavCurrent::Page } else { NavCurrent::No };
+        Self { order: None, label, link: NavLink::Page(href.to_string()), current, children: Vec::new(), group: 0, cta: false, source: None, sort_label: label, date: None, url_path, stem: "", match_name: "", is_folder: true }
+    }
+
+    /// The output path of the page or term root the entry stands for.
+    pub fn page_path(&self) -> &str {
+        &self.url_path
+    }
+
+    /// The entry in the header: a link, or a group when it has children. `lang`
+    /// is the language of the page's interface.
+    pub fn html(&self, lang: Language) -> String {
+        let href = match &self.link {
+            NavLink::Page(href) => href.clone(),
+            NavLink::Address(href) => html_escape(href),
+        };
+        let attrs = match self.current {
+            NavCurrent::No => "",
+            NavCurrent::Page => r#" class="active" aria-current="page""#,
+            NavCurrent::Section => r#" class="active" aria-current="true""#,
+        };
+        // The entry's settings live in that page's frontmatter, not the open file's.
+        let source = self.source
+            .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
+            .unwrap_or_default();
+        let cta = if self.cta { " data-nav-cta" } else { "" };
+        let link = format!(r#"<a href="{href}"{attrs}{cta}{source}>{}</a>"#, html_escape(self.label));
+        if self.children.is_empty() { link } else { group_html(self, &link, lang) }
+    }
+}
+
+/// What a page's nav bar is chosen by.
+#[derive(Debug, Clone, Copy)]
+pub struct NavBar<'a> {
+    /// The language whose pages the bar lists: [`chrome_lang`].
+    pub lang: Language,
+    pub edition: &'a str,
+    pub has_content_folders: bool,
+    pub current_url: Option<&'a str>,
+    /// The term kinds that asked for a place: key, label and `order`.
+    pub terms: &'a [(&'a str, &'a str, Option<i32>)],
+    /// Under `header = "nav"`, the address of the home and the word for it.
+    pub home: Option<(&'a str, &'a str)>,
+}
+
+/// The entries of one nav bar, in order.
+pub fn nav_list<'a, P: SitePage>(pages: &'a [P], bar: &NavBar<'a>) -> Vec<NavItem<'a>> {
+    let listed: Vec<&P> = nav_bar_pages(pages, bar.lang, bar.edition, bar.has_content_folders)
+        .into_iter()
+        // The Home entry stands for the root index.
+        .filter(|p| !(bar.home.is_some() && crate::home::is_language_root(p.url_path())))
+        .collect();
+    let mut entries = nav_items(&listed, bar.current_url);
+    // A term kind with an `order` is sorted among the entries; one without
+    // follows every page entry, in config order.
+    let mut unweighted = Vec::new();
+    for &(key, label, order) in bar.terms {
+        let item = NavItem::term(key, label, order, bar.current_url);
+        match order {
+            Some(_) => entries.push(item),
+            None => unweighted.push(item),
+        }
+    }
+    let mut entries = sort_root_nav_items(entries, pages, bar.edition);
+    entries.extend(unweighted);
+    if let Some((href, word)) = bar.home {
+        // The home's own `nav_label` names the entry; its title does not.
+        let label = pages.iter()
+            .find(|p| p.lang() == bar.lang && p.edition() == bar.edition && crate::home::is_language_root(p.url_path()))
+            .and_then(|p| p.nav_label())
+            .unwrap_or(word);
+        entries.insert(0, NavItem::home(label, href, bar.current_url));
+    }
+    entries
 }
 
 impl SortableDoc for NavItem<'_> {
@@ -231,28 +350,23 @@ pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSor
 /// [`sort_nav_items`]. `pages` is [`nav_bar_pages`]. The entry of the section
 /// the page is in is marked current too: a site with a nav bar shows no trail
 /// by default.
-pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, lang: Language) -> Vec<NavItem<'a>> {
+pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>) -> Vec<NavItem<'a>> {
     let parents = parent_indices(pages);
     let items = pages.iter().map(|&page| {
-        let href = match page.nav_link() {
-            Some(url) => html_escape(url),
-            None => format!("/{}", crate::resolve::output_url::to_pretty_url(page.url_path()).trim_start_matches('/')), // allow:served-path-url-construct (nav href to user content page, not a framework asset)
+        let link = match page.nav_link() {
+            Some(url) => NavLink::Address(url.to_string()),
+            None => NavLink::Page(format!("/{}", crate::resolve::output_url::to_pretty_url(page.url_path()).trim_start_matches('/'))), // allow:served-path-url-construct (nav href to user content page, not a framework asset)
         };
-        let attrs = if current_url == Some(page.url_path()) {
-            r#" class="active" aria-current="page""#
+        let current = if current_url == Some(page.url_path()) {
+            NavCurrent::Page
         } else if is_current_section(page, current_url) {
-            r#" class="active" aria-current="true""#
+            NavCurrent::Section
         } else {
-            ""
+            NavCurrent::No
         };
-        // The entry's settings live in that page's frontmatter, not the open file's.
-        let source = page.source_path()
-            .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
-            .unwrap_or_default();
-        let cta = if page.nav_cta() { " data-nav-cta" } else { "" };
-        NavItem::page(page, format!(r#"<a href="{href}"{attrs}{cta}{source}>{}</a>"#, html_escape(page.nav_text())))
+        NavItem::page(page, link, current)
     }).collect();
-    nest(items, pages, &parents, lang)
+    nest(items, pages, &parents)
 }
 
 /// Whether the current page is inside the folder entry `page`, at any depth,
@@ -286,8 +400,8 @@ fn parent_indices<P: SitePage>(pages: &[&P]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// Top-level items, each parent's link replaced by its group.
-fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Option<usize>], lang: Language) -> Vec<NavItem<'a>> {
+/// Top-level items, each parent holding its children.
+fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Option<usize>]) -> Vec<NavItem<'a>> {
     let mut slots: Vec<Option<NavItem<'a>>> = items.into_iter().map(Some).collect();
     let mut kids: Vec<Vec<NavItem<'a>>> = (0..slots.len()).map(|_| Vec::new()).collect();
     for (i, parent) in parents.iter().enumerate() {
@@ -302,7 +416,8 @@ fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Optio
         if !children.is_empty() {
             children = sort_nav_items(children, pages[i].direct_children_sort());
             group += 1;
-            item.html = group_html(&item, &children, group, lang);
+            item.group = group;
+            item.children = children;
         }
         top.push(item);
     }
@@ -312,13 +427,12 @@ fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Optio
 /// The parent link, its disclosure button and the hidden list. Both stay
 /// `hidden` until script unhides the button, so a reader without script never
 /// meets a dead control; the parent link still works.
-fn group_html(parent: &NavItem<'_>, children: &[NavItem<'_>], n: usize, lang: Language) -> String {
-    let id = format!("nav-sub-{n}");
+fn group_html(parent: &NavItem<'_>, link: &str, lang: Language) -> String {
+    let id = format!("nav-sub-{}", parent.group);
     let label = format!("{}: {}", html_escape(parent.label), crate::i18n::t(lang, "nav_more"));
-    let list: String = children.iter().map(|c| format!("<li>{}</li>", c.html)).collect();
+    let list: String = parent.children.iter().map(|c| format!("<li>{}</li>", c.html(lang))).collect();
     format!(
-        r#"<span class="moss-nav-group">{link}<button class="moss-nav-sub-toggle" type="button" hidden aria-expanded="false" aria-controls="{id}" aria-label="{label}"></button><ul class="moss-nav-sub" id="{id}" hidden>{list}</ul></span>"#,
-        link = parent.html,
+        r#"<span class="moss-nav-group">{link}<button class="moss-nav-sub-toggle" type="button" hidden aria-expanded="false" aria-controls="{id}" aria-label="{label}"></button><ul class="moss-nav-sub" id="{id}" hidden>{list}</ul></span>"#
     )
 }
 

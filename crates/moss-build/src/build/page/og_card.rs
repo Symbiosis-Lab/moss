@@ -152,12 +152,11 @@ fn card_script(lang: crate::i18n::Language, title: &str) -> Option<CardScript> {
 /// would let a caller supply a sink with no lookup — the state whose only exit
 /// is a read of `.moss/build.nosync/`.
 ///
-/// It also carries the build's filename-convention cover answers, the other
-/// per-build input the og decision reads, so every page of a folder shares
-/// one listing of it.
+/// It also carries the build's cover lookups, the other per-build input the og
+/// decision reads, so every page shares them.
 pub struct OgSink<'a> {
     previous_files: &'a std::collections::HashMap<String, String>,
-    filename_covers: &'a crate::build::page::cover::FilenameCovers,
+    lookups: &'a crate::build::page::cover::CoverLookups<'a>,
     cards: Vec<CardOutput>,
     requests: Option<Vec<deferred::CardRequest>>,
     theme: Option<std::sync::Arc<theme::CardTheme>>,
@@ -166,9 +165,9 @@ pub struct OgSink<'a> {
 impl<'a> OgSink<'a> {
     pub fn new(
         previous_files: &'a std::collections::HashMap<String, String>,
-        filename_covers: &'a crate::build::page::cover::FilenameCovers,
+        lookups: &'a crate::build::page::cover::CoverLookups<'a>,
     ) -> Self {
-        Self { previous_files, filename_covers, cards: Vec::new(), requests: None, theme: None }
+        Self { previous_files, lookups, cards: Vec::new(), requests: None, theme: None }
     }
 
     /// The build's sink: cards follow `theme` (`None` where the site draws none), and with `defer` cards
@@ -176,19 +175,19 @@ impl<'a> OgSink<'a> {
     pub fn for_build(
         defer: bool,
         previous_files: &'a std::collections::HashMap<String, String>,
-        filename_covers: &'a crate::build::page::cover::FilenameCovers,
+        lookups: &'a crate::build::page::cover::CoverLookups<'a>,
         theme: Option<std::sync::Arc<theme::CardTheme>>,
     ) -> Self {
         let requests = defer.then(Vec::new);
-        Self { requests, theme, ..Self::new(previous_files, filename_covers) }
+        Self { requests, theme, ..Self::new(previous_files, lookups) }
     }
 
     pub fn theme(&self) -> Option<&std::sync::Arc<theme::CardTheme>> {
         self.theme.as_ref()
     }
 
-    pub fn filename_covers(&self) -> &'a crate::build::page::cover::FilenameCovers {
-        self.filename_covers
+    pub fn lookups(&self) -> &'a crate::build::page::cover::CoverLookups<'a> {
+        self.lookups
     }
 
     /// Render, carry, or plan a card, returning its `og:image` path.
@@ -1097,7 +1096,7 @@ mod tests {
                     .and_then(|f| f.set_modified(t))
                     .expect("set mtime");
             }
-            let source = plate_source(&scanned, &cover, &no_previous(), dir.path(), crate::build::page::cover::ShareCover::Auto).expect("plate");
+            let source = plate_source(&crate::build::page::cover::CoverLookups::new(&scanned, &no_previous()), &cover, dir.path(), crate::build::page::cover::ShareCover::Auto).expect("plate");
             let inputs = CardInputs { plate: Some(&source), ..sample_inputs() };
             card_identity(&inputs).expect("identity").0.as_str().to_string()
         };
@@ -1153,7 +1152,7 @@ mod tests {
     #[test]
     fn reuse_needs_both_the_file_and_a_previous_entry() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let covers = crate::build::page::cover::FilenameCovers::default();
+        let covers = crate::build::page::cover::CoverLookups::default();
         let asked = |previous: &std::collections::HashMap<String, String>| {
             let mut sink = OgSink::new(previous, &covers);
             sink.render(&sample_inputs(), dir.path()).expect("render");

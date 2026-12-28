@@ -1,4 +1,4 @@
-//! Every term the last build derived, grouped by kind, for the editor's name
+//! Every name the last build saw, grouped by kind, for the editor's name
 //! chip completion. Split out of `terms.rs` (sibling-file pattern) so the
 //! editor-facing readout of the finished [`super::TermKind`]/`ArticleMap`
 //! tables stays apart from the derivation pass that produces them — this file
@@ -8,21 +8,22 @@
 //! carrier both call [`list_vault_terms_in`] with the article map they load
 //! for their own session, so the two answers cannot drift.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+use moss_core::terms::index::sluggable;
 
 use crate::build::scan::article_map::ArticleMap;
 
-/// Every term in the vault, by kind, for chip completion. Display forms as
-/// the build recorded them, in key order. `fields` is the kind's own field
-/// list, so the caller can map the field a chip speaks (`editor`) to the
-/// names it should complete against — every field of one kind shares one
-/// name list.
+/// Every name in the vault, by kind, for chip completion, in slug order.
+/// `fields` is the kind's own field list, so the caller can map the field a
+/// chip speaks (`editor`) to the names it should complete against — every
+/// field of one kind shares one name list.
 #[derive(Debug, Default, serde::Serialize, specta::Type)]
 pub struct VaultTerms {
     pub kinds: BTreeMap<String, KindTerms>,
 }
 
-/// One kind's fields and the display names the last build derived for it.
+/// One kind's fields and the names pages give in them.
 #[derive(Debug, serde::Serialize, specta::Type)]
 pub struct KindTerms {
     pub fields: Vec<String>,
@@ -30,19 +31,27 @@ pub struct KindTerms {
     pub names: Vec<String>,
 }
 
-/// Every term the last build derived, grouped by kind. A kind nothing feeds
-/// lists nothing; a vault with no build lists no kinds at all.
+/// The names of every term the last build derived, and those only pages that
+/// join no term give (a draft's tags), as the page writes them. A kind nothing
+/// feeds lists nothing; a vault with no build lists no kinds at all.
 pub fn list_vault_terms_in(map: &ArticleMap) -> VaultTerms {
     let mut kinds = BTreeMap::new();
     for kind in &map.kinds {
-        let mut seen = std::collections::HashSet::new();
-        let names = map
-            .terms
-            .iter()
-            .filter(|(key, _)| super::TermKey::parse(key).is_some_and(|term| term.ns == kind.key))
-            .filter(|(_, rec)| seen.insert(rec.display.as_str()))
-            .map(|(_, rec)| rec.display.clone())
-            .collect();
+        let mut by_slug: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (key, rec) in &map.terms {
+            if let Some(term) = super::TermKey::parse(key).filter(|term| term.ns == kind.key) {
+                by_slug.entry(term.slug.to_string()).or_default().insert(rec.display.clone());
+            }
+        }
+        let values = map.articles.values().flat_map(|page| kind.fields.iter().filter_map(|f| page.frontmatter.get(f)));
+        let written: BTreeSet<String> = values.flat_map(super::raw_names).filter(|name| sluggable(name)).collect();
+        for name in written.iter().map(|name| name.trim()) {
+            let key = kind.key_in("", name);
+            if let Some(term) = super::TermKey::parse(&key) {
+                by_slug.entry(term.slug.to_string()).or_insert_with(|| BTreeSet::from([name.to_string()]));
+            }
+        }
+        let names = by_slug.into_values().flatten().collect();
         kinds.insert(kind.key.clone(), KindTerms { fields: kind.fields.clone(), names });
     }
     VaultTerms { kinds }
@@ -118,6 +127,17 @@ mod tests {
             vec![kind("people", &["author"])],
             &[("de/people/sorrel", "Sorrel", None), ("people/sorrel", "Sorrel", None), ("de/people/nur", "Nur", None)],
         );
+        assert_eq!(list_vault_terms_in(&map).kinds["people"].names, vec!["Nur", "Sorrel"]);
+    }
+
+    #[test]
+    fn a_name_only_a_page_outside_the_index_gives_is_listed_once() {
+        let mut map = map_with(vec![kind("people", &["author", "editor"])], &[("people/sorrel", "Sorrel", None)]);
+        let mut draft = article("draft.md", "draft/");
+        draft.frontmatter.insert("author".into(), serde_json::json!(["Nur", "sorrel", "?!"]));
+        draft.frontmatter.insert("editor".into(), serde_json::json!("Nur"));
+        draft.frontmatter.insert("title".into(), serde_json::json!("Unlisted"));
+        map.articles.insert("draft/".into(), draft);
         assert_eq!(list_vault_terms_in(&map).kinds["people"].names, vec!["Nur", "Sorrel"]);
     }
 

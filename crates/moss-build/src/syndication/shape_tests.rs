@@ -306,7 +306,7 @@ fn settings_override_globally_and_per_channel() {
     assert_eq!(options("one").site_name.as_deref(), Some("Rendered site"));
     assert!(!options("two").link_back);
     assert!(!options("three").link_back);
-    assert!(config.unknown_site_keys()[0].contains("home page"));
+    assert!(config.notes()[0].contains("home page"));
 
 }
 

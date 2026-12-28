@@ -37,7 +37,7 @@ try {
           const context = await browser.newContext({ viewport: { width, height }, ...device, reducedMotion: motion });
           const page = await context.newPage();
           const requested = [];
-          context.on('request', request => { if (/\/releases\//.test(request.url())) requested.push(request.url()); });
+          context.on('request', request => { if (request.url().startsWith('https://github.com/Symbiosis-Lab/moss/releases/')) requested.push(request.url()); });
           await page.goto(server.baseURL);
           await page.waitForFunction(() => document.querySelector('#downloads a[data-platform="macos"]')?.href);
           const href = await page.locator('#downloads a[data-platform="macos"]').getAttribute('href');
@@ -101,7 +101,8 @@ try {
           catch (error) { console.error(`FAIL ${label}: click failed: ${error.message.split('\n')[0]}`); failed = true; await context.close(); return; }
           const file = await download;
           if (file) await file.cancel();
-          if (!file || !/\.dmg$/.test(file.suggestedFilename()) || requested[0] !== href) {
+          const thin = /^https:\/\/github\.com\/Symbiosis-Lab\/moss\/releases\/download\/v\d+\.\d+\.\d+\/(moss-(?:apple-silicon|intel)\.dmg)$/.exec(requested[0]);
+          if (!file || file.suggestedFilename() !== (thin?.[1] ?? 'moss.dmg') || (!thin && requested[0] !== href)) {
             console.error(`FAIL ${label}: click requested ${JSON.stringify(requested)} and ${file ? 'saved ' + file.suggestedFilename() : 'started no download'}; expected a .dmg from ${href}`);
             failed = true;
           } else console.log(`ok ${label}: clickable after ${Date.now() - t0}ms, downloads ${file.suggestedFilename()}`);

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::super::facts::{Facts, Icon, IconKind, NavEntry};
 use super::super::HomePage;
 use super::*;
+use crate::infra::atomic_write::create_complete;
 use crate::vault::import::scrape::fetch::{private_pair, Client};
 
 const BASE: &str = "https://studio.example/";
@@ -48,8 +49,8 @@ async fn run(root: &Path, written: &HashMap<String, String>, facts: &Facts) -> C
 
 async fn run_as(root: &Path, written: &HashMap<String, String>, facts: &Facts, client: &Client) -> ChromeSummary {
     let home = HomePage { url: BASE.to_string(), html: String::new(), is_start: true };
-    let capture = Capture { out_dir: root, client, home: &home, post: None, written, menu: &[] };
-    apply(&capture, facts, &mut HostPacer::default()).await.unwrap()
+    let capture = Capture { out_dir: root, client, home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu: &[] };
+    apply(&capture, facts, false, &mut HostPacer::default()).await.unwrap()
 }
 
 fn facts() -> Facts {
@@ -304,4 +305,43 @@ async fn a_favicon_written_as_a_data_url_is_decoded_and_never_requested() {
         assert_eq!(run(tmp.path(), &written, &f).await.favicon, ChromePart::Written, "{url}");
         assert_eq!(read(tmp.path(), "assets/favicon.svg"), svg, "{url}");
     }
+}
+
+#[tokio::test]
+async fn home_changes_during_logo_download_survive() {
+    for replacement in [Some("Edited by hand"), None] {
+        let (tmp, written) = folder();
+        let home = tmp.path().join("index.md");
+        let mut p = private_pair().await;
+        let mut f = facts();
+        f.logo = Some(format!("{}/logo.png", p.own.url()));
+        let logo = p.own.mock("GET", "/logo.png").with_body_from_request(move |_| {
+            match replacement {
+                Some(edit) => fs::write(&home, edit).unwrap(),
+                None => fs::remove_file(&home).unwrap(),
+            }
+            b"\x89PNG\r\n\x1a\nimage".to_vec()
+        }).expect(1).create_async().await;
+
+        let summary = run_as(tmp.path(), &written, &f, &p.client).await;
+
+        logo.assert_async().await;
+        assert_eq!(summary.logo, ChromePart::LeftUnchanged);
+        assert_eq!(fs::read_to_string(tmp.path().join("index.md")).ok().as_deref(), replacement);
+    }
+}
+
+#[test]
+fn ghost_failed_asset_write_is_never_reused_as_a_finished_file() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("logo.png");
+    let failed = create_complete(&path, |file| {
+        file.write_all(b"partial")?;
+        Err(io::Error::other("disk full"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    create_file(&path, b"complete").unwrap();
+    assert_eq!(create_file(&path, b"other").unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(path).unwrap(), b"complete");
 }

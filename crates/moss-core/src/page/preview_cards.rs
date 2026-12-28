@@ -191,6 +191,15 @@ impl SitePages {
             .iter()
             .map(|page| {
                 let (mut props, _) = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize), count.as_ref());
+                if let Some(field) = listing::group_property(&ordered.group).filter(|_| style != "stream") {
+                    if let (Some(text), Some(index)) = (cards.text(page), cards.index_of(page)) {
+                        let declared = self.declared_with(index, text, &site.field_decls, &cards.plan);
+                        props.groups = listing::group_values(field, declared.get(field), &site.terms, host.lang, typesetting, || {
+                            let mut fm = crate::frontmatter::frontmatter_map(text);
+                            fm.remove(field).and_then(|v| serde_json::to_value(v).ok())
+                        });
+                    }
+                }
                 props.marquee = fm.children_motion.is_some();
                 props.lang = super::card::RowLang::of(*page, host.content_lang(), host.lang);
                 props

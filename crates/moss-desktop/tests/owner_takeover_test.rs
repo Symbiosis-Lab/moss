@@ -87,6 +87,7 @@ async fn attaches_without_yield_to_older_newer_and_desktop_owners() {
         let result = moss_build::editor::content::persist_editor_content(
             &path.to_string_lossy(), &serde_json::json!({}), changed,
             &moss_build::editor::content::content_hash(&read), false,
+            &[],
         ).unwrap();
         assert!(matches!(result, moss_build::editor::content::SaveResult::Saved { .. }));
         assert_eq!(fs::read_to_string(site.folder.join("index.md")).unwrap(), changed);
@@ -107,6 +108,7 @@ async fn unresponsive_owner_never_authorizes_a_second_writer_retry_acquires_afte
         moss_build::editor::content::persist_editor_content(
             &path.to_string_lossy(), &serde_json::json!({}), "Still editable\n",
             &moss_build::editor::content::content_hash(&read), false,
+            &[],
         ).unwrap();
         assert!(handle.local().is_none());
     }

@@ -18,6 +18,7 @@ function counts(overrides: Partial<CompositionCounts> = {}): CompositionCounts {
     restyled: 0,
     flatUpload: 0,
     flatRemove: 0,
+    assets: 0,
     removedAssets: 0,
     removedAddresses: 0,
     ...overrides,

@@ -657,6 +657,7 @@ pub(crate) fn persist_snapshot_at(
     path: &Path,
     snapshot: &SetupSnapshot,
 ) -> Result<(), SetupError> {
+    let _held = moss_build::vault::deployment_state::hold_state();
     let (original, mut existing) =
         match crate::build::cloud_readiness::read_input_if_present(path) {
             Ok(Some(raw)) => {
@@ -685,6 +686,7 @@ pub(crate) fn persist_snapshot_at(
 /// cross-machine deploy — and re-emitting it would put a whitespace and
 /// key-order diff in a site's repository.
 pub(crate) fn dismiss_persistence_at(path: &Path) -> Result<(), SetupError> {
+    let _held = moss_build::vault::deployment_state::hold_state();
     // Read-modify-write again: an unreadable file must stop here, not be
     // rewritten from an empty parse. See `persist`.
     let raw = match crate::build::cloud_readiness::read_input_if_present(path) {
@@ -1032,6 +1034,33 @@ target = "moss"
         let after = std::fs::read_to_string(&path).unwrap();
         assert!(after.contains("target = \"moss\""), "got:\n{after}");
         let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// Both writers rewrite the whole file, so neither may start while another write is under way.
+    #[test]
+    fn setup_writers_wait_for_a_write_under_way() {
+        type Write = fn(&Path) -> Result<(), SetupError>;
+        let writers: [Write; 2] = [dismiss_persistence_at, |path| persist_snapshot_at(path, &fresh_purchased_snapshot(1))];
+        for write in writers {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("state.toml");
+            std::fs::write(&path, "schema_version = 1\n\n[deployment_setup]\nold = true\n").unwrap();
+            let held = moss_build::vault::deployment_state::hold_state();
+            let (done, finished) = std::sync::mpsc::channel();
+            let writer = std::thread::spawn({
+                let path = path.clone();
+                move || {
+                    write(&path).unwrap();
+                    let _ = done.send(());
+                }
+            });
+            assert!(finished.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "wrote during another write");
+            // The write under way ends here, and the waiting one must keep it.
+            std::fs::write(&path, "schema_version = 1\n\n[deployment]\nsite_id = \"blog\"\n\n[deployment_setup]\nold = true\n").unwrap();
+            drop(held);
+            writer.join().unwrap();
+            assert!(std::fs::read_to_string(&path).unwrap().contains("site_id = \"blog\""));
+        }
     }
 
     #[test]

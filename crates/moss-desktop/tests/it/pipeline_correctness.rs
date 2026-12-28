@@ -1731,7 +1731,7 @@ fn test_slot_file_links_are_root_absolute_at_every_depth() {
 /// A language-tree footer must resolve inside its own language.
 ///
 /// Root-absolute hrefs are computed from `url_path`, which keeps the language
-/// prefix, so `[[collections]]` in `zh-hans/footer.md` has to land on
+/// prefix, so `[[./collections]]` in `zh-hans/footer.md` has to land on
 /// `/zh-hans/collections/` and not on the English page. Worth pinning explicitly:
 /// before slot links went absolute, `../collections/` from a `zh-hans/` page
 /// resolved to the Chinese page by accident of depth rather than by language.
@@ -1743,7 +1743,7 @@ fn test_language_tree_slot_links_stay_in_their_language() {
         .expect("write index.md");
     fs::write(test_dir.join("collections.md"), "---\ntitle: Collections\n---\n\nCollections.\n")
         .expect("write collections.md");
-    fs::write(test_dir.join("footer.md"), "[[collections]]\n").expect("write footer.md");
+    fs::write(test_dir.join("footer.md"), "[[./collections]]\n").expect("write footer.md");
 
     fs::create_dir_all(test_dir.join("zh-hans")).expect("create zh-hans/");
     fs::write(
@@ -1756,7 +1756,7 @@ fn test_language_tree_slot_links_stay_in_their_language() {
         "---\ntitle: 选集\n---\n\n选集。\n",
     )
     .expect("write zh-hans/collections.md");
-    fs::write(test_dir.join("zh-hans/footer.md"), "[[collections]]\n")
+    fs::write(test_dir.join("zh-hans/footer.md"), "[[./collections]]\n")
         .expect("write zh-hans/footer.md");
 
     let result = moss::build_sync(&test_dir.to_string_lossy(), false);

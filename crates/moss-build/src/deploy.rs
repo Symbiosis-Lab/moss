@@ -52,6 +52,7 @@ pub use removal_gate::{proposed_redirects, ProposedRedirect};
 // it reads the manifest but depends on discovery, the registry and the
 // credential store, and the two refusals are asked by the same call sites.
 pub mod publish_setup;
+pub mod public_pages;
 pub mod push;
 pub mod remote_pictures;
 // Cross-process exclusion for the machine-scoped OnionPress stack: the install
@@ -426,7 +427,7 @@ pub async fn preflight_publish_inputs(folder_path: &std::path::Path) -> Result<(
     .map_err(|e| format!("Pre-publish check failed: {e}"))?;
 
     let Some(path) = stalled else { return Ok(()) };
-    let provider = crate::build::cloud_provider::detect_from_path(folder_path)
+    let provider = crate::build::cloud_readiness::provider::detect_from_path(folder_path)
         .and_then(|p| p.display_name())
         .unwrap_or("the cloud");
     log::warn!(
@@ -1330,6 +1331,11 @@ pub async fn register_moss_host_site(
     let client = crate::seta::client::MossSetaClient::for_environment(identity, &env);
     let result = match client.register_site(site_id).await {
         Ok(r) => r,
+        // The service counts sites before it looks at the name, so an account
+        // at its limit is refused its own site too.
+        Err(crate::seta::client::SetaError::SiteLimitReached { .. }) if client.owns_site(site_id).await => {
+            crate::seta::sites::RegisterSiteResponse { site_id: site_id.to_string(), url: None }
+        }
         Err(crate::seta::client::SetaError::SiteLimitReached { limit, contact }) => {
             profile::refusal("site_limit");
             return Err(site_limit_message(limit, contact.as_deref()).into());

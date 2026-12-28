@@ -81,6 +81,9 @@ const MOCK_TREE = node('site', MOCK_ROOT, true, [
 const STUBS: Record<string, string> = {
   'app/bindings': `
     const TREE = ${JSON.stringify(MOCK_TREE)};
+    if (window.__postFolder) {
+      TREE.children.find(c => c.name === 'posts').children.unshift(window.__postFolder);
+    }
     const ok = (data) => Promise.resolve({ status: 'ok', data });
     // Every command call is recorded so a gate can assert that a gesture
     // reached the host with the right arguments — the stub never mutates
@@ -215,7 +218,7 @@ export function reportsDerivation(over: Partial<DerivationFixture> = {}): Deriva
 
 export async function mountFileTree(
   page: Page,
-  opts: { derivations?: DerivationFixture[]; width?: number; height?: number; reportsHome?: boolean } = {},
+  opts: { derivations?: DerivationFixture[]; width?: number; height?: number; reportsHome?: boolean; postFolder?: { name: string; others: string[] } } = {},
 ): Promise<void> {
   await page.setContent(
     '<!doctype html><html><head><meta charset="utf-8">' +
@@ -224,6 +227,15 @@ export async function mountFileTree(
       `<style>html,body{margin:0;height:100%}#moss-tree-root{width:${opts.width ?? 320}px;height:${opts.height ?? 220}px}</style>` +
       '</head><body></body></html>',
   );
+  if (opts.postFolder) {
+    const { name, others } = opts.postFolder;
+    const path = `${MOCK_ROOT}/posts/${name}`;
+    const folder = node(name, path, true, [
+      node(`${name}.md`, `${path}/${name}.md`, false, null, true),
+      ...others.map(file => node(file, `${path}/${file}`, false, null)),
+    ]);
+    await page.evaluate(f => { Object.assign(window, { __postFolder: f }); }, folder);
+  }
   if (opts.derivations) {
     await page.evaluate((d) => {
       // No __TAURI__: the tree reads derivations from the engine in a browser too.

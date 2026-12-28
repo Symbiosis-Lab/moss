@@ -441,6 +441,10 @@ pub struct SiteHashes {
     /// equality of the value string — a mode change OR hash change both
     /// trigger re-upload, which is correct.
     pub files: HashMap<String, String>,
+    /// Rendered pages before slot injection and removal of source coordinates.
+    /// Local preview only. Publication compares the final entries in files.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(crate) preview_pages: HashMap<String, String>,
     /// Map of source path to metadata (hash + size + mtime for fast-path caching)
     #[serde(default)]
     pub sources: HashMap<String, SourceMetadata>,
@@ -456,6 +460,11 @@ pub struct SiteHashes {
     /// instead of uploading new bytes for unchanged work.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub derivations: HashMap<String, String>,
+    /// Path → entry of each file only moss's service is sent
+    /// (`manifest::service_files`), so a change to one alone counts as a
+    /// change. `None` in a manifest sealed before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_entries: Option<HashMap<String, String>>,
     /// When this manifest's hashing began, as Unix seconds — git's
     /// "racily clean" clock. A source file whose mtime lands within one
     /// timestamp-granularity epsilon of this instant could have been

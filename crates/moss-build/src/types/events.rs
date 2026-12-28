@@ -297,6 +297,9 @@ pub enum MossEvent {
     /// A build failed; the shells say so until the next build starts.
     BuildFailed { message: String },
     ActionPanelLoaded,
+
+    /// A sign-in page's document started arriving in the browser panel.
+    LoginDocumentArrived,
     ActionPanelOpened(ActionPanelOpened),
     ActionPanelClosed,
     DividerPositionChanged { position: f64 },
@@ -331,6 +334,11 @@ pub enum MossEvent {
     /// `PanelTaskWire`, which strips it. See the
     /// module docstring in `tasks.rs` for the full rationale.
     PanelTaskUpdate(PanelTaskWire),
+    LocalSubscribersChanged,
+    /// The background send of the open folder's live plugin settings has nothing
+    /// left to try: they are sent, or wait on the person. The settings row asks again.
+    LiveSettingsSettled,
+    EmailChannelInstalled { folder: String },
     /// A source image file was created, modified (in-place), deleted, or
     /// renamed on the filesystem. Emitted by the file watcher BEFORE the
     /// rebuild-eligibility gate — fires even if the change does not trigger a
@@ -394,15 +402,15 @@ pub enum MossEvent {
     /// the onboarding latch and re-mounts the editor (empty-folder onboarding
     /// cards). Routed via `emit_to("main", …)` — NOT broadcast.
     ReturnToEditor,
-    /// The login browser-panel (matters.town) failed to load meaningful content:
-    /// either the navigation timed out or the page body was empty after load.
-    /// Carries the probe-based classification so the shell can show a calm,
-    /// reason-specific failure overlay with a single **Retry** button.
+    /// No page arrived in the login browser-panel in time. Carries the
+    /// probe-based classification and the host the panel was opened at, so the
+    /// shell can show a calm, reason-specific failure overlay with a single
+    /// **Retry** button.
     ///
     /// On receipt the shell HIDES the browser-panel webview (exposing the shell
     /// region) and renders the failure overlay.  Retry re-shows the webview and
     /// triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
-    LoginBrowserFailed { reason: LoginFailureReason },
+    LoginBrowserFailed { reason: LoginFailureReason, host: String },
 
     /// A sign-in worked; `panel` names the panel showing it. The page stays in
     /// view while the shell dries the drop over it, then closes that panel.
@@ -511,6 +519,9 @@ pub enum MossEvent {
     /// The app's preview-features setting as just saved, to every webview:
     /// the editing instruments and pointing follow it.
     PreviewFeatures { on: bool },
+
+    // A hidden editor can install its divider handlers while the browser is still loading.
+    EditorPanelLoaded,
 }
 
 /// The `PipelineEvent` -> `MossEvent` translation, with nowhere to send it yet.

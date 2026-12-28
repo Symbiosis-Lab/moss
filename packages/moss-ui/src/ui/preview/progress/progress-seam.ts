@@ -122,10 +122,12 @@ export class ProgressSeam {
    * inside the panel glass (▾/▴) is the sole disclosure glyph.
    */
   private wireHitRegion(hit: HTMLElement): void {
-    hit.addEventListener("mouseenter", () => {
+    // Pointer events, as the panel listens to: mouse events arrive after them,
+    // so a mouseleave here would close the panel the pointer has just entered.
+    hit.addEventListener("pointerenter", () => {
       this.callbacks.onHoverEnter?.();
     });
-    hit.addEventListener("mouseleave", () => {
+    hit.addEventListener("pointerleave", () => {
       this.callbacks.onHoverLeave?.();
     });
     // Keyboard/touch reach: Enter/Space act as a click. Works without hover.

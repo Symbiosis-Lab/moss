@@ -177,13 +177,28 @@ pub(crate) fn entries_for_pages<'a>(
     pages: impl IntoIterator<Item = &'a String>,
     documents: &[crate::build::types::ParsedDocument],
 ) -> Vec<SitemapEntry> {
+    // The first document supplies the date, even when absent. Any document
+    // with a different canonical home or a listing restriction vetoes the URL.
+    let mut by_path = std::collections::HashMap::with_capacity(documents.len());
+    for doc in documents {
+        let path = doc.url_path.as_str();
+        if doc.is_home_here() {
+            by_path.entry(path).or_insert(Some(doc));
+        } else {
+            by_path.insert(path, None);
+        }
+    }
+
     pages
         .into_iter()
         .filter(|k| !crate::build::served_path::is_not_found_address(k))
-        .filter(|k| !documents.iter().any(|d| d.url_path == **k && !d.is_home_here()))
-        .map(|url_path| SitemapEntry {
-            url_path: url_path.clone(),
-            lastmod: documents.iter().find(|d| d.url_path == *url_path).and_then(|d| d.date.clone()),
+        .filter_map(|url_path| {
+            let lastmod = match by_path.get(url_path.as_str()) {
+                Some(Some(doc)) => doc.date.clone(),
+                Some(None) => return None,
+                None => None,
+            };
+            Some(SitemapEntry { url_path: url_path.clone(), lastmod })
         })
         .collect()
 }
@@ -191,6 +206,30 @@ pub(crate) fn entries_for_pages<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_address_keeps_its_first_date_unless_any_document_excludes_it() {
+        use crate::build::types::ParsedDocument;
+        let page = |path: &str, date: Option<&str>, guest| ParsedDocument {
+            url_path: path.into(),
+            date: date.map(String::from),
+            guest,
+            kind: moss_core::PageKind::Article,
+            ..Default::default()
+        };
+        let date = Some("2026-01-02");
+        let docs = [
+            page("first.html", date, false), page("first.html", None, false),
+            page("undated.html", None, false), page("undated.html", date, false),
+            page("hidden.html", date, true), page("hidden.html", date, false),
+            page("guest.html", date, false), page("guest.html", date, true),
+        ];
+        let paths = ["undated.html", "hidden.html", "404.html", "first.html", "guest.html",
+            "404/index.html", "raw.html", "first.html"].map(String::from);
+        let entries = entries_for_pages(&paths, &docs);
+        let rows: Vec<_> = entries.iter().map(|e| (e.url_path.as_str(), e.lastmod.as_deref())).collect();
+        assert_eq!(rows, [("undated.html", None), ("first.html", date), ("raw.html", None), ("first.html", date)]);
+    }
 
     #[test]
     fn test_generates_valid_xml_structure() {

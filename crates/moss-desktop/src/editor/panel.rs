@@ -140,7 +140,7 @@ pub fn prewarm_editor_panel(app: &tauri::AppHandle) {
             if payload.event() == PageLoadEvent::Finished {
                 crate::events::emit_moss_event(
                     &webview,
-                    crate::events::MossEvent::ActionPanelLoaded,
+                    crate::events::MossEvent::EditorPanelLoaded,
                 );
             }
         });

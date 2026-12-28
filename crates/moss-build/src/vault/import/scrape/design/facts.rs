@@ -56,6 +56,8 @@ pub(super) struct Icon {
 #[derive(Debug, Default)]
 pub(super) struct Facts {
     pub site_name: Option<String>,
+    pub hero: Option<(String, String)>,
+    pub fluid_columns: bool,
     pub nav: Vec<NavEntry>,
     pub logo: Option<String>,
     /// The footer as markdown, links absolute.
@@ -81,11 +83,29 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
     let nav_urls: HashSet<String> = nav.iter().filter_map(|e| norm_url(&e.url)).collect();
     Facts {
         site_name: read_site_name(&doc),
+        hero: read_hero(&doc, &base),
+        fluid_columns: fluid_columns(&doc),
         logo: read_logo(&doc, &base),
         footer: super::footer::read(&doc, &base, &nav_urls),
         favicon: read_favicon(&doc, &base),
         nav,
     }
+}
+
+// A page width applies to every row. A fixed multi-column section vetoes it.
+fn fluid_columns(doc: &Html) -> bool {
+    let mut found = false;
+    for cell in doc.select(&sel("main smp-row > smp-column + smp-column")) {
+        let ancestors = || cell.ancestors().filter_map(ElementRef::wrap);
+        if ancestors().any(|a| matches!(a.value().name(), "header" | "footer")) { continue; }
+        let section = ancestors().find(|a| a.value().name() == "smp-section");
+        match section.and_then(|a| a.value().attr("data-layout")) {
+            Some("fluid") => found = true,
+            Some(_) => return false,
+            None => continue,
+        }
+    }
+    found
 }
 
 pub(super) fn sel(css: &str) -> Selector {
@@ -103,6 +123,19 @@ fn is_platform_default(url: &str) -> bool {
 }
 
 // ── site name ─────────────────────────────────────────────────────────────
+
+/// A share image alone says nothing about what appears above the posts.
+fn read_hero(doc: &Html, base: &Url) -> Option<(String, String)> {
+    let images = sel("img.cover-image, img.site-header-cover");
+    let words = sel(".cover-description, .site-description");
+    doc.select(&sel(".cover, .site-cover, .site-header-content")).find_map(|block| {
+        if block.ancestors().filter_map(ElementRef::wrap).any(|el| el.value().name() == "article") { return None; }
+        let image = block.select(&images).next()?;
+        let url = base.join(image.value().attr("src")?).ok()?;
+        let line = collapse(&block.select(&words).next()?.text().collect::<String>());
+        (!line.is_empty()).then(|| (url.to_string(), line))
+    })
+}
 
 fn read_site_name(doc: &Html) -> Option<String> {
     if let Some(name) = read_meta_map(doc).get("og:site_name") {

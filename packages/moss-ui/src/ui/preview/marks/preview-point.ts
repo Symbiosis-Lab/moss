@@ -1,8 +1,7 @@
 /**
  * The shell's half of pointing at the page. The frame finds what is under the
  * pointer and walks it (the bridge's `point.ts`); this draws the outline, the
- * label naming the thing and its source line, the flash on opening the editor,
- * and the outline of the element the editor's caret line produced, in a layer
+ * label naming the thing and its source line in a layer
  * above the frame, so the previewed page stays the published one.
  * A pick goes to the editor through `EditorLink`, as a caret on the line, and
  * pins the label on the picked element: a hover label cannot be reached, a
@@ -13,22 +12,22 @@
  */
 
 import { engine } from '../../engine';
-import { CARET_LINE, type CaretLine } from '../../editor/session/instrument-events';
+import { CARET_LINE, POINT_RELEASE, type CaretLine } from '../../editor/session/instrument-events';
 import { host } from '../../host';
 import { t } from '../../i18n/index';
 import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
 import { frameOverlay, type Box } from './frame-overlay';
 
+let editorOpen = false;
 let available = false;
 const availableListeners = new Set<(on: boolean) => void>();
 
-/** Pointing is available while the editor is open and preview features are on; each shell asks for it through this one rule. */
-export const pointAvailable = (editorOpen: boolean, previewFeatures: boolean): boolean => editorOpen && previewFeatures;
-
-export function setPointAvailable(on: boolean): void {
-  if (on === available) return;
-  available = on;
-  availableListeners.forEach((listener) => listener(on));
+export function setPointAvailable(open: boolean, previewFeatures = false): void {
+  const inspect = open && previewFeatures;
+  if (open === editorOpen && inspect === available) return;
+  editorOpen = open;
+  available = inspect;
+  availableListeners.forEach((listener) => listener(open));
 }
 
 export const isPointAvailable = (): boolean => available;
@@ -95,7 +94,6 @@ export function originTarget(target: PreviewSourceTarget, style: PointStyle | nu
 export const originLabel = (origin: PreviewSourceTarget): string =>
   origin.kind === 'tree' ? t('preview.point_in_tree') : t('preview.point_style', { origin: origin.token ?? origin.selector ?? '' });
 
-const FLASH_MS = 700;
 /** How long the label outlives the pointer leaving its element, so the pointer can cross to its second part. */
 const LABEL_GRACE_MS = 400;
 const LABEL_GAP = 6;
@@ -111,9 +109,6 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   let hovered: HTMLElement[] = [];
   /** The pinned owner's marks: its outline, and its label once the file's frontmatter is known. */
   let pinned: { key: string; rect: string; outline: HTMLElement; label: HTMLElement | null; secondPart: boolean } | null = null;
-  /** The caret's outline, and the line it was asked for, which a new document asks for again. */
-  let caretMark: { rect: string; outline: HTMLElement } | null = null;
-  let caretAt: CaretLine | null = null;
   let hovers = 0;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
   // Per document: a rebuild can change a file's frontmatter.
@@ -125,30 +120,70 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
 
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
-  const sendAvailable = (flash: boolean) => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available, flash }, '*');
-  /** The caret's line, with the file whose elements it names: null is the shown page's own. */
-  const sendCaret = () => {
-    const line = caretAt?.line ?? null;
+  const sendAvailable = () => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available, editorOpen }, '*');
+  // Save and refresh can arrive in either order. Undoing a line break can
+  // leave the preview unchanged, so a later gesture may check it directly.
+  let pending: (CaretLine & { refreshed: boolean }) | null = null;
+  const sendCaret = ({ path, line }: CaretLine) => {
     const file = pageFile();
-    const other = caretAt !== null && file !== null && caretAt.path !== file;
-    iframe.contentWindow?.postMessage({ type: 'moss-point-line', line, ...(line !== null && other && { file: caretAt!.path }) }, '*');
+    if (!editorOpen || !file) return;
+    iframe.contentWindow?.postMessage({ type: 'moss-point-line', line, ...(line !== null && path !== file && { file: path }) }, '*');
   };
+  let checkId = 0;
+  function caret(at: CaretLine): void {
+    if (!editorOpen) return;
+    if (at.pending === 'saved') {
+      if (pending?.path === at.path && pending.pending === 'editing') {
+        pending.pending = 'saved';
+        if (pending.refreshed) checkRenderedLine();
+      }
+      return;
+    }
+    checkId++;
+    if (at.pending === 'editing') {
+      pending = { ...at, refreshed: false };
+      sendCaret(at);
+    } else if (pending?.path === at.path) {
+      pending.line = at.line;
+      pending.text = at.text;
+      if (pending.pending === 'saved' && at.line !== null) checkRenderedLine();
+    } else {
+      pending = null;
+      sendCaret(at);
+    }
+  }
+  function refreshed(): void {
+    if (!pending) return;
+    pending.refreshed = true;
+    if (pending.pending === 'saved') checkRenderedLine();
+  }
+  function checkRenderedLine(): void {
+    if (!pending?.line || pending.path !== pageFile()) {
+      pending = null;
+      return;
+    }
+    // An earlier build can arrive after save. Ask for rendered text so the
+    // source itself never has to be posted to a page running site scripts.
+    iframe.contentWindow?.postMessage({ type: 'moss-point-check', line: pending.line, id: ++checkId }, '*');
+  }
+  function checked(id: unknown, text: unknown): void {
+    if (id !== checkId || pending?.pending !== 'saved' || !pending.line || pending.path !== pageFile() || typeof text !== 'string') return;
+    const expected = pending.text?.replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, '').trim().replace(/\s+/g, ' ');
+    const actual = text.trim().replace(/\s+/g, ' ');
+    if (!expected || expected !== actual) return;
+    sendCaret(pending);
+    // One matching line cannot vouch for other addresses before a refresh.
+    if (pending.refreshed) pending = null;
+    else pending.line = null;
+  }
 
   function clear(): void {
     clearTimeout(dropTimer);
+    hovers++;
     overlay.clear();
     hovered = [];
     pinned = null;
-    caretMark = null;
     above.clear();
-  }
-
-  /** The caret's element: outlined where the frame says it is, and gone when no element produced the line. */
-  function caret(at: Box | null): void {
-    const rect = JSON.stringify(at);
-    if (caretMark?.rect === rect) return;
-    caretMark?.outline.remove();
-    caretMark = at ? { rect, outline: overlay.outline(at, 'moss-point-outline moss-point-caret') } : null;
   }
 
   /** Remove what `drop` removes now, or, while the pinned label has a second part to reach, after a grace. */
@@ -246,22 +281,21 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     }
   }
 
-  function flash(rects: Box[]): void {
-    for (const r of rects) {
-      const el = overlay.outline(r, 'moss-point-flash');
-      setTimeout(() => el.remove(), FLASH_MS);
-    }
-  }
-
+  const release = () => {
+    if (available) iframe.contentWindow?.postMessage({ type: 'moss-point-release' }, '*');
+  };
+  const onKeyUp = (e: KeyboardEvent) => { if (e.key === 'Alt') release(); };
   const onMessage = (e: MessageEvent) => {
-    const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown; pin?: unknown } | null;
+    const data = e.data as { type?: unknown; on?: unknown; at?: unknown; pin?: unknown; id?: unknown; text?: unknown } | null;
     if (!fromFrame(e) || typeof data?.type !== 'string') return;
     switch (data.type) {
-      case 'moss-point-request': above.clear(); sendAvailable(false); sendCaret(); break;
-      case 'moss-point-caret': caret((data.at ?? null) as Box | null); break;
+      case 'moss-point-request': above.clear(); sendAvailable(); refreshed(); break;
+      case 'moss-morph-applied': refreshed(); break;
+      case 'moss-point-checked': checked(data.id, data.text); break;
+      case 'moss-source-target':
+      case 'moss-point-pick': if (pending) pending.line = null; break;
       case 'moss-point':
-        if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
-        else leave(clear);
+        if (!data.on) leave(clear);
         break;
       case 'moss-point-hover': hover((data.at ?? null) as Owner | null, (data.pin ?? null) as Owner | null); break;
       case 'moss-navigation': clear(); break;
@@ -269,13 +303,17 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', clear);
-  const offAvailable = onPointAvailable(() => sendAvailable(true));
-  const offCaret = host.bus.on<CaretLine>(CARET_LINE, (at) => { caretAt = at; sendCaret(); });
+  window.addEventListener('keyup', onKeyUp, true);
+  const offRelease = host.bus.on(POINT_RELEASE, release);
+  const offAvailable = onPointAvailable(on => { if (!on) pending = null; sendAvailable(); });
+  const offCaret = host.bus.on<CaretLine>(CARET_LINE, caret);
 
   return {
     destroy: () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('resize', clear);
+      window.removeEventListener('keyup', onKeyUp, true);
+      offRelease();
       offAvailable();
       offCaret();
       clear();

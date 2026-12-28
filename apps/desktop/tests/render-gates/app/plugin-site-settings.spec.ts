@@ -152,6 +152,79 @@ const head = (page: Page, id: string) => service(page, id).locator('> .moss-disc
 const row = (page: Page, path: string) => page.locator(`[data-path="${path}"]`);
 const siteWrites = (page: Page) => page.evaluate(() => (globalThis as { __mossSiteWrites?: unknown[] }).__mossSiteWrites ?? []);
 
+type Live = { __mossLive?: unknown; __mossLiveAsked?: unknown[]; __mossSiteValues?: Record<string, unknown>; __mossFileChanged?: () => void };
+const liveRow = (page: Page) => page.locator('.moss-live-settings');
+const said = (page: Page) => liveRow(page).locator('[role="status"]');
+async function mountLive(page: Page, answer: unknown): Promise<void> {
+  await page.evaluate((a) => ((globalThis as Live).__mossLive = a), answer);
+  await mount(page, 'live');
+}
+const LIVE = 'These settings are live: ';
+const CONFLICT = {
+  state: 'conflict', hash: 'h2',
+  folder: { timezone: 'Europe/Lisbon', open: { mon: ['09:00-17:00'], fri: ['09:00-13:00', '14:00-18:00'] } },
+  service: { timezone: 'Europe/Berlin', open: { mon: ['10:00-16:00'], fri: ['09:00-13:00'] } },
+};
+
+for (const width of [1600, 390]) {
+  for (const [state, answer, words] of [
+    ['live', { state: 'live' }, LIVE],
+    ['waiting', { state: 'pending', reason: 'unavailable' }, 'Saved, not live yet. moss could not get through'],
+    ['refused', { state: 'refused', field: 'open.wed', detail: 'booking.open.wed: windows' }, 'Not accepted: '],
+    ['conflict', CONFLICT, 'Different settings are live. Choose which to keep.'],
+  ] as const) {
+    test(`the live line says ${state} above the fields and inside the content at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await mountLive(page, answer);
+      await expect(said(page)).toContainText(words);
+      await expect(liveRow(page).locator('button')).toHaveCount(state === 'conflict' ? 2 : 0);
+      const [line, form, content] = [await box(page, '.moss-live-settings'), await box(page, '[data-slot="site-settings"]'), await box(page, '.moss-settings-content')];
+      expect(line.bottom).toBeLessThan(form.top);
+      expect(line.right).toBeLessThanOrEqual(content.right);
+      expect(await liveRow(page).evaluate((el) => Math.max(...[...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect().right)) - el.getBoundingClientRect().right)).toBeLessThanOrEqual(0.5);
+      expect((await wider(page)).scroll).toBeLessThanOrEqual(0);
+    });
+  }
+}
+
+for (const keep of ['folder', 'service'] as const) {
+  test(`keeping the ${keep}'s settings sends that choice, and the fields show what was kept`, async ({ page }) => {
+    await mountLive(page, CONFLICT);
+    const zone = row(page, 'timezone').locator('input');
+    await expect(zone).toHaveValue('Europe/Lisbon');
+    await page.evaluate((k) => {
+      const g = globalThis as Live;
+      g.__mossLive = { state: 'live' };
+      if (k === 'service') g.__mossSiteValues = { ...g.__mossSiteValues, timezone: 'Europe/Berlin' };
+    }, keep);
+    await liveRow(page).locator(`[data-action="keep-${keep}"]`).click();
+    await expect(said(page)).toContainText(LIVE);
+    await expect(liveRow(page).locator('button')).toHaveCount(0);
+    expect(await page.evaluate(() => (globalThis as Live).__mossLiveAsked)).toEqual([null, { keep, hash: 'h2' }]);
+    await expect(zone).toHaveValue(keep === 'service' ? 'Europe/Berlin' : 'Europe/Lisbon');
+  });
+}
+
+test('text being typed stays when the file changes under it, and the other fields follow the file', async ({ page }) => {
+  await mountLive(page, { state: 'live' });
+  await expect(said(page)).toContainText(LIVE);
+  const [zone, notice] = [row(page, 'timezone').locator('input'), row(page, 'notice_hours')];
+  await expect(notice).toContainText('24');
+  await zone.click();
+  await zone.fill('Europe/Ber');
+  await page.evaluate(() => {
+    const g = globalThis as Live;
+    g.__mossSiteValues = { ...g.__mossSiteValues, timezone: 'Asia/Tokyo', notice_hours: 48 };
+    g.__mossFileChanged!();
+  });
+  await expect.poll(() => page.evaluate(() => (globalThis as Live).__mossLiveAsked!.length)).toBe(2);
+  await expect(zone).toBeFocused();
+  await expect(zone).toHaveValue('Europe/Ber');
+  await zone.blur();
+  await expect(notice).toContainText('48');
+  await expect(zone).toHaveValue('Europe/Ber');
+});
+
 test('at rest the page asks for no id and no format, and every service is one closed line', async ({ page }) => {
   await mount(page);
   // The calendar's address is the only thing that is typed here.

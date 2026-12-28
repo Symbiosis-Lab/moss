@@ -199,7 +199,7 @@ export class ChannelChoices {
     // nor a lost reply proves it is safe to repeat the operation.
     warn(`[ChannelChoices] write unconfirmed: ${res.error}`);
     if (current) {
-      showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
+      showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' }, { id: 'channel-save-failed' });
       if (seq === this.seq) {
         this.paint(null, []);
         void this.refresh();

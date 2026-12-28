@@ -170,8 +170,9 @@ pub struct SiteConfig {
     pub forms: Result<String, crate::config::services::FormsOff>,
     /// The seta this build's subscribe and request forms post to.
     pub seta: crate::build::site_config::SetaSite,
-    /// `[channels.email]` is installed: every page carries the subscribe form's script.
     pub email_installed: bool,
+    /// The default signup footer needs the subscribe script on every page.
+    pub email_footer: bool,
     /// The blocks the enabled plugins declare, resolved once per build.
     pub blocks: std::sync::Arc<crate::plugins::contributions::blocks::BlockPlan>,
     /// The settings the enabled plugins publish.
@@ -263,6 +264,7 @@ impl Default for SiteConfig {
             forms: Err(crate::config::services::FormsOff::NoEndpoint),
             seta: Default::default(),
             email_installed: false,
+            email_footer: false,
             booking: None,
             newsletter: None,
             members: Default::default(),

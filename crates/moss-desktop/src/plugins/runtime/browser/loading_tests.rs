@@ -93,14 +93,14 @@ fn deadline_after_finished_does_not_show_again() {
 fn failed_hides_a_loading_panel() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    assert!(s.fail(false));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
 }
 
 #[test]
 fn failed_with_no_panel_changes_nothing() {
     let mut s = PanelLoad::Absent;
-    assert!(!s.fail(false));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Absent);
 }
 
@@ -115,7 +115,7 @@ fn finished_while_failed_does_not_show() {
 fn deadline_while_failed_does_not_show() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    s.fail(false);
+    s.fail();
     assert!(!s.reveal(1, false));
     assert_eq!(s, PanelLoad::Failed);
 }
@@ -124,7 +124,7 @@ fn deadline_while_failed_does_not_show() {
 fn retry_then_finished_shows() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    s.fail(false);
+    s.fail();
     s.begin_navigation(2);
     assert_eq!(s, PanelLoad::Loading { navigation: Some(2) });
     assert!(s.reveal(2, true));
@@ -149,7 +149,7 @@ fn closed_returns_to_absent_from_any_state() {
 #[test]
 fn failed_while_finished_is_ignored() {
     let mut s = PanelLoad::Shown { finished: true };
-    assert!(!s.fail(false));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Shown { finished: true });
 }
 
@@ -158,24 +158,7 @@ fn deadline_then_failed_fails_the_page() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
     assert!(s.reveal(1, false));
-    assert!(s.fail(false));
-    assert_eq!(s, PanelLoad::Failed);
-}
-
-#[test]
-fn failed_blank_while_finished_fails_the_page() {
-    let mut s = PanelLoad::Shown { finished: true };
-    assert!(s.fail(true));
-    assert_eq!(s, PanelLoad::Failed);
-}
-
-#[test]
-fn failed_blank_without_a_shown_page_matches_failed() {
-    let mut s = PanelLoad::Absent;
-    assert!(!s.fail(true));
-    assert_eq!(s, PanelLoad::Absent);
-    let mut s = PanelLoad::Loading { navigation: Some(4) };
-    assert!(s.fail(true));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
 }
 
@@ -186,8 +169,7 @@ fn a_held_page_ignores_finished_the_deadline_and_failure() {
     assert!(s.hold());
     assert!(!s.reveal(1, true));
     assert!(!s.reveal(1, false));
-    assert!(!s.fail(false));
-    assert!(!s.fail(true));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Held);
 }
 
@@ -319,11 +301,11 @@ fn fill_steps_leave_a_panel_that_is_not_parked_alone() {
 #[test]
 fn a_parked_page_that_fails_is_hidden_under_the_failure_view() {
     let mut s = parked_after_load();
-    assert!(s.fail(false));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
     let mut loading = PanelLoad::Absent;
     loading.begin_parked_navigation(2);
-    assert!(loading.fail(false));
+    assert!(loading.fail());
 }
 
 #[test]
@@ -334,4 +316,71 @@ fn only_a_parked_panel_is_parked() {
     assert!(loading.is_parked());
     assert!(!PanelLoad::Loading { navigation: Some(1) }.is_parked());
     assert!(!PanelLoad::Shown { finished: true }.is_parked());
+}
+
+/// A parked page whose fill was refused as a paste that changed nothing.
+fn refused_once() -> PanelLoad {
+    let mut s = parked_after_load();
+    s.fill_started();
+    assert!(s.fill_refused(9), "the page shows");
+    s
+}
+
+#[test]
+fn a_refused_page_shows_with_its_input_guard_still_on() {
+    let s = refused_once();
+    assert!(s.is_guarded() && s.is_shown() && !s.is_parked(), "{s:?}");
+}
+
+#[test]
+fn the_second_fill_hands_the_page_over_whatever_it_ends_in() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(s.is_guarded(), "the guard holds while the second fill runs");
+    assert!(s.fill_ended(None), "its end hands the page over, filled or refused");
+    assert!(!s.is_guarded() && s.is_shown());
+}
+
+#[test]
+fn only_one_refusal_keeps_the_guard() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(!s.fill_refused(10), "a second refusal does not hold again");
+    assert!(s.fill_ended(None));
+    assert!(!s.is_guarded());
+}
+
+#[test]
+fn the_guard_deadline_hands_over_when_no_second_fill_comes() {
+    let mut s = refused_once();
+    assert!(!s.park_deadline(8), "another page's deadline leaves it");
+    assert!(s.park_deadline(9));
+    assert!(!s.is_guarded() && s.is_shown());
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(!s.park_deadline(9), "a running second fill ends it instead");
+}
+
+#[test]
+fn a_sign_in_prompt_hands_a_refused_page_over() {
+    let mut s = refused_once();
+    assert!(s.sign_in_seen());
+    assert!(!s.is_guarded());
+}
+
+#[test]
+fn closing_a_refused_page_leaves_nothing_to_hand_over() {
+    let mut s = refused_once();
+    s.closed();
+    assert_eq!(s, PanelLoad::Absent);
+    assert!(!s.fill_ended(None));
+}
+
+#[test]
+fn a_second_fill_that_never_answers_still_ends_at_the_limit() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(s.guard_limit(9));
+    assert!(!s.is_guarded() && s.is_shown());
+    assert!(!s.guard_limit(9), "a limit that fires after the end does nothing");
 }

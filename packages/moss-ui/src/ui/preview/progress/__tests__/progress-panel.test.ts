@@ -3525,6 +3525,51 @@ describe("ProgressPanel", () => {
       expect(headerText()).not.toBe("Updated");
     });
 
+    // The panel is closed, so the seam line is all a person sees of the save.
+    describe.each([
+      ["the page on screen repaints", () => panel.showUpdated()],
+      ["the change is on another page", () => panel.changedElsewhere()],
+    ])("the seam line outlasts a save by the whole dwell when %s", (_, paint) => {
+      const imagesTick = () => fireMossEvent({
+        kind: "BackgroundProgress",
+        payload: { task: "images", message: "", current: 1, total: 8, completed: false },
+      });
+      it.each([
+        ["every tick precedes the paint", () => { imagesTick(); paint(); }],
+        ["the build's last tick follows the paint", () => { paint(); vi.advanceTimersByTime(40); panel.buildSettled(); }],
+        ["a background tick follows the paint", () => { paint(); vi.advanceTimersByTime(40); imagesTick(); }],
+      ])("%s", (_order, save) => {
+        panel.setStage("ready");
+        panel.hide();
+        let seam = false;
+        panel.onContentChange((present) => { seam = present; });
+        firePages(3);
+        expect(seam).toBe(true);
+
+        const painted = Date.now();
+        save();
+        vi.advanceTimersByTime(painted + ProgressPanel.RECEIPT_DWELL_MS - 1 - Date.now());
+        expect(seam).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(seam).toBe(false);
+        expect(panel.isHidden).toBe(true);
+      });
+    });
+
+    it("a paint that comes after the line has settled brings the seam back for the dwell", () => {
+      panel.setStage("ready");
+      panel.hide();
+      let seam = false;
+      panel.onContentChange((present) => { seam = present; });
+      firePages(3);
+      panel.buildSettled();
+      expect(seam).toBe(false);
+      panel.showUpdated();
+      expect(seam).toBe(true);
+      vi.advanceTimersByTime(ProgressPanel.RECEIPT_DWELL_MS);
+      expect(seam).toBe(false);
+    });
+
     it("a build receipt does NOT hold the glass open the way a publish receipt does", () => {
       // The deliberate asymmetry, locked so it cannot be "fixed" into symmetry:
       // a build is ambient, so its receipt paints only into an already-open

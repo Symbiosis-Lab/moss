@@ -36,8 +36,7 @@ import {
   type PublishFormHandle,
 } from "./publish-form";
 
-/** The host's name, and production's address suffix until getHostingEnvironment() answers. */
-const DEFAULT_HOST = "seta";
+/** Production's address suffix until getHostingEnvironment() answers. */
 const DEFAULT_SUBDOMAIN_SUFFIX = ".mosspub.page";
 
 /**
@@ -133,7 +132,7 @@ export class FirstPublishModal extends BaseModal {
   /** Resolved subdomain suffix (e.g., ".mosspub.com" or ".staging.mosspub.com") */
   private subdomainSuffix = DEFAULT_SUBDOMAIN_SUFFIX;
   /** The host the suffix is under, as the window names it. */
-  private host = DEFAULT_HOST;
+  private host = t('deployment.host.moss');
   /** Resolved site name from backend (frontmatter title > H1 > folder name) */
   private resolvedSiteName = "";
   /**
@@ -342,11 +341,6 @@ export class FirstPublishModal extends BaseModal {
     }
     form.setHost(this.host, this.subdomainSuffix);
     form.setDomain(this.domain);
-    form.setTitle(
-      this.domain
-        ? t('publish.setup_title_domain', { domain: this.domain })
-        : t('publish.setup_title', { folder: folderName(this.folderPath), host: this.host }),
-    );
 
     // THE FAST PATH. Both guards are load-bearing. Without them a reconcile
     // resolving LATE — after the user typed an address and sent a link —

@@ -596,6 +596,10 @@ article h6 { font-size: var(--moss-read-h6); }
  * mirrors. */
 article p { margin-block: 0 calc(var(--moss-read-line) * 0.75); }
 article p + p { margin-block-start: calc(var(--moss-read-line) * 0.75); }
+article > p:lang(en) { text-wrap-style: pretty; }
+article > :is(h1, h2, h3, h4, h5, h6):where(:not(.moss-card-title, .moss-folder-title)) {
+  text-wrap-style: balance;
+}
 
 article h4, article h5, article h6 {
   margin-block: calc(var(--moss-read-line) * 1.5) calc(var(--moss-read-line) * 0.75);
@@ -1113,11 +1117,6 @@ body > header[data-header="none"] {
   block-size: 0;
   padding: 0;
   z-index: 100;
-}
-/* At the top the controls stand beside the title, so they end where its
-   column ends, not at the header's wider frame. */
-header[data-header="none"]:not([data-row]) > .main-nav {
-  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
 }
 header[data-header="none"]:not([data-row]) .nav-content {
   border: 0;
@@ -1999,11 +1998,15 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 }
 
 /* --- subscribed: a browser signed in to the site sees the word in place of
-   the field and button; subscribe.ts sets the root attribute before paint --- */
+   the field and button; subscribe.ts sets the root attribute before paint.
+   A list's sign-in box keeps its field: a signed-in reader the host still
+   shows it to is not on the list, and may sign in with another email. --- */
 .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed { display: none; }
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] > :not(.moss-subscribe-subscribed) { display: none; }
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) > :not(.moss-subscribe-subscribed) { display: none; }
+:root:not([data-moss-subscribed]) .moss-list-door[data-signed-in],
+:root[data-moss-subscribed] .moss-list-door:not([data-signed-in]) { display: none; }
 /* The state leads with the success circle; email.css ends it where the button ended. */
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed {
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) .moss-subscribe-subscribed {
   display: flex;
   flex: 1;
   align-items: center;
@@ -2185,112 +2188,6 @@ footer.container hr {
   text-decoration-color: var(--moss-color-ui-accent);
 }
 
-/* Colophon — "Published with moss" attribution.
-
-   At rest this is the moss mark alone; the wording rides along in the DOM but
-   is invisible, and fades into view beneath the mark on hover or keyboard
-   focus. Two reasons it stays in the markup rather than being deleted:
-
-   1. It is the link's accessible name. With the SVG `aria-hidden` (it is
-      decorative once a text label exists), removing the text would leave a
-      screen reader announcing nothing but the href.
-   2. A lone glyph does not tell a first-time visitor what it is. Hover gives
-      the answer back without spending the resting state on it.
-
-   The wording hides by `opacity: 0`, never `display: none` or
-   `visibility: hidden` — a transparent element keeps its text in the
-   accessibility tree; those two remove it and take the link's name with them.
-
-   Size: 1.5rem. The mark's silhouette does not resolve below ~20px — at the
-   13px it inherited from the old text run it reads as a generic asterisk and
-   the green shoot is a speck. Above ~28px it stops reading as a quiet credit
-   and starts competing with the site's own footer.
-
-   ── Nothing moves except the words ──
-
-   The mark holds its exact place. The wording is out of flow, centred on the
-   mark's own axis, so it never pushes the mark aside — and because both sit on
-   one axis, the credit is centred identically with the wording and without it.
-
-   That is the whole reason for this shape. The alternative — mark and words as
-   one centred unit — has to slide the mark leftwards to make room every time a
-   cursor passes, which is a moving target at the foot of every page.
-
-   Timing. The first version animated `max-inline-size` from 0 to a fixed 12em
-   ceiling, and the ceiling is why it felt hurried: the interpolation ran to
-   12em whatever the text measured, so the visible part was over long before
-   the stated duration. "Published with moss" is ~9.5em, so it finished in
-   about four-fifths of the time; the Chinese "青苔发布" is ~4em, so it finished
-   in a third — roughly 80ms of a nominal 250ms. Speed nobody asked for, worst
-   for the shortest wording. Out-of-flow text has no width to animate, so that
-   whole class of error is gone: what remains is a fade, and a fade takes the
-   time it is given in every language.
-
-   - The words begin at 300ms. 180ms of that is hover intent — a cursor
-     crossing the footer on its way somewhere else never sets the credit going
-     — and the rest is the beat the mark used to fill by brightening. Nothing
-     answers the cursor before the words do, so they carry the whole reveal;
-     text still arriving at 660ms reads as composure rather than lag.
-     Keyboard focus is never accidental, so `:focus-visible` skips the delay.
-   - The words rise 0.55em as they fade in, over 560ms — longer than the fade,
-     so the last two pixels of travel happen under nearly-opaque text. You
-     perceive arrival, not travel. (0.35em with a front-loaded curve was three
-     quarters spent inside the first 100ms: a twitch, not a rise.)
-   - Leaving is shorter than arriving: the words dissolve where they stand.
-     They never slide back — a retracting reveal reads as refusal.
-   - The mark itself does not move or change on hover. It used to sit at 0.55
-     opacity and lift to 0.85, which is what made it read grey; at full
-     strength there is nothing left to brighten, and its restraint is now the
-     size it is drawn at rather than a veil over it.
-
-   ── The gap between the mark and the wording ──
-
-   Measure it between ink and ink, not between boxes, because a box edge here
-   is nowhere near the ink it contains:
-
-   - The mark's box is bigger than the mark, but not evenly. Thresholded at
-     50% and confirmed against a second renderer, the drawing's air is 8.0% at
-     the top, 1.0% left, 9.0% right — and 0% at the bottom, where one spray
-     ray reaches the edge. So the bottom of the box IS the bottom of the ink,
-     and nothing is hidden on the side the gap is measured from.
-   - Type sits below the top of its line box, by however much the face's own
-     ascent leaves empty. That distance is the whole of the difference between
-     the two scripts, and it is not small.
-
-   Both numbers below are measured on a built site rather than derived: the
-   lead set to zero, the label's ink top read off `actualBoundingBoxAscent`
-   from its own baseline, the mark's ink bottom off the icon's box. Chromium
-   and WebKit, 12px:
-
-     English   moss in the body stack    4.6 / 5.0px of empty leading
-     Chinese   青苔 in Moss Long Cang    1.9 / 2.3px
-
-   `--moss-colophon-lead` is what is left to add as padding to reach 5px of
-   ink between the two:
-
-     English   5px − 4.8px leading = 0.2px = 0.02em
-     Chinese   5px − 2.1px leading = 2.9px = 0.245em
-
-   English needs almost nothing because the empty space above a lowercase x
-   already IS the gap. Chinese needs ten times as much because a CJK glyph
-   fills its em and starts almost at the line box's top edge. An earlier
-   version of this comment budgeted 3.0px for the Latin leading and 2.4px of
-   mark air that does not exist; the two errors cancelled in English and did
-   not in Chinese, which shipped at 5.9px where it read 8px.
-
-   5px rather than a spacing token, and deliberately: `--moss-space-xs` is 8px
-   and governs distance between *boxes*. This is distance between two ink
-   masses that share no edge with their boxes, and no token expresses it. The
-   old comment claimed the 8px token and the code delivered 7.6px in English
-   and 5.9px in Chinese, so the token was never really what shipped.
-
-   Growing the padding is the whole change: the wording's offset is written as
-   `100% − padding`, so it follows the reserve down by exactly the lead and the
-   strip grows by the same amount it gains.
-
-   Logical properties throughout, because vertical typesetting rotates this
-   whole strip and the wording has to arrive along the rotated axis
-   (see site/vertical.css). */
 /* Skip link (WCAG 2.4.1): the first focusable element in <body>,
    before the header. Off-screen at rest via `top: -100%`
    inside a `hidden` overflow context of its own making — `position: fixed`
@@ -2326,6 +2223,23 @@ footer.container hr {
   top: 0;
 }
 
+/* moss's credit: the mark, and its name for whoever reaches for it.
+
+   The mark never moves. The name is out of flow on the mark's own axis, so
+   showing it shifts nothing and the credit is centred the same either way.
+   It waits 300ms, so a cursor only crossing the footer never sets it going;
+   it rises for longer than it fades, so arrival is seen and travel is not; and
+   it leaves by dissolving, because sliding back reads as refusal.
+
+   `--moss-colophon-lead` sets the gap between the two, ink to ink: 5px. The
+   mark's ink reaches the bottom of its box, but type starts below the top of
+   its line box. Measured on a built site at 12px in Chromium and WebKit:
+
+     English   5px - 4.8px of empty leading = 0.02em
+     Chinese   5px - 2.1px of empty leading = 0.245em
+
+   No spacing token fits: those measure between boxes. */
+
 /* The footer's last child, or on a page with no footer a stretched flex item
    of body: `text-align: center` centres the anchor on the inline axis in both
    writing modes — across the page here, down the content band under
@@ -2348,13 +2262,8 @@ footer.container hr {
   display: inline-block;
   position: relative;
   --moss-colophon-lead: 0.02em;
-  /* The wording is out of flow and so adds no height. The link reserves its
-     exact line box instead — without this the words land on whatever follows
-     the strip, or past the foot of a short page. It also makes the hit area
-     contiguous, so a cursor drifting down towards the words stays on the
-     link. */
-  padding-block: 0.5rem calc(0.5rem + 1.15em + var(--moss-colophon-lead));
-  padding-inline: 0.5rem;
+  /* Round the 1.25rem mark, a 44px square to touch. */
+  padding: 0.75rem;
 }
 
 /* The Chinese half of the credit: a bigger lead. The face itself — Long Cang,
@@ -2391,11 +2300,10 @@ footer.container hr {
    pointer moves off; a colour change is not vestibular motion, so it is not in
    the reduced-motion block below.
 
-   One `:is()` where the label's reveal writes hover and focus out separately
-   and gates hover on `(any-hover: hover)`. The label's two arms differ — in
-   their delays — and these do not. Nor is the gate owed: the label is an affordance
-   a stray touch should not fire, while the ink is only the mark's own colour,
-   and a tap that opens mosspub.com in a new tab may as well show it. */
+   One `:is()` where the label's reveal writes hover and focus out separately,
+   because the label's two arms differ in their delays and these do not. Nor is
+   it gated on `(any-hover: hover)`: the ink is only the mark's own colour, and
+   a tap that opens mosspub.com in a new tab may as well show it. */
 .moss-colophon-icon {
   --moss-mark-paint: currentColor;
   --moss-mark-drop-paint: currentColor;
@@ -2429,50 +2337,41 @@ footer.container hr {
   height: 1.25rem;
 }
 
+/* The mark alone. The link's `aria-label` carries its name. */
 .moss-colophon-label {
-  position: absolute;
-  inset-block-start: calc(100% - 0.5rem - 1.15em);
-  inset-inline-start: 50%;
-  /* Pinning the line box is what makes the reserve above exact. */
-  line-height: 1.15;
-  white-space: nowrap;
-  /* The rise is the drift away from the mark. It is a property rather than a
-     number because `translate` is physical: vertical.css rotates the same
-     drift onto the other axis, and every state below only ever sets the
-     rise, never `translate` itself. The unit is load-bearing — inside
-     `calc()` a bare `0` is a <number>, and `calc(-1 * 0)` is invalid for
-     `translate`.
-
-     Settled, not hidden: a device with no hover-capable pointer — or a UA
-     old enough not to recognise `any-hover` at all — has no gesture to
-     reveal a hidden label with, so this has to be the direction that fails
-     safe. Hiding is the exception below, gated on hover capability; showing
-     is the unconditional default here. */
-  --moss-colophon-rise: 0px;
-  translate: -50% var(--moss-colophon-rise);
-  opacity: 1;
+  display: none;
 }
 
-/* Quiet until reached for — only on a device that can actually reach for it.
-   `any-hover`, not `hover`: `hover` reports the PRIMARY pointer only, so a
-   touchscreen laptop, or an Android tablet with a mouse attached, reports
-   `hover: none` even though it has a real hover-capable pointer — the same
-   misclassification this file already documents for the hint pill's tooltip
-   query (~line 1920, Tailwind #11109). Narrowed to plain `hover`, this block
-   would simply not apply there and the label would sit at its visible
-   default: not broken, but a device perfectly able to do the quiet reveal
-   would never be offered it. `any-hover: hover` passes whenever ANY attached
-   pointer can hover, so it gets the designed treatment via its mouse.
-
-   The mirror cost is real and accepted: that same laptop used by FINGER also
-   matches this query, so the wording is hidden with no touch gesture to
-   reveal it. The hint pill closes its version of that at runtime
-   (hint-place.ts, on a `pointerType === "touch"` press); the colophon ships
-   no script and takes the hit, because the words are a credit rather than an
-   affordance the reader needs to operate anything. */
+/* The name, for a pointer that can hover: quiet until reached for. `any-hover`,
+   not `hover`, which reports only the primary pointer and so misses the mouse
+   on a touchscreen laptop. */
 @media (any-hover: hover) {
+  /* The wording is out of flow and so adds no height. The link reserves its
+     exact line box instead — without this the words land on whatever follows
+     the strip, or past the foot of a short page. It also makes the hit area
+     contiguous, so a cursor drifting down towards the words stays on the
+     link. */
+  .moss-colophon a {
+    padding-block: 0.5rem calc(0.5rem + 1.15em + var(--moss-colophon-lead));
+    padding-inline: 0.5rem;
+  }
+
   .moss-colophon-label {
+    display: block;
+    position: absolute;
+    inset-block-start: calc(100% - 0.5rem - 1.15em);
+    inset-inline-start: 50%;
+    /* Pinning the line box is what makes the reserve above exact. */
+    line-height: 1.15;
+    white-space: nowrap;
+    /* The rise is the drift away from the mark. It is a property rather than a
+       number because `translate` is physical: vertical.css rotates the same
+       drift onto the other axis, and every state below only ever sets the
+       rise, never `translate` itself. The unit is load-bearing — inside
+       `calc()` a bare `0` is a <number>, and `calc(-1 * 0)` is invalid for
+       `translate`. */
     --moss-colophon-rise: 0.55em;
+    translate: -50% var(--moss-colophon-rise);
     opacity: 0;
     /* Leaving: the words dissolve in place. The rise is re-armed only once
        they are invisible (1ms, delayed past the fade), so nothing is seen to
@@ -2493,29 +2392,23 @@ footer.container hr {
       opacity 360ms cubic-bezier(0.37, 0, 0.63, 1) 300ms,
       translate 560ms cubic-bezier(0.22, 0.61, 0.36, 1) 300ms;
   }
+
+  .moss-colophon a:focus-visible .moss-colophon-label {
+    --moss-colophon-rise: 0px;
+    opacity: 1;
+    transition:
+      opacity 360ms cubic-bezier(0.37, 0, 0.63, 1),
+      translate 560ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
 }
 
-.moss-colophon a:focus-visible .moss-colophon-label {
-  --moss-colophon-rise: 0px;
-  opacity: 1;
-  transition:
-    opacity 360ms cubic-bezier(0.37, 0, 0.63, 1),
-    translate 560ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-
-/* A fade is not vestibular motion, so it stays; the rise goes. Only the first
-   selector still does real work: it cancels the 0.55em rise the block above
-   sets while a hover-capable device has the label hidden (on a device that
-   can't hover the rise is already 0 from the unconditional default, so it's
-   a harmless restatement there). The other two selectors' own reveal rules
-   already set `--moss-colophon-rise: 0px` unconditionally, so restating it
-   here would be dead weight — only their transition needs simplifying. */
+/* A fade is not vestibular motion, so it stays; the rise goes. */
 @media (prefers-reduced-motion: reduce) {
   .moss-colophon-label {
     --moss-colophon-rise: 0px;
-    transition: opacity 200ms linear;
   }
 
+  .moss-colophon-label,
   .moss-colophon a:hover .moss-colophon-label,
   .moss-colophon a:focus-visible .moss-colophon-label {
     transition: opacity 200ms linear;
@@ -2526,11 +2419,15 @@ footer.container hr {
    5. Navigation
    ========================================================================== */
 
-/* Keep the masthead in the same place on pages with different reading widths. */
 .main-nav {
-  max-inline-size: var(--moss-nav-width, var(--moss-site-max-width));
+  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
   margin-inline: auto;
   margin-block: 0 var(--moss-space-sm);
+}
+
+/* A sidebar shares the page frame with the article. */
+body:has(> main.has-sidebar) .main-nav {
+  max-inline-size: var(--moss-nav-width, var(--moss-site-max-width));
 }
 
 .main-nav a {
@@ -3287,6 +3184,22 @@ body > header .site-name {
   column-gap: var(--moss-space-md);
 }
 
+/* A plain name's column holds at least its longest word. Where that leaves the
+   toggles no room (`stack`, set by nav-split.ts) they take a row of their own,
+   and only a word wider than the whole row still breaks. `:where` keeps both at
+   the split's own weight, so a theme's grid-template replaces either. */
+.nav-content[data-nav-split]:where(:not(:has(.breadcrumb-segment))) {
+  grid-template-columns: minmax(min-content, 1fr) auto;
+}
+
+.nav-content[data-nav-split="stack"] {
+  grid-template: "name" "icons" "links" / minmax(0, 1fr);
+}
+
+.nav-content[data-nav-split="stack"] .nav-icons {
+  justify-self: end;
+}
+
 .nav-content[data-nav-split] .nav-right {
   display: contents;
 }
@@ -3316,6 +3229,11 @@ body > header .site-name {
 @media (20rem < width) {
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) {
     display: flow-root;
+  }
+
+  /* A word with no room beside the toggles moves below them whole; `break-word` would cut it there. A word wider than the row still breaks (`data-nav-break`, set by nav-split.ts). */
+  .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed], [data-nav-break]) .site-name {
+    overflow-wrap: normal;
   }
 
   /* Half the toggles' height above the text's centre, which sits about half a cap height above the baseline. In the name's own font, so a logo whose name has no text sets the line's top itself. */
@@ -3496,14 +3414,11 @@ body > header .site-name {
 .github-link:focus-visible { outline: 2px solid var(--moss-color-ui-accent); outline-offset: 2px; }
 
 /* Every CORE header control's invisible hit area is the same two
-   declarations plus its own `inset` — content/position live once here, and
-   the other three insets follow this one below. `.nav-search-btn::before`
-   (search.css) can't join this group: `search` is a gated partial, and
-   `stylesheet_tests::a_partial_only_styles_elements_it_owns` enforces that
-   core never styles a selector a partial also styles, or appending the
-   partial could change which rule wins — that guard doesn't know a pseudo-
-   element variant is "the same enough" to fold, only that `.nav-search-btn`
-   would stop being a token unique to the partial. It keeps its own,
+   declarations plus its own `inset` — content/position live once here.
+   `.nav-search-btn::before` (search.css) can't join this group: `search` is
+   a gated partial, and `stylesheet_tests::a_partial_only_styles_elements_it_owns`
+   enforces that core never styles a selector a partial also styles, or
+   appending the partial could change which rule wins. It keeps its own,
    identical two lines instead. */
 .nav-theme-btn::before,
 .nav-lang-link::before,
@@ -3514,20 +3429,25 @@ body > header .site-name {
   position: absolute;
 }
 
-/* Invisible 44px hit area, no change to the 36px visible pill. .nav-theme-btn
-   is the LAST of the three .nav-icons toggles (search, language, theme — see
-   the cluster-order test) — its own inline-end is free (the group's edge, out
-   toward the container padding) but its inline-start faces .nav-lang-toggle
-   (or, on a single-language site, .nav-search-btn directly) across the
-   cluster's fixed 4px gap. Both of that gap's occupants ask for hit-area
-   here, so it is split down the middle — 2px in, not the 4px a lone edge
-   gets — or the two expansions would overlap by design. Logical (not
-   left/right) because vertical.css rotates this row so the "row" runs
-   top-to-bottom instead: inline-start/end tracks whichever physical edge
-   that actually is. */
-.nav-theme-btn::before {
+/* A button in the cluster (`.nav-icons`: contents, search, language,
+   theme) reaches 4px past its box toward the 44px a finger needs, but only
+   2px into each 4px gap it shares with a neighbour, half the gap, so two
+   neighbours meet and never overlap. Only the cluster's own two ends reach
+   the full 4px. Structural rather than per control, because which control
+   sits at an end depends on the page: the contents button comes first only
+   on a page with sections. `:where()` keeps these at a bare pseudo-element's
+   specificity, so a control's own rule below may reach further where it
+   has room. Logical, because vertical.css turns the row to run top to
+   bottom. */
+:where(.nav-icons > button)::before {
   inset-block: -4px;
-  inset-inline: -2px -4px;
+  inset-inline: -2px;
+}
+:where(.nav-icons > :first-child)::before {
+  inset-inline-start: -4px;
+}
+:where(.nav-icons > :last-child)::before {
+  inset-inline-end: -4px;
 }
 
 /* Theme toggle — "classic" animated SVG (https://toggles.dev/classic) */
@@ -3586,9 +3506,11 @@ body > header .site-name {
    A radius here would be inert (nothing paints a background or a border on
    this element) and would read to the next editor as if it did something. */
 .nav-lang-toggle {
+  --_lang-gap: 0.25rem;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: var(--_lang-gap);
   height: var(--moss-nav-toggle-size);
   padding-inline: 0.5rem;
   box-sizing: border-box;
@@ -3623,30 +3545,37 @@ body > header .site-name {
   outline-offset: 2px;
 }
 
-/* Invisible 44px hit area. `.nav-lang-link` (the other-language glyph, e.g.
-   "简") is the smallest control in the cluster — 13x22.75px at the default
-   reading size — so both axes need reach, and unlike the other four
-   controls the reach can stay entirely inside `.nav-lang-toggle`'s own
-   58.5x36px box, never touching the shared .nav-icons gaps its neighbours
-   reach into — so neither `.nav-search-btn`'s nor `.nav-theme-btn`'s own
-   inset needs to change for this case, and this rule cannot overlap either
-   one regardless of what they claim.
+/* Invisible hit area. A language link is the smallest control in the
+   cluster (13x22.75px for "简" at the default reading size). A hit area
+   grows only into space no other control can claim:
 
-   Block: `.nav-lang-toggle` is the same 36px tall box as its two button
-   siblings, and `.nav-lang-link` sits centered inside it (6.625px of
-   clearance above and below, half of 36 - 22.75) — -10.625px reaches
-   4px beyond the TOGGLE's own edge, matching how far the siblings' own
-   -4px reaches beyond their identical 36px box.
+   Block: -10.625px reaches 4px past `.nav-lang-toggle`'s 36px box, as far
+   as the two button siblings reach past theirs.
 
-   Inline is asymmetric because `.nav-lang-link` is the toggle's LAST
-   child. Inline-start crosses `.nav-lang-current` ("EN") and the " / "
-   separator — both inert text, safe to cover — using 35 of the ~37.5px
-   between this link and the toggle's own start edge, well clear of it.
-   Inline-end has far less room before the toggle's own end edge (8px) and
-   needs far less: 7px, through the toggle's own end-padding alone. */
+   Inline: into the toggle's own gap on each side, up to the separator or
+   the current-language label and never over it. Past a separator lies the
+   next link's half, so any longer reach takes the neighbour's clicks once a
+   site has three languages. The last link also takes the toggle's end
+   padding and its 2px half of the cluster gap beyond; the next button
+   takes the other half. */
 .nav-lang-link::before {
   inset-block: -10.625px;
-  inset-inline: -35px -7px;
+  inset-inline: calc(-1 * var(--_lang-gap));
+}
+.nav-lang-link:last-of-type::before {
+  inset-inline-end: calc(-0.5rem - 2px);
+}
+
+/* A toggle with one other language holds a single thing to click, so that
+   link's hit area is the whole toggle (the link stays static so the toggle
+   is the containing block), grown into the cluster's gaps by the same 4px
+   and 2px its sibling buttons reach. */
+.nav-lang-link:only-of-type {
+  position: static;
+}
+.nav-lang-link:only-of-type::before {
+  inset-block: -4px;
+  inset-inline: -2px;
 }
 
 /* Article Header */
@@ -4443,9 +4372,12 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   block-size: 1lh;
 }
 
-/* Invisible 44px hit area over the 32px icon: 6px on every side. */
+/* Invisible 44px hit area over the 32px icon. The button is the cluster's
+   first, so its start side faces the menu across the row's wider gap; its
+   end side takes the cluster's 2px split (`.nav-icons > button::before`). */
 .moss-nav-island-sections::before {
-  inset: -6px;
+  inset-block: -6px;
+  inset-inline-start: -6px;
 }
 
 .moss-nav-island-sections:hover,
@@ -10971,16 +10903,14 @@ article figure.moss-image[style*="width"] img {
   width: 100%;
 }
 
-/* The one rule for a figure's caption. 8px gap matches editorial reference
-   (NYT, Atlantic, Substack: 8-10px); with `display: block` on the image
-   (above), the visible gap equals this margin exactly. Reading-scale, like
-   the prose around it. A collage tile and a quote set their own captions
-   (roman, start-aligned). */
+/* With a block image the caption margin is the visible gap.
+   Collage tiles and quotes set their own captions. */
 article figure:not(.video-figure):where(:not(.moss-grid[data-collage] *, .moss-quote)) > figcaption {
   margin-top: var(--moss-space-xs);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-read-caption);
-  line-height: 1.4;
+  line-height: 1.5;
+  text-wrap-style: balance;
   font-style: italic;
   text-align: center;
 }

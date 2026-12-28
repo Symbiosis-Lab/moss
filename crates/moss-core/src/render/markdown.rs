@@ -21,6 +21,11 @@ pub trait MarkdownHost {
     fn file(&self, href: &str) -> String;
     /// The markdown that stands for something only the HTML page can show.
     fn elsewhere(&self) -> String;
+    /// A name for an embed the author gave none, as markdown; `None` keeps the
+    /// embed's own label.
+    fn embed_name(&self, _embed: &Embedded) -> Option<String> {
+        None
+    }
     /// The markdown of a listing's place in the page, when `html` is one.
     fn listing(&self, html: &str) -> Option<String>;
     /// The markdown of a `:::recent` block.
@@ -240,8 +245,11 @@ impl Printer<'_> {
     }
 
     fn embed(&self, embed: &Embedded) -> String {
-        let label = one_line(&embed.label);
-        format!("[{}]({})", escape(&label, Run::of(&label)), destination(&self.host.file(&embed.href)))
+        let name = self.host.embed_name(embed).unwrap_or_else(|| {
+            let label = one_line(&embed.label);
+            escape(&label, Run::of(&label))
+        });
+        format!("[{name}]({})", destination(&self.host.file(&embed.href)))
     }
 
     /// A table cell: one line, its pipes escaped.

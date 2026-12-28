@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../render-gates.sh', import.meta.url));
 const ROOT = path.dirname(path.dirname(SCRIPT));
-const SERIAL = ['marquee', 'places-explorer-ring', 'browser-editor', 'focus-point', 'address-bar'];
+const SERIAL = ['marquee', 'places-explorer-ring', 'browser-editor', 'address-bar'];
 const SPREAD = ['vertical-nav-chrome', 'edge-clamp', 'comments-cascade', 'map-tiles', 'figure-grid', 'hero-slide'];
 
 function setup(red = '', sleep = '0.3') {

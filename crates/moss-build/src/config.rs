@@ -48,6 +48,7 @@ pub mod site_settings;
 
 use moss_core::page::site_config::{ConfigTable, ConfigValue, CoreConfig};
 use toml::Value;
+use crate::config::site_settings::{site_faults, SiteFault};
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -73,7 +74,34 @@ pub struct ConfigFile {
     written: ConfigValue,
 }
 
+fn newsletter_destination(value: &Value) -> Option<Result<String, String>> {
+    match value.as_str().map(str::trim) {
+        Some("") => None,
+        Some(service) => Some(provider_name(service).map(str::to_string)),
+        None => Some(Err(provider_name_refusal(&value.to_string()))),
+    }
+}
+
+/// Bulk import requires an actual channel table and no other newsletter destination.
+pub fn hosted_email_channel(root: &toml::Table) -> Result<bool, String> {
+    let channel = root.get("channels").and_then(|c| c.get("email"));
+    let legacy = root.get("services").and_then(|s| s.get("email"));
+    if channel.and_then(|c| c.get("provider")).and_then(newsletter_destination).is_some()
+        || legacy.and_then(|s| s.get("provider")).is_some() {
+        return Err("This site already uses another newsletter service.".into());
+    }
+    match channel {
+        Some(Value::Table(_)) => Ok(true),
+        Some(_) => Err("Check [channels.email] in config.toml.".into()),
+        None => Ok(false),
+    }
+}
+
 impl ConfigFile {
+    pub fn hosted_email_channel(&self) -> Result<bool, String> {
+        hosted_email_channel(&self.root)
+    }
+
     /// Parse config text. Returns the parse error verbatim; a malformed config
     /// is never silently treated as an empty one, because "empty" is what the
     /// caller would then act on.
@@ -105,7 +133,8 @@ impl ConfigFile {
         }
         let doc = text.parse::<toml_edit::Document>().ok();
         let written = ConfigValue::Table(core_table(&table, doc.as_ref().map(|doc| doc.as_table() as &dyn toml_edit::TableLike)));
-        let (core, warnings) = CoreConfig::from_value(&written);
+        let (core, mut warnings) = CoreConfig::from_value(&written);
+        warnings.extend(Self::site_faults_in(&table).into_iter().filter(SiteFault::is_problem).map(|fault| fault.to_string()));
         Ok(Self { root: table, core, warnings, written })
     }
 
@@ -214,35 +243,12 @@ impl ConfigFile {
     /// What the build says about this config without calling it a problem.
     pub fn notes(&self) -> Vec<String> {
         let analytics = crate::build::site_config::parse_services(self).ok().and_then(|s| s.analytics_note());
-        self.unknown_site_keys().into_iter().chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
+        let site_notes = Self::site_faults_in(&self.root).into_iter().filter(|fault| !fault.is_problem()).map(|fault| fault.to_string());
+        site_notes.chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
     }
 
-    /// One note per `[site]` key the build does not read: it names the key and
-    /// the file, and the nearest known key when one is near. A note, not a
-    /// problem, because older moss versions left keys that no code reads now.
-    pub fn unknown_site_keys(&self) -> Vec<String> {
-        use crate::config::site_settings::{nearest_known_key, SITE_SETTINGS};
-        use moss_core::contract::retired::{find, RetiredKind};
-        let Some(site) = self.root.get("site").and_then(|v| v.as_table()) else {
-            return Vec::new();
-        };
-        let known: Vec<&str> = SITE_SETTINGS.iter().map(|s| s.name).collect();
-        site.keys()
-            .filter(|key| !known.contains(&key.as_str()))
-            .map(|key| {
-                if let Some(r) = find(RetiredKind::ConfigKey, &format!("site.{key}")) {
-                    let gone = r.replaced_by().and_then(|now| now.strip_prefix("site.")).map_or_else(|| "retired".to_string(), |now| format!("renamed `{now}`"));
-                    return format!("[site] {key} in .moss/config.toml was {gone} {}; {}", r.when(), r.note);
-                }
-                if key == "title" {
-                    return "[site] title is not a setting in .moss/config.toml; the site's name is the `title:` of its home page".to_string();
-                }
-                match nearest_known_key(key, &known) {
-                    Some(k) => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; did you mean \"{k}\"?"),
-                    None => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; the build does not read it"),
-                }
-            })
-            .collect()
+    fn site_faults_in(root: &toml::Table) -> Vec<SiteFault> {
+        root.get("site").and_then(Value::as_table).map(site_faults).unwrap_or_default()
     }
 
     /// Per-channel link-back choice, falling back to the global default (on).
@@ -256,12 +262,7 @@ impl ConfigFile {
     /// also go to. `None` when unset or empty, which keeps them with moss alone.
     /// A name is ASCII letters, digits, `-` and `_`, since it is also a plugin's folder.
     pub fn newsletter_service(&self) -> Option<Result<String, String>> {
-        let value = self.section(&["channels", "email", "provider"])?;
-        match value.as_str().map(str::trim) {
-            Some("") => None,
-            Some(service) => Some(provider_name(service).map(str::to_string)),
-            None => Some(Err(provider_name_refusal(&value.to_string()))),
-        }
+        self.section(&["channels", "email", "provider"]).and_then(newsletter_destination)
     }
 
     /// The top-level `environment` key. Top-level rather than under `[site]`
@@ -469,14 +470,20 @@ pub(crate) fn logical_folder(written: &str) -> Option<String> {
 }
 
 /// The folders the config keeps out of the published site, as logical paths:
-/// each map layer's `source` and each form's `inbox`. A config that cannot be
-/// read or parsed declares none.
+/// each map layer's `source` and each form's `inbox`, as written and under
+/// every capitalisation the disk holds, since on a Mac those are one folder. A
+/// config that cannot be read or parsed declares none.
 pub fn unpublished_folders(site_root: &std::path::Path) -> Vec<(String, moss_core::source_edit::policy::LeftOut)> {
     use moss_core::source_edit::policy::LeftOut;
     let Some(parsed) = read_config(site_root) else { return Vec::new() };
     let layers = map_layers::sources_in(&parsed).into_iter().map(|path| (path, LeftOut::LayerSource));
     let inboxes = parsed.forms().into_iter().filter_map(|form| logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
-    layers.chain(inboxes).collect()
+    let mut folders = Vec::new();
+    for (written, why) in layers.chain(inboxes) {
+        let on_disk = crate::build::scan::path_collision::folders_in_any_case(site_root, &written);
+        folders.extend(on_disk.into_iter().chain([written]).map(|folder| (folder, why)));
+    }
+    folders
 }
 
 #[cfg(test)]

@@ -38,16 +38,12 @@ pub enum FillError {
     NotRun(String),
     /// It had begun.
     CutOff(String),
-    /// The editor opened a draft that is not to be filled again: see
-    /// [`Standing`](crate::syndication::signals::Standing), never `Draft` here.
-    Found(crate::syndication::signals::Standing),
 }
 
 impl FillError {
     pub fn why(self) -> String {
         match self {
             Self::NotRun(why) | Self::CutOff(why) => why,
-            Self::Found(standing) => format!("nothing was filled, the draft is {standing}"),
         }
     }
 }

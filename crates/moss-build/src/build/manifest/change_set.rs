@@ -137,11 +137,21 @@ pub struct PublishedSnapshot {
     /// alone, so the key is a plain hash of the source.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub derivations: HashMap<String, String>,
+    /// Path → entry of each file only moss's service was sent. `None` in a
+    /// record written before this was kept: unknown, so nothing is compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_entries: Option<HashMap<String, String>>,
     /// The id moss hosting gave this publish: a hash of the files it was sent,
     /// which `files` need not equal (a members-only file it would not take, an
     /// entry corrected during the upload). Read [`Self::live_generation_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_generation_id: Option<String>,
+    /// Output paths of the pages whose public copy no Live verdict had
+    /// confirmed when this publish landed. Moot once the folder's
+    /// `last_verified_generation` names this publish; read through
+    /// `deploy::public_pages`. Moss hosting only.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub unconfirmed_pages: std::collections::BTreeSet<String>,
 }
 
 impl PublishedSnapshot {
@@ -282,7 +292,9 @@ impl PublishedSnapshot {
             asset_source_to_output: Some(asset_sources_to_outputs(sealed.site_hashes_view())),
             page_stubs: sealed.page_stubs().iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             derivations: sealed.derivations().clone(),
+            service_entries: sealed.site_hashes_view().service_entries.clone(),
             server_generation_id: None,
+            unconfirmed_pages: Default::default(),
         }
     }
 }
@@ -371,12 +383,15 @@ pub enum RemovalReason {
     /// The last publish served the address to members only and this build
     /// serves it to everyone.
     Opened,
+    /// The page's source is in a form's inbox, which is private, and the last
+    /// publish served the page.
+    InInbox,
 }
 
 impl RemovalReason {
     /// Whether a publish is refused until the author accepts this change.
     pub fn refuses(self) -> bool {
-        matches!(self, Self::Unexplained | Self::Opened)
+        matches!(self, Self::Unexplained | Self::Opened | Self::InInbox)
     }
 }
 
@@ -415,6 +430,9 @@ pub enum RemovalCause {
     StillInFolder { source: String },
     /// The address was for members only and would be open to everyone.
     Opened,
+    /// The page is public, and its source is in a form's inbox, which is
+    /// private. It may be a form's entry or a page of the author's own.
+    InInbox { source: String },
 }
 
 /// A removal that would refuse a publish: unexplained and not accepted.
@@ -433,6 +451,9 @@ impl RemovedAddress {
     pub fn cause(&self) -> RemovalCause {
         if self.reason == RemovalReason::Opened {
             return RemovalCause::Opened;
+        }
+        if self.reason == RemovalReason::InInbox {
+            return RemovalCause::InInbox { source: self.source.clone().unwrap_or_else(|| self.path.clone()) };
         }
         match (&self.moved_to, &self.source) {
             (Some(to), _) => RemovalCause::Moved { to: crate::build::served_path::served_address(to) },
@@ -475,9 +496,11 @@ pub struct ChangeSet {
     pub edited: u32,
     pub deleted: u32,
     pub restyled: u32,
-    /// Changed output files with no source mapping: OG cards, webp variants,
-    /// video renditions, feeds, the sitemap. Counted, never enumerated, never
-    /// part of the ring — they are consequences of page changes, not peers.
+    /// Changed output files with no source mapping: published settings such as
+    /// `_moss/members.json`, replaced pictures, OG cards, webp variants, feeds,
+    /// and the files only moss's service is sent. Counted, never enumerated,
+    /// never part of the ring: beside a page change they are its consequences,
+    /// but alone they are still something to publish.
     ///
     /// Only *changed* ones. Counting every unmapped output would report
     /// "1,847 assets" on a publish that changes nothing.
@@ -566,13 +589,17 @@ pub fn flat_against(previous: &HashMap<String, String>, current: &SiteHashes) ->
     flat(upload_count_of(previous, &current.files()), removed_files(previous, current).len())
 }
 
-/// How many of `current`'s files a deploy against `previous` sends; a
-/// rendition `previous` served under the same key is kept, as the publish
-/// keeps it.
-pub fn upload_count(previous: &PublishedSnapshot, current: &SiteHashes) -> usize {
+/// `current`'s files as a deploy against `previous` declares them: a rendition
+/// `previous` served under the same key is kept.
+fn declared_files(previous: &PublishedSnapshot, current: &SiteHashes) -> HashMap<String, String> {
     let mut files = current.files().into_owned();
     keep_published_renditions(&mut files, &current.derivations, Some(previous));
-    upload_count_of(&previous.files, &files)
+    files
+}
+
+/// How many of `current`'s files a deploy against `previous` sends.
+pub fn upload_count(previous: &PublishedSnapshot, current: &SiteHashes) -> usize {
+    upload_count_of(&previous.files, &declared_files(previous, current))
 }
 
 /// [`upload_count`] for a plain path→entry map, such as a prebuilt folder's.
@@ -670,7 +697,7 @@ pub fn classify(previous: Option<&PublishedSnapshot>, current: &SiteHashes) -> C
 
     let cur_sources = &current.sources;
     let cur_map = &*current.published_source_to_output();
-    let cur_files = &*current.files();
+    let cur_files = &declared_files(prev, current);
 
     let mut set = ChangeSet { classified: true, ..ChangeSet::default() };
 
@@ -742,7 +769,7 @@ pub fn classify(previous: Option<&PublishedSnapshot>, current: &SiteHashes) -> C
         );
     }
 
-    set.assets = changed_unmapped_outputs(prev, cur_files, cur_map);
+    set.assets = changed_unmapped_outputs(prev, cur_files, cur_map) + changed_service_files(prev, current);
     set.removed_assets = vanished_outputs(prev, current).iter().filter(|(_, is_page)| !is_page).count() as u32;
     set.pages.sort_by(|a, b| a.source_path.cmp(&b.source_path));
     set
@@ -853,7 +880,9 @@ pub fn removed_addresses(
     // the forward home), never a page. Read only where the record names no
     // source for it: a prebuilt record's HTML files, and forwards filed to the home page.
     let triple_pages: std::collections::HashSet<&str> = baseline.triples.iter().flatten().map(|t| t.url.as_str()).collect();
-    let pages_now: Vec<&str> = current.source_to_output.keys().map(String::as_str).collect();
+    // A draft gives its folder no page, so it does not make the folder more than storage.
+    let published = current.published_source_to_output();
+    let pages_now: Vec<&str> = published.keys().map(String::as_str).collect();
     let moss_made = |out: &str| {
         let Some(dir) = out.strip_suffix("/index.html") else { return false };
         crate::build::scan::classify::holds_only_storage(dir, &pages_now)
@@ -960,6 +989,13 @@ fn changed_unmapped_outputs(
         .iter()
         .filter(|(out, hash)| !mapped.contains(out.as_str()) && prev.files.get(*out) != Some(*hash))
         .count() as u32
+}
+
+/// Files only moss's service is sent that differ from the last publish: new,
+/// changed or gone (a reply-to taken away is sent as its absence).
+fn changed_service_files(prev: &PublishedSnapshot, current: &SiteHashes) -> u32 {
+    let (Some(before), Some(now)) = (&prev.service_entries, &current.service_entries) else { return 0 };
+    (upload_count_of(before, now) + vanished_keys(before, now).count()) as u32
 }
 
 #[cfg(test)]

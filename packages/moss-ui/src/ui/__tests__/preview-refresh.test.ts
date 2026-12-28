@@ -22,7 +22,7 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     updateDisplay: vi.fn(),
     // With morphing enabled by default, refresh() morphs in place first, falling back to
     // reload() then cache-busting iframe.src. Mock both rungs of that ladder.
-    morph: vi.fn().mockResolvedValue('applied'),
+    morph: vi.fn().mockResolvedValue({ applied: true }),
     reload: vi.fn().mockResolvedValue(true),
     isNavigationPending: vi.fn().mockReturnValue(false),
     reset: vi.fn(),

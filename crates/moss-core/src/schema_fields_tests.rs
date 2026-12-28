@@ -198,7 +198,7 @@ fn test_event_fields_are_registered() {
         field("status").enum_values,
         Some(&["cancelled", "postponed", "moved-online", "rescheduled"][..])
     );
-    assert!(field("children_group").enum_values.unwrap().contains(&"upcoming"));
+    assert!(field("children_group").enum_values.is_none());
 }
 
 #[test]

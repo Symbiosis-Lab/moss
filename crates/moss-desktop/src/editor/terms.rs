@@ -1,14 +1,13 @@
 //! Term resolution for the editor: cmd+click on a name chip needs to know
-//! whether a real page claims the term (open that page's source) or the term
-//! page is generated (navigate the preview to its URL — the page always
-//! exists). The answer is read from the build's own record,
+//! whether a real page claims the term (open that page's source), the term
+//! page is generated (navigate the preview to its URL), or the term has no
+//! page (a name only drafts give). The answer is read from the build's own record,
 //! `ArticleMap::kinds` and `ArticleMap::terms`, never re-derived here: the
 //! build resolves the kinds table, the claims and their tie-breaks once, and
 //! the editor's link classifier reads the same record. Term
 //! identity (fold, slug, key) comes from `moss_core::terms`, so the key the
 //! chip asks for is the key the build wrote.
 
-use moss_core::terms::term_folder_key;
 use tauri::State;
 
 use crate::build::scan::article_map::ArticleMap;
@@ -30,8 +29,8 @@ pub struct TermResolution {
 /// Resolve one term to its page. `field` is the FRONTMATTER FIELD (`author` /
 /// `editor` / `tags`), which is all the chip knows; the URL namespace
 /// (`people/`, `tags/`) is a build fact resolved here through
-/// [`kind_for_field`]. Errors when no kind claims the field — the frontend
-/// falls back to the ordinary chip click.
+/// [`kind_for_field`]. Errors when no kind claims the field or the last build
+/// made no page for the name; the frontend then does nothing.
 #[tauri::command]
 #[specta::specta]
 pub async fn resolve_term(
@@ -68,20 +67,19 @@ fn kind_for_field<'a>(map: &'a ArticleMap, field: &str) -> Result<&'a TermKind, 
         .ok_or_else(|| format!("field '{}' belongs to no term kind", field))
 }
 
-/// The whole of `resolve_term` minus Tauri. A term the last build did not
-/// record (typed since, or never built) resolves to its generated URL: that
-/// page exists as soon as the next build runs.
+/// The whole of `resolve_term` minus Tauri. A name the last build did not
+/// record has no page to open: only drafts give it, or it was typed since.
 pub(crate) fn resolve_term_in(
     project_root: &std::path::Path,
     map: &ArticleMap,
     field: &str,
     name: &str,
 ) -> Result<TermResolution, String> {
-    let key = term_folder_key(&kind_for_field(map, field)?.key, name.trim());
-    let claimed_by = map
-        .terms
-        .get(&key)
-        .and_then(|rec| rec.claimed_by.as_deref())
+    let key = kind_for_field(map, field)?.key_in("", name.trim());
+    let term = map.terms.get(&key).ok_or_else(|| format!("the last build made no page for '{name}'"))?;
+    let claimed_by = term
+        .claimed_by
+        .as_deref()
         .and_then(|url| crate::editor::resolve::links::source_path_for_url(map, url))
         .filter(|src| !src.is_empty())
         .map(|src| project_root.join(src).to_string_lossy().to_string());
@@ -151,15 +149,29 @@ mod tests {
         assert_eq!(r.claimed_by.as_deref(), Some(expected.to_string_lossy().as_ref()));
     }
 
-    /// Recorded or not, an unclaimed term resolves to its generated URL: the
-    /// page exists as soon as the next build runs.
     #[test]
-    fn unclaimed_terms_resolve_to_the_generated_url() {
-        let map = map_with(built_in_kinds(), &[("authors/沈潮汐", "沈潮汐", None)]);
+    fn a_recorded_unclaimed_term_resolves_to_the_generated_url() {
+        let map = map_with(built_in_kinds(), &[("authors/沈潮汐", "沈潮汐", None), ("tags/city", "City", None)]);
         let r = resolve_term_in("/vault".as_ref(), &map, "author", "沈潮汐").unwrap();
         assert_eq!((r.claimed_by, r.url), (None, "/authors/沈潮汐/".into()));
         let r = resolve_term_in("/vault".as_ref(), &map, "tags", " City ").unwrap();
         assert_eq!((r.claimed_by, r.url), (None, "/tags/city/".into()));
+    }
+
+    #[test]
+    fn a_place_with_its_own_slug_resolves_to_that_address() {
+        let mut places = kind("places", &["location"]);
+        places.is_place = true;
+        places.slugs.insert("沈家門".into(), "shenjiamen".into());
+        let map = map_with(vec![places], &[("places/shenjiamen", "沈家門", None)]);
+        let r = resolve_term_in("/vault".as_ref(), &map, "location", "沈家門").unwrap();
+        assert_eq!((r.claimed_by, r.url), (None, "/places/shenjiamen/".into()));
+    }
+
+    #[test]
+    fn a_name_the_build_did_not_record_errors() {
+        let map = map_with(built_in_kinds(), &[("tags/city", "City", None)]);
+        assert!(resolve_term_in("/vault".as_ref(), &map, "tags", "Harbour").is_err());
     }
 
     /// The whole point of kinds: a site that declares `[terms.people] fields

@@ -1,0 +1,137 @@
+# Builds develop as a signed and notarized Mac app for trying out before a
+# release. It makes no tag and no release, and installed apps are never
+# offered it. It takes no updates either: moss's updater would replace it with
+# the stable app.
+#
+#   gh workflow run test-build.yml
+#   gh run download <run id> -n moss-test-build
+#
+# The app is called moss-longform and has an identifier of its own, so it
+# installs beside moss and keeps its settings from one test build to the next.
+#
+# Compiling runs code from hundreds of packages, so `build` holds no secret.
+# `sign` holds the Developer ID certificate and runs none of what was built.
+# Its secrets live in the `test-build` environment, which admits only `develop`.
+
+name: Test build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT: moss-longform # productName in tauri.test-build.conf.json
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - id: name
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "name=$PRODUCT-$VERSION-${GITHUB_SHA:0:10}" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin
+
+      # Its own key: no release job restores what a test build saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: macos-test-build
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      - name: Build the app
+        working-directory: crates/moss-desktop
+        run: pnpm exec tauri build --target aarch64-apple-darwin --bundles app --config tauri.test-build.conf.json
+
+      # tar keeps the permissions and symlinks an artifact would drop.
+      - run: tar -czf "$RUNNER_TEMP/app.tar.gz" -C target/aarch64-apple-darwin/release/bundle/macos "$PRODUCT.app"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}/app.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 75
+    environment: test-build
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}
+
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$APPLE_CERTIFICATE" ] || { echo "::error::the test-build environment has no APPLE_CERTIFICATE"; exit 1; }
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application.*\)".*/\1/p' | head -1)
+          [ -n "$IDENTITY" ] || { echo "::error::APPLE_CERTIFICATE holds no valid Developer ID Application identity"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Sign, notarize and package
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          tar -xzf "$RUNNER_TEMP/app.tar.gz" -C "$RUNNER_TEMP"
+          scripts/sign-test-build.sh "$RUNNER_TEMP/$PRODUCT.app" "out/$NAME.dmg"
+          (cd out && shasum -a 256 "$NAME.dmg" | tee "$NAME.dmg.sha256" >> "$GITHUB_STEP_SUMMARY")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-test-build
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Remove the signing keychain
+        if: always() && env.KEYCHAIN_PATH != ''
+        run: security delete-keychain "$KEYCHAIN_PATH" || true

@@ -7,8 +7,8 @@ const emit = vi.fn();
 host.bus = { ...host.bus, emit };
 
 describe('sourceTargetPosition', () => {
-  it('maps a nav frontmatter target to no position: nav membership is the file tree\'s', () => {
-    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' })).toBeNull();
+  it('addresses the navigation checkbox on the opened page', () => {
+    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' })).toEqual({ kind: 'field', field: 'nav' });
   });
 
   it('maps a style target to its rule, with the token the line is found by', () => {
@@ -43,6 +43,14 @@ describe('deliverEditorPosition', () => {
   it('emits editor:goto-rule carrying the selector', () => {
     deliverEditorPosition({ kind: 'rule', selector: '.moss-hero h1' });
     expect(emit).toHaveBeenCalledWith('editor:goto-rule', { selector: '.moss-hero h1' });
+  });
+
+  it('keeps the paragraph selection through a deferred file open', () => {
+    const span = { block: 'red red', offset: 4, text: 'red', endLine: 6 };
+    const handshake = new EditorHandshake(path => path);
+    handshake.expect('about.md', sourceTargetPosition({ kind: 'body-line', line: 6, span }));
+    handshake.ready('about.md');
+    expect(emit).toHaveBeenCalledWith('editor:goto-line', { line: 6, span });
   });
 
   it('carries a pick that leaves the keyboard where it is from the target to goto-line', () => {

@@ -295,8 +295,8 @@ export interface UiHost {
   hostingEnvironment?: (folder: string) => Promise<HostingEnvironment>;
   /** Writes an empty folder's first page; answers its absolute path. */
   startWriting?: (folder: string) => Promise<EngineResult<string>>;
-  /** Imports the site at `url` into `folder`. */
-  importSite?: (url: string, folder: string) => Promise<{ status: 'ok'; data: ImportOutcome } | { status: 'error'; error: ImportError }>;
+  /** Imports the page at `url` into `folder`, or with `startsSite` its whole site when `folder` is a still empty site. */
+  importSite?: (url: string, folder: string, startsSite?: boolean) => Promise<{ status: 'ok'; data: ImportOutcome } | { status: 'error'; error: ImportError }>;
   /** Opens the plugins view. */
   openPluginsView?: (folder: string) => Promise<EngineResult<null>>;
   /** Absent where the folder's owner key cannot sign, so nothing offers to moderate. */

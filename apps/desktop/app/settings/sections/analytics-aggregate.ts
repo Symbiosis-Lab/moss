@@ -6,7 +6,7 @@
  * AggregatedAnalytics shape the renderer already consumes.
  */
 
-import { VISIBLE_RANGES, type EventRow, type RowKind } from './analytics-events';
+import type { EventRow } from './analytics-events';
 
 // ---------------------------------------------------------------------------
 // Output types
@@ -25,26 +25,11 @@ export interface PeriodBreakdown {
   operatingSystems: Array<{ os: string; views: number }>;
   screenBuckets: Array<{ bucket: string; views: number }>;
   utmSources: Array<{ source: string; medium: string | null; campaign: string | null; views: number }>;
-  /** Named clicks. */
-  events: CountedTarget[];
-  /** Hosts of other sites readers clicked through to. */
-  linksOut: CountedTarget[];
-  /** Same-site file paths readers clicked. */
-  downloads: CountedTarget[];
-  /** Null when no page view in the period reported how it was read. */
-  engagement: Engagement | null;
+  /** Named events. */
+  events: CountedEvent[];
 }
 
-export interface CountedTarget { event: string; count: number; visitors: number }
-
-export interface Engagement {
-  /** Page views that reported scroll depth and time on screen. */
-  views: number;
-  /** Of those, the ones that scrolled past the middle (depth 75 or 100). */
-  readPastHalf: number;
-  /** Ranges in VISIBLE_RANGES order, empty ones left out. */
-  visible: Array<{ range: (typeof VISIBLE_RANGES)[number]; views: number }>;
-}
+export interface CountedEvent { event: string; count: number; visitors: number }
 
 /** Full analytics payload: daily time series + all four standard period breakdowns. */
 export interface AggregatedAnalytics {
@@ -97,22 +82,21 @@ export function aggregate(
     return (e.country?.toUpperCase() ?? '') === countryFilter;
   };
 
-  const byKind = new Map<RowKind, EventRow[]>();
+  const visits: EventRow[] = [];
+  const named: NamedRow[] = [];
   let previousPeriodVisits = 0;
 
   for (const e of events) {
     if (!applyFilter(e)) continue;
 
     if (e.ts >= windowStart) {
-      const rows = byKind.get(e.kind);
-      if (rows) rows.push(e);
-      else byKind.set(e.kind, [e]);
-    } else if (e.ts >= prevWindowStart && e.kind === 'pageview') {
+      if (isNamed(e)) named.push(e);
+      else visits.push(e);
+    } else if (e.ts >= prevWindowStart && e.event === null) {
       previousPeriodVisits++;
     }
   }
 
-  const visits = byKind.get('pageview') ?? [];
   const totalVisits = visits.length;
 
   const visitorCodes = new Set<string>();
@@ -182,17 +166,6 @@ export function aggregate(
     .sort((a, b) => b.views - a.views)
     .slice(0, 10);
 
-  const engaged = byKind.get('engage') ?? [];
-  const visibleCounts = countBy(engaged.flatMap((e) => (e.visible ? [e.visible] : [])));
-  const engagement = engaged.length === 0 ? null : {
-    views: engaged.length,
-    readPastHalf: engaged.filter((e) => (e.scroll ?? 0) >= 75).length,
-    visible: VISIBLE_RANGES.flatMap((range) => {
-      const views = visibleCounts.get(range);
-      return views ? [{ range, views }] : [];
-    }),
-  };
-
   return {
     totalVisits,
     uniqueVisitors,
@@ -204,26 +177,24 @@ export function aggregate(
     operatingSystems,
     screenBuckets,
     utmSources,
-    events: countTargets(byKind.get('click') ?? []),
-    linksOut: countTargets(byKind.get('out') ?? []),
-    downloads: countTargets(byKind.get('download') ?? []),
-    engagement,
+    events: countEvents(named),
   };
 }
 
-/** Group rows by `event` (a click name, host or path): count and distinct visitor codes, top 10. */
-function countTargets(rows: readonly EventRow[]): CountedTarget[] {
-  const byTarget = new Map<string, { count: number; visitors: Set<string> }>();
+type NamedRow = EventRow & { event: string };
+const isNamed = (e: EventRow): e is NamedRow => e.event !== null;
+
+/** Count named rows and their distinct visitor codes by name, most first. */
+function countEvents(rows: readonly NamedRow[]): CountedEvent[] {
+  const byName = new Map<string, { count: number; visitors: Set<string> }>();
   for (const r of rows) {
-    if (r.event === null) continue;
-    const entry = byTarget.get(r.event) ?? { count: 0, visitors: new Set<string>() };
+    const entry = byName.get(r.event) ?? { count: 0, visitors: new Set<string>() };
     entry.count++;
     if (r.visitor) entry.visitors.add(r.visitor);
-    byTarget.set(r.event, entry);
+    byName.set(r.event, entry);
   }
-  return [...byTarget.entries()]
+  return [...byName.entries()]
     .sort((a, b) => b[1].count - a[1].count)
-    .slice(0, 10)
     .map(([event, { count, visitors }]) => ({ event, count, visitors: visitors.size }));
 }
 
@@ -260,7 +231,7 @@ export function aggregateAllPeriods(
   }
 
   for (const e of events) {
-    if (e.ts < fullCutoff || e.kind !== 'pageview') continue;
+    if (e.ts < fullCutoff || e.event !== null) continue;
     if (countryFilter !== undefined && (e.country?.toUpperCase() ?? '') !== countryFilter) continue;
     const key = localDayKey(e.ts);
     if (key in daily) {
@@ -313,7 +284,7 @@ export function aggregateCounts(counts: readonly DailyCount[], now: number): Omi
       previousPeriodVisits: sum(counts.filter((c) => c.date < start && c.date >= dayKey(2 * period - 1))),
       topPages: sortedDesc(pages).slice(0, 20).map(([path, views]) => ({ path, views })),
       topReferrers: [], countries: [], browsers: [], operatingSystems: [], screenBuckets: [], utmSources: [],
-      events: [], linksOut: [], downloads: [], engagement: null,
+      events: [],
     };
   }
   return { daily, periods };

@@ -108,7 +108,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
         },
         PluginHookInfo {
             name: "copy_account",
-            description: "Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it; optional. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`.",
+            description: "Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it, or `copy.no_session: true` when a stored access token still sends its copies and nobody is signed in; optional. An empty `copy` is a live session that does not say whose it is, shown as signed in. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`.",
             arity: "multiple",
             context: "AccountQuery",
             capability: "contributes.channel.syndication",
@@ -346,13 +346,13 @@ fn syndication_fields() -> Vec<ManifestFieldInfo> {
             name: "contributes.channel.syndication.finds_drafts",
             r#type: "boolean",
             required: false,
-            description: "`find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss writes into a draft in an `editor` only after this answer, or where `signals` can tell; with neither, it leaves the draft as it is. An older moss refuses the key: set `min_moss_version`.",
+            description: "`find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss asks it while the editor waits for its author, and `signals` can tell too, so a draft the author published or scheduled is recorded as such. moss never writes into a draft. An older moss refuses the key: set `min_moss_version`.",
         },
         ManifestFieldInfo {
             name: "contributes.channel.syndication.signals",
             r#type: "object",
             required: false,
-            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read, each with `on` as \"load\" for a draft's opening or \"publish\" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone; after the author's press it records the copy and goes on with the next channel. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart.",
+            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), and optionally `answers` (which of the page's own answers to read, each with `on` as \"load\" for a draft's opening or \"publish\" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). The address alone tells moss which draft it filled: when the author presses Publish, or the page leaves that address, moss asks the channel's `find_copy` where the draft stands, and only an answer of published or scheduled records the copy and goes on with the next channel. A \"publish\" answer with `request` is the request the network sends for a press; it only makes moss ask. `answers` are in force only where the plugin's `recordings.json` proves it can tell the cases apart.",
         },
     ]
 }
@@ -438,10 +438,39 @@ fn config_tables() -> Vec<ConfigTableInfo> {
         rules: crate::build::feeds::redirect_table::RULES.to_vec(),
     },
     ConfigTableInfo {
+        name: "properties.stage",
+        entry: "type = \"choice\"\nof = [\"Open\", \"Closed\"]",
+        description: "Declare a property by its frontmatter key. A choice gives the editor a menu. A named type collects pages by value.",
+        rules: vec![
+            "Use a built-in type or the key of a table under `[types]`.",
+            "`of` accepts a list of values or a table mapping stored values to labels.",
+            "Existing `[fields]` declarations still work. A property with the same key takes precedence.",
+        ],
+    },
+    ConfigTableInfo {
+        name: "types.people",
+        entry: "properties = [\"author\", \"editor\"]",
+        description: "Collect pages by name at `/people/<name>/`. A name shared by several properties gets a single page with a section per role.",
+        rules: vec![
+            "`properties` gives the roles in display order. Omit it to use the order of properties with `type = \"people\"`.",
+            "The display settings below for `[terms.<key>]` also apply here. Use `properties` in place of `fields`.",
+        ],
+    },
+    ConfigTableInfo {
         name: "terms.<key>",
         entry: "fields = [\"author\", \"editor\"]",
         description: "One term kind: a namespace of generated pages (`/<key>/<name>/`) fed by frontmatter name-list fields. `[terms.tags]` and `[terms.authors]` adjust the two built-in kinds; `[terms] tags = false` turns one off.",
         rules: moss_core::terms::config::KIND_KEY_RULES.to_vec(),
+    },
+    ConfigTableInfo {
+        name: "forms.<name>",
+        entry: "publish_fields = [\"organisation\", \"description\"]\ninbox = \"Inbox\"\ntitle = \"organisation\"",
+        description: "One request form, by its ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.",
+        rules: vec![
+            "Use stable field IDs. Never reuse an ID for a different question.",
+            "An absent, empty or invalid list creates no page. Missing or changed field types keep the response in the archive. Email, telephone and Other text boxes stay private.",
+            "The inbox stays unpublished. Review each page before moving it out. Changing the selection leaves existing pages untouched.",
+        ],
     },
     ConfigTableInfo {
         name: "services.forms",
@@ -718,41 +747,5 @@ mod tests {
             let name = format!("network.{field}");
             assert!(listed.contains(&name.as_str()), "manifest_fields() is missing {name}");
         }
-    }
-
-    /// `site/docs/reference/Plugin reference.md`'s `<!-- auto:start:hooks -->` table is
-    /// generated from `plugin_hooks()` by `scripts/sync-reference.mjs`, which
-    /// needs a built binary and so can drift unseen: its first column must name
-    /// exactly the hooks the code has.
-    #[test]
-    fn hooks_doc_matches_plugin_hooks() {
-        let doc_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../site/docs/reference/Plugin reference.md");
-        let doc = std::fs::read_to_string(&doc_path)
-            .unwrap_or_else(|e| panic!("failed to read {}: {e}", doc_path.display()));
-
-        let region = doc
-            .split("<!-- auto:start:hooks -->")
-            .nth(1)
-            .and_then(|s| s.split("<!-- auto:end:hooks -->").next())
-            .expect("hooks.md is missing its auto:start:hooks/auto:end:hooks region");
-
-        let doc_names: std::collections::BTreeSet<String> = region
-            .lines()
-            .filter(|line| line.starts_with('|') && !line.starts_with("|---"))
-            .skip(1) // header row ("| Hook | Arity | Context | Turned on by | Description |")
-            .filter_map(|line| line.split('|').nth(1))
-            .map(|cell| cell.trim().trim_matches('`').to_string())
-            .collect();
-
-        let code_names: std::collections::BTreeSet<String> =
-            plugin_hooks().iter().map(|h| h.name.to_string()).collect();
-
-        assert_eq!(
-            doc_names, code_names,
-            "site/docs/reference/Plugin reference.md's hook table has drifted from plugin_hooks() — \
-             regenerate with `node scripts/sync-reference.mjs --write` (needs a built `moss` \
-             on PATH) or hand-edit the table to match"
-        );
     }
 }

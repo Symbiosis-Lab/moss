@@ -1294,3 +1294,38 @@ fn a_link_cards_fetched_picture_leaves_the_title_to_its_link() {
     assert!(html.contains(r#"alt="""#), "got: {html}");
     assert!(!html.contains(r#"alt="Lantern Notes""#), "got: {html}");
 }
+
+#[test]
+fn imported_columns_preserve_a_link_without_requesting_a_preview() {
+    let html = r#"<smp-row id="project"><smp-column data-xl-width="7"><p>Portfolio</p></smp-column>
+        <smp-column data-xl-width="5"><a href="https://project.example/work">Read case study</a></smp-column></smp-row>"#;
+    let md = crate::vault::import::widgets::html_to_markdown(html).unwrap();
+    let plan = plan_of(&md);
+    assert!(external_urls_needing_fetch(&plan).is_empty(), "{md}");
+    let page = Page::new("index.html", &[]);
+    let rendered = both_passes(&md, &page, None);
+    assert!(rendered.contains("Read case study") && rendered.contains("href=\"https://project.example/work\""), "{rendered}");
+    assert!(!rendered.contains("moss-card"), "{rendered}");
+    let intentional = plan_of(":::grid 2\n[Episode one](https://podcast.example/one)\n+++\nEpisode notes\n:::\n");
+    assert_eq!(external_urls_needing_fetch(&intentional), ["https://podcast.example/one"]);
+}
+
+#[test]
+fn a_url_or_one_link_in_a_list_is_not_an_imported_preview_either() {
+    let address = "https://project.example/work";
+    let link = format!(r#"<a href="{address}">Read case study</a>"#);
+    for cell in [
+        address.to_string(), format!("&lt;{address}&gt;"), format!(r#"<a href="{address}">{address}</a>"#),
+        format!("<ul><li>{link}</li></ul>"), format!("<ol><li>{link}</li></ol>"),
+    ] {
+        let html = format!(r#"<smp-row id="project"><smp-column data-xl-width="7">Portfolio</smp-column>
+            <smp-column data-xl-width="5">{cell}</smp-column></smp-row>"#);
+        let md = crate::vault::import::widgets::html_to_markdown(&html).unwrap();
+        assert!(external_urls_needing_fetch(&plan_of(&md)).is_empty(), "{md}");
+        let rendered = both_passes(&md, &Page::new("index.html", &[]), None);
+        assert!(rendered.contains(address) && !rendered.contains("moss-card"), "{rendered}");
+        if cell.contains("<li>") {
+            assert!(rendered.contains("Read case study") && rendered.contains("href=\"https://project.example/work\""), "{rendered}");
+        }
+    }
+}

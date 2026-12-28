@@ -72,7 +72,7 @@ fn site() -> Site {
             ("remote", "", "![Far](https://example.com/far.jpg)\n\nA picture on another site."),
             ("inline", "", "![Dot](data:image/png;base64,iVBORw0KGgo=)\n\nA picture inside the page."),
             ("drawing", "", "![Plan](Photos/plan.svg)\n\nA vector drawing."),
-            ("contents", "", ":::grid 2\n[[lighthouse]]\n+++\n[[plain]]\n:::\n"),
+            ("contents", "", ":::grid 2\n[[./lighthouse]]\n+++\n[[./plain]]\n:::\n"),
             ("opening", "", ":::hero {image=Photos/hero.jpg}\n:::\n\n![Later](Photos/later.jpg)\n"),
         ];
         for (stem, front, body) in pages {

@@ -6,6 +6,7 @@
  */
 import { t } from '../ui/i18n/index';
 import type { ServeConfig } from './shell-host';
+import { mountOverlay } from '../ui/shared/overlay-layer';
 
 interface MintedLink { url: string; qr_svg: string | null }
 
@@ -23,7 +24,7 @@ export function mountDevicePanel(button: HTMLElement | null, config: Pick<ServeC
   dialog.addEventListener('click', (e) => {
     if (e.target === dialog) dialog.close();
   });
-  document.body.append(dialog);
+  mountOverlay(dialog);
   button.addEventListener('click', () => void open(dialog, config));
 }
 

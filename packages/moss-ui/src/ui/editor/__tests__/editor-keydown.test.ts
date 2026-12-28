@@ -13,6 +13,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 
 // As editor.html does: the desktop's host record, then the editor. After a
 // module reset both are fresh, so they load together.
@@ -162,6 +163,8 @@ function pressCmd(key: string): KeyboardEvent {
 function ratio(px: number): string {
   return String(Math.round((px / 13) * 10000) / 10000);
 }
+
+await loadEditorOnce();
 
 // ---------------------------------------------------------------------------
 // Tests

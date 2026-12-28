@@ -7,45 +7,6 @@ were verified for the landing's download controls. Keep unavailable targets
 explicitly unavailable; update the record from the public GitHub release, npm,
 and Homebrew metadata whenever a new release changes platform coverage.
 
-## sync-reference.mjs — keep the reference docs in sync with moss
-
-The pages under `site/docs/reference/` (CSS tokens, component classes, HTML
-structure, the plugin contract, the CLI) and the frontmatter table in
-`site/docs/Write/Page settings.md` are **generated from the moss binary**, not
-hand-maintained. The single source of truth is `moss describe --json`; this
-script fills the `<!-- auto:start:NAME -->…<!-- auto:end:NAME -->` regions of
-those pages from it, so the published contract can never silently drift from the
-shipped binary.
-
-```bash
-MOSS_BIN=/path/to/moss node scripts/sync-reference.mjs --check   # exit 1 if stale
-MOSS_BIN=/path/to/moss node scripts/sync-reference.mjs --write   # rewrite in place
-```
-
-`MOSS_BIN` defaults to `moss` on `PATH`. Edit the source (tokens.json /
-components.rs / the describe command), never the generated region.
-
-### Region → source mapping
-
-| Page | Regions (auto:NAME) | describe section |
-|------|---------------------|------------------|
-| `reference/css-tokens.md` | `tokens-<category>` | `tokens` |
-| `reference/components.md` | `components` | `components` |
-| `writing/frontmatter.md` | `frontmatter-<group>` | `frontmatter` |
-| `reference/hooks.md` | `plugin-hooks` | `plugin_hooks` |
-| `reference/manifest.md` | `manifest-fields` | `manifest_fields` |
-| `reference/slots.md` | `slots` | `slots` |
-| `reference/cli.md` | `cli-commands` | `cli_commands` |
-
-## Where the check runs
-
-`--check` runs against the CLI built from the tree being checked, in two places: the pre-push hook (`.githooks/pre-push`, with `target/debug/moss-cli` or `$MOSS_BIN`; skipped where no CLI is built) and the pull-request workflow's "Build moss-cli" job. After a change to the contract tables, the tokens or the describe command, rebuild the CLI and run `--write`:
-
-```bash
-bash scripts/build-moss-cli.sh
-MOSS_BIN=target/debug/moss-cli node scripts/sync-reference.mjs --write
-```
-
 ## check-sc-demos.sh
 
 Pre-commit consistency check for the shortcode demo blocks under

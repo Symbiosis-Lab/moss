@@ -71,13 +71,33 @@ pub struct DeployAnswer {
     pub newest: Option<std::collections::BTreeMap<String, u64>>,
 }
 
+/// Length of the `moss-<uuid>` boundary `multipart` draws.
+const BOUNDARY_LEN: usize = 37;
+
+fn part_head(boundary: &str, name: &str, content_type: &str) -> String {
+    format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"f\"\r\nContent-Type: {content_type}\r\n\r\n")
+}
+
+/// Bytes `multipart` adds around a file part's content: the boundary line, its
+/// headers and the closing CRLF. A send's body is the parts' content plus this
+/// for each part plus `MULTIPART_CLOSE`.
+pub(crate) fn file_part_framing(entry: &str) -> u64 {
+    (part_head(&"-".repeat(BOUNDARY_LEN), entry, FILE_PART_TYPE).len() + 2) as u64
+}
+
+/// Bytes of the closing boundary line.
+pub(crate) const MULTIPART_CLOSE: u64 = (BOUNDARY_LEN + 6) as u64;
+
+const FILE_PART_TYPE: &str = "application/octet-stream";
+
 /// A part's form-data name is its manifest entry; the filename is required
 /// for the server to read it as bytes.
-fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
+pub(crate) fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
     let boundary = format!("moss-{}", uuid::Uuid::new_v4().simple());
+    debug_assert_eq!(boundary.len(), BOUNDARY_LEN);
     let mut body = Vec::new();
     for (name, content_type, bytes) in parts {
-        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"f\"\r\nContent-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(part_head(&boundary, name, content_type).as_bytes());
         body.extend_from_slice(bytes);
         body.extend_from_slice(b"\r\n");
     }
@@ -85,14 +105,17 @@ fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
-/// Open's manifest part: gzip JSON `{ files, sizes, gated?, allow_removal?, embeddable_on, base? }`,
+/// Open's manifest part: gzip JSON `{ files, sizes, commerce_sha256?, gated?, allow_removal?, embeddable_on, base? }`,
 /// `sizes` keyed by entry. `base` is the publish this folder last recorded: the
 /// server refuses the deploy when another copy published after it.
 /// `embeddable_on` is always sent: the server leaves its setting alone only
 /// for a client that does not know the key.
-fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>, embeddable_on: &[String], gates: &crate::build::emit::members::Gates) -> Result<Vec<u8>, SetaError> {
+fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>, embeddable_on: &[String], gates: &crate::build::emit::members::Gates, commerce_sha256: Option<&str>) -> Result<Vec<u8>, SetaError> {
     let by_entry: HashMap<&str, u64> = files.iter().filter_map(|(path, entry)| Some((entry.as_str(), *sizes.get(path)?))).collect();
     let mut json = serde_json::json!({ "files": files, "sizes": by_entry, "embeddable_on": embeddable_on });
+    if let Some(digest) = commerce_sha256 {
+        json["commerce_sha256"] = digest.into();
+    }
     let gated = crate::build::emit::members::gated_entries(files, gates).map_err(SetaError::Io)?;
     if !gated.is_empty() {
         json["gated"] = serde_json::json!(gated);
@@ -119,8 +142,9 @@ impl MossSetaClient {
         base: Option<&PublishedSnapshot>,
         embeddable_on: &[String],
         gates: &crate::build::emit::members::Gates,
+        commerce_sha256: Option<&str>,
     ) -> Result<DeployAnswer, SetaError> {
-        let manifest = manifest_gz(files, sizes, allow_removal, base, embeddable_on, gates)?;
+        let manifest = manifest_gz(files, sizes, allow_removal, base, embeddable_on, gates, commerce_sha256)?;
         let (content_type, body) = multipart(&[("manifest", "application/gzip", &manifest)]);
         let path = format!("/api/sites/{}/deploys", urlencoding::encode(site_id));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, files.len(), body.len());
@@ -131,7 +155,7 @@ impl MossSetaClient {
     /// Sends `parts` (entry, bytes) into an open deploy. The answer is live when
     /// they were the last it needed.
     pub async fn send_to_deploy(&self, site_id: &str, deploy: &str, parts: &[(String, Vec<u8>)]) -> Result<DeployAnswer, SetaError> {
-        let named: Vec<(&str, &str, &[u8])> = parts.iter().map(|(entry, bytes)| (entry.as_str(), "application/octet-stream", bytes.as_slice())).collect();
+        let named: Vec<(&str, &str, &[u8])> = parts.iter().map(|(entry, bytes)| (entry.as_str(), FILE_PART_TYPE, bytes.as_slice())).collect();
         let (content_type, body) = multipart(&named);
         let path = format!("/api/sites/{}/deploys/{}/files", urlencoding::encode(site_id), urlencoding::encode(deploy));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, parts.len(), body.len());

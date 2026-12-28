@@ -44,7 +44,8 @@ function fakePreview() {
     navigateToPage: vi.fn(),
     markPendingEcho: vi.fn(),
     armNewPageWait: vi.fn(),
-    claimScrollForEditor: vi.fn(),
+    claimScrollForEditor: vi.fn((_edited?: boolean) => true),
+    holdScrollForUser: vi.fn(),
     scrollToSourceLine: vi.fn(),
     setLastEditorPosition: vi.fn(),
   };
@@ -246,6 +247,65 @@ describe('EditorLink', () => {
     full = false;
     host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 9 });
     expect(preview.scrollToSourceLine).toHaveBeenCalledWith(9, null, false, false, false);
+  });
+
+  test('an explicit editor click wins during preview scroll settling without admitting an echo', () => {
+    const { preview } = link();
+    post({ type: 'moss-scroll-position', line: 40, atBottom: true });
+    const sync = { type: 'source-line', line: 9, onlyIfOffscreen: true };
+    host.bus.emit('scroll-sync:editor-to-preview', sync);
+    expect(preview.scrollToSourceLine).not.toHaveBeenCalled();
+    host.bus.emit('scroll-sync:editor-to-preview', { ...sync, deliberate: true });
+    expect(preview.scrollToSourceLine).toHaveBeenCalledWith(9, null, false, false, true);
+    host.bus.emit('scroll-sync:editor-to-preview', sync);
+    expect(preview.scrollToSourceLine).toHaveBeenCalledOnce();
+  });
+
+  test('a keyboard jump immediately after a click reaches the end even during scroll settling', () => {
+    const { preview } = link();
+    const caret = { type: 'source-line', onlyIfOffscreen: true, deliberate: true };
+    host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 4 });
+    host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 30, atBottom: true });
+    expect(preview.scrollToSourceLine).toHaveBeenLastCalledWith(30, null, false, true, true);
+  });
+
+  test('the edited flag goes to the claim, and a request that loses it moves nothing', () => {
+    const { preview } = link();
+    preview.claimScrollForEditor.mockReturnValueOnce(false);
+    host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 9, edited: true });
+    expect(preview.claimScrollForEditor).toHaveBeenLastCalledWith(true);
+    expect(preview.scrollToSourceLine).not.toHaveBeenCalled();
+    expect(preview.setLastEditorPosition).not.toHaveBeenCalled();
+    host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 9 });
+    expect(preview.claimScrollForEditor).toHaveBeenLastCalledWith(false);
+    expect(preview.scrollToSourceLine).toHaveBeenCalledOnce();
+  });
+
+  test('only a preview scroll report that says it was the reader\'s hand holds the place', () => {
+    const { preview } = link();
+    post({ type: 'moss-scroll-position', line: 40, hand: false });
+    expect(preview.holdScrollForUser).not.toHaveBeenCalled();
+    post({ type: 'moss-scroll-position', line: 41 });
+    expect(preview.holdScrollForUser).not.toHaveBeenCalled();
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 1000);
+    post({ type: 'moss-scroll-position', line: 42, hand: true });
+    expect(preview.holdScrollForUser).toHaveBeenCalledOnce();
+  });
+
+  test('a hand scroll inside the hold after our own request holds the place but does not move the editor', () => {
+    const { preview } = link();
+    const synced: unknown[] = [];
+    host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 9 });
+    clock.mockReturnValue(now + 150);
+    post({ type: 'moss-scroll-position', line: 30, hand: true });
+    expect(preview.holdScrollForUser).toHaveBeenCalledOnce();
+    expect(synced).toEqual([]);
+    post({ type: 'moss-scroll-position', line: 31, hand: false });
+    expect(preview.holdScrollForUser).toHaveBeenCalledOnce();
   });
 
   test("a folder's listing settling retries the pending pane only for the open folder", () => {

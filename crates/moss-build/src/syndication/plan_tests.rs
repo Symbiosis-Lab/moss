@@ -117,6 +117,25 @@ fn a_copy_listed_with_another_spelling_of_its_host_is_adopted() {
     }
 }
 
+/// The author's own way out: an address they list adopts a copy that is refused, unconfirmed or a draft left over.
+#[test]
+fn a_listed_address_adopts_a_copy_whose_send_ended_without_a_post() {
+    for state in [State::Refused, State::Unconfirmed, State::Scheduled, State::Due] {
+        let dir = tempfile::tempdir().unwrap();
+        let records = Records::at(dir.path().into());
+        let mut record = CopyRecord::due("aa11aa11", "bluesky", "notes/a.md", "notes/a/");
+        record.state = state;
+        records.save(&record).unwrap();
+        let fm = serde_json::json!({"uid": "aa11aa11", "syndicated": ["https://bsky.app/profile/a/post/1"]});
+        let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
+        let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
+        assert_eq!(actions(&plans)[0].2, Action::Adopt { url: "https://bsky.app/profile/a/post/1".into() }, "{state:?}");
+        apply(plans, &records, None, None, &HashMap::new());
+        let adopted = records.get("aa11aa11", "bluesky").unwrap();
+        assert_eq!((adopted.state, adopted.remote.map(|r| r.url)), (State::Posted, Some("https://bsky.app/profile/a/post/1".into())), "{state:?}");
+    }
+}
+
 #[test]
 fn a_copy_listed_as_one_address_is_adopted_too() {
     let dir = tempfile::tempdir().unwrap();
@@ -142,11 +161,11 @@ fn a_channel_nobody_set_up_is_reported_and_false_plans_nothing() {
 }
 
 #[test]
-fn a_handed_off_copy_is_adopted_once_the_author_lists_its_address() {
+fn a_scheduled_copy_is_adopted_once_the_author_lists_its_address() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
     let mut handed = CopyRecord::due("aa11aa11", "mastodon", "notes/a.md", "notes/a/");
-    handed.state = State::HandedOff;
+    handed.state = State::Scheduled;
     let (_before_folder, before) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
     handed.post = Some(Box::new(PublishedPost::new(&before.articles["notes/a/"], &before).unwrap()));
     records.save(&handed).unwrap();
@@ -210,7 +229,7 @@ fn edited_refusals_refresh_the_snapshot_while_uncertain_copies_keep_it() {
     let edits = HashSet::from(["a.md".into()]);
     let chans = channels();
     let inputs = PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &edits, channels: &chans, choices: &Default::default() };
-    for state in [State::Refused, State::Due, State::Sending, State::Unconfirmed, State::HandedOff] {
+    for state in [State::Refused, State::Due, State::Sending, State::Unconfirmed, State::Scheduled] {
         let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
         r.state = state;
         r.form = Some(super::super::channel::Form::Short);
@@ -226,15 +245,6 @@ fn edited_refusals_refresh_the_snapshot_while_uncertain_copies_keep_it() {
             assert_eq!(saved.state, State::Due);
             assert!(saved.form.is_none());
             assert_eq!(saved.post.unwrap().content, "Edited");
-        } else if state == State::HandedOff {
-            // The waiting draft is said again, and only the flag changes.
-            assert_eq!(actions(&plans)[0].2, Action::Update);
-            apply(plans, &records, Some("https://example.org"), Some(&m), &HashMap::new());
-            let saved = records.get("u", "bluesky").unwrap();
-            assert!(saved.update_due && saved.state == State::HandedOff && saved.form == r.form);
-            let none = HashSet::new();
-            let calm = PlanInputs { edited_sources: &none, ..inputs };
-            assert!(decide(&calm, &records).is_empty(), "an unchanged page rests");
         } else {
             assert!(plans.is_empty(), "{state:?}");
             assert_eq!(records.get("u", "bluesky").unwrap().form, r.form);
@@ -370,8 +380,8 @@ fn unavailable_posted_edits_cancel_queued_updates_and_resume_later() {
 }
 
 #[test]
-fn unavailable_edits_preserve_uncertain_attempts_and_drafts() {
-    for state in [State::Sending, State::Unconfirmed, State::HandedOff, State::Due] {
+fn unavailable_edits_preserve_uncertain_attempts_and_copies() {
+    for state in [State::Sending, State::Unconfirmed, State::Due] {
         let dir = tempfile::tempdir().unwrap();
         let records = Records::at(dir.path().into());
         let mut article = post("a.md", "a/", "u", &["bluesky"], serde_json::json!({}));
@@ -379,9 +389,6 @@ fn unavailable_edits_preserve_uncertain_attempts_and_drafts() {
         r.state = state;
         if state == State::Due { r.form = Some(super::super::channel::Form::Short); }
         r.post = Some(Box::new(article.clone()));
-        if state == State::HandedOff {
-            r.handoff = Some(super::super::record::Handoff { text: String::new(), open_url: None, id: Some("draft".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
-        }
         records.save(&r).unwrap();
         let before = records.get("u", "bluesky").unwrap();
         article.content = "too long ".repeat(80);
@@ -459,16 +466,10 @@ fn a_waiting_draft_the_live_page_left_behind_is_updated_though_this_publish_chan
         records.save(&r).unwrap();
         actions(&decide(&inputs, &records)).pop().map(|a| a.2)
     };
-    assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({"cover": "new.jpg"})))), None, "a send's own `syndicated:` line is not a change");
+    assert_eq!(hand_off(State::Posted, Some(page(serde_json::json!({"cover": "new.jpg"})))), None, "a send's own `syndicated:` line is not a change");
     assert_eq!(hand_off(State::Posted, Some(page(serde_json::json!({})))), None, "a posted copy is edited only by a publish that changed its page");
-    assert_eq!(hand_off(State::HandedOff, None), None, "with no saved post nothing says it differs");
+    assert_eq!(hand_off(State::Posted, None), None, "with no saved post nothing says it differs");
     let mut rendered = page(serde_json::json!({"cover": "new.jpg"}));
     rendered.html_content = Some("<p class=\"older\">Hello.</p>".into());
-    assert_eq!(hand_off(State::HandedOff, Some(rendered)), None, "a new rendering of the same page is not a change");
-    assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({})))), Some(Action::Update));
-    apply(decide(&inputs, &records), &records, Some("https://example.org"), Some(&live), &HashMap::new());
-    let saved = records.get("u", "bluesky").unwrap();
-    assert!(saved.update_due);
-    assert_eq!(saved.post.unwrap().article.frontmatter["cover"], "new.jpg");
-    assert!(decide(&inputs, &records).is_empty(), "and rests once it holds the live page");
+    assert_eq!(hand_off(State::Posted, Some(rendered)), None, "a new rendering of the same page is not a change");
 }

@@ -9,6 +9,7 @@
 //! - Date format validation (YYYY-MM-DD)
 //! - Unknown fields (reported as `Hint`)
 
+use crate::frontmatter::members::ListName;
 use crate::schema::{ContentSchema, FieldType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -181,7 +182,9 @@ pub fn validate_frontmatter(
                 // Enum constraint check.
                 if let Some(ref allowed) = def.enum_values {
                     if let Some(s) = value.as_str() {
-                        if !allowed.contains(&s.to_string()) {
+                        // A list is matched by its key, so `access: Applicants` finds `applicants.csv`.
+                        let same = |a: &str| a == s || (name == "access" && ListName::fold(a) == ListName::fold(s));
+                        if !allowed.iter().any(|a| same(a)) {
                             diags.push(Diagnostic {
                                 severity: Severity::Error,
                                 message: format!(
@@ -615,6 +618,18 @@ mod tests {
             .collect();
         assert_eq!(enum_errs.len(), 1);
         assert!(enum_errs[0].message.contains("table"));
+    }
+
+    #[test]
+    fn a_list_named_in_another_case_is_still_a_list() {
+        let mut schema = builtin_schema();
+        let access = schema.frontmatter.fields.get_mut("access").unwrap();
+        access.enum_values.get_or_insert_with(Vec::new).push("Applicants 2".to_string());
+        let errors = |value: &str| validate_frontmatter(&make_fm(&[("title", str_val("T")), ("access", str_val(value))]), &schema)
+            .iter().filter(|d| d.severity == Severity::Error && d.message.contains("access")).count();
+        assert_eq!(errors("applicants 2"), 0);
+        assert_eq!(errors("APPLICANTS 2"), 0);
+        assert_eq!(errors("nobody"), 1);
     }
 
     #[test]

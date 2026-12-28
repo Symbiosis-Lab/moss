@@ -99,7 +99,7 @@ pub(crate) fn emit_progress(
     reporter.cloud_sync(&CloudSync {
         folder: &folder.to_string_lossy(),
         phase,
-        provider: crate::build::cloud_provider::detect_from_path(folder),
+        provider: crate::build::cloud_readiness::provider::detect_from_path(folder),
         total,
         downloaded,
         remaining,

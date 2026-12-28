@@ -70,8 +70,8 @@ const note = (text: string, error = false): CtxMenuEntry => ({
 
 /** An owned domain: pick it to use here, unless it already serves this folder. */
 function ownedEntry(d: OwnedDomainRow, m: DomainMenuModel): CtxMenuEntry {
-  const inUse = d.host === m.ctx.currentHost;
   const elsewhere = d.assigned_to != null && d.assigned_to.id !== m.ctx.currentSiteId;
+  const inUse = !elsewhere && d.host === m.ctx.currentHost;
   const hereAlready = d.assigned_to != null && d.assigned_to.id === m.ctx.currentSiteId;
   return {
     id: `owned:${d.host}`,
@@ -227,6 +227,7 @@ export interface DomainConfirm {
   /** Switching a domain away from another folder; softer wording otherwise. */
   destructive: boolean;
   onConfirm(): void;
+  onCancel?(): void;
 }
 
 /**
@@ -241,6 +242,6 @@ export function confirmEntries(c: DomainConfirm, error?: string): CtxMenuEntry[]
     note(c.message),
     { kind: 'separator' },
     { id: 'domain-reassign', label: c.primaryLabel, danger: c.destructive, action: c.onConfirm },
-    { id: 'domain-cancel', label: c.cancelLabel, action: () => {} },
+    { id: 'domain-cancel', label: c.cancelLabel, action: c.onCancel ?? (() => {}) },
   ];
 }

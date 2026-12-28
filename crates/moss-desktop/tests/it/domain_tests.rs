@@ -19,7 +19,8 @@
 //! MOSS_SETA_URL=http://localhost:8080 cargo test --test domain_tests -- --ignored
 //! ```
 
-use moss::domain::config::{get_domain_config, save_domain_config};
+use moss::domain::config::get_domain_config;
+use moss_build::vault::deployment_state::save_domain_config;
 use moss::domain::seta::client::MossSetaClient;
 use moss::domain::types::{DomainDeploymentConfig, HostingEnvironment, RegistrantContact};
 use moss::identity::Identity;

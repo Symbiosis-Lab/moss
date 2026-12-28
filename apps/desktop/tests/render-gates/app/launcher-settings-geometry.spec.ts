@@ -610,6 +610,49 @@ test.describe('launcher home', () => {
     });
   }
 
+  test('the settings tooltip is a small filled label inside the window', async ({ page }) => {
+    await mountHome(page, [], 'en');
+    await page.locator('#launcher-settings-button').hover();
+    const tip = page.locator('#moss-tooltip-singleton.visible');
+    await expect(tip).toBeVisible();
+    const look = await tip.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const t = range.getBoundingClientRect();
+      return { position: s.position, size: s.fontSize, filled: s.backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cut: t.right > r.right + 0.5 || t.left < r.left - 0.5, w: r.width };
+    });
+    expect(look).toMatchObject({ position: 'fixed', size: '11px', filled: true, inside: true, cut: false });
+  });
+
+  const LONG = `Library/Mobile Documents/iCloud~com~example~notes/Documents/${'A Long Folder Name/'.repeat(8)}Vault`;
+  for (const [what, path] of [['short', 'Documents/Vault'], ['long', LONG]]) {
+    test(`a site with a ${what} path opens without a hover tooltip covering other rows`, async ({ page }) => {
+      await mountHome(page, [site('garden-records', path), site('another', 'Sites')], 'en');
+      const row = page.locator('.launcher__site-open').first();
+      await row.locator('.launcher__site-loc').hover();
+      await expect(page.locator('#moss-tooltip-singleton.visible')).toHaveCount(0);
+      const box = (await page.locator('.launcher__site').first().boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      expect(await page.evaluate(() => (window as unknown as { __opened?: number }).__opened)).toBe(1);
+    });
+  }
+
+  test('the label after copying from a toast is a small filled label inside the window', async ({ page }) => {
+    await mountHome(page, [], 'en');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true }));
+    await page.evaluate(() => (window as unknown as { __home: { copyToast(v: string): void } }).__home.copyToast('3f9a1c'));
+    const copy = page.locator('#moss-toast-container .moss-copy-btn');
+    await copy.click();
+    const tip = page.locator('#moss-tooltip-singleton.visible');
+    await expect(tip).toHaveText('Copied');
+    expect(await tip.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { position: getComputedStyle(el).position, filled: getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+    })).toEqual({ position: 'fixed', filled: true, inside: true });
+  });
+
   test('home shows nothing when no update waits', async ({ page }) => {
     await mountHome(page, MANY.slice(0, 3), 'en');
     await showLine(page, { home: null, settings: 'moss 0.15.19', action: null });
@@ -820,14 +863,17 @@ test.describe('launcher home', () => {
     await submit.click();
     await expect(status).toHaveText('This address came from a link. Type it to import it.');
     await expect(submit).toHaveText('Continue');
+    const imports = () => page.evaluate(() => (window as unknown as { __home: { started: unknown[] } }).__home.started);
+    expect(await imports()).toEqual([]);
     await page.screenshot({ path: test.info().outputPath('door-link-refused.png') });
     await page.locator('#launcher-import input').fill('http://192.168.1.5/');
-    await submit.click();
-    await expect(status).toHaveText('192.168.1.5 · Website · on your network');
-    await expect(submit).toHaveText('Bring it in');
+    await expect(status).toHaveText('192.168.1.5');
+    await expect(submit).toHaveText('Continue');
     await page.screenshot({ path: test.info().outputPath('door-typed-on-your-network.png') });
     await submit.click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __home: { started: unknown[] } }).__home.started))
+    await expect(status).toHaveText('192.168.1.5 · Website · on your network');
+    await expect(submit).toBeHidden();
+    expect(await imports())
       .toEqual([{ source: 'http://192.168.1.5/', typed: true }]);
   });
 });

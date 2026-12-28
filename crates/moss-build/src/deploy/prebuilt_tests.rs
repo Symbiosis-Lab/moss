@@ -259,6 +259,9 @@ async fn a_prebuilt_open_sends_sizes_and_embeddable_on_and_shows_the_storage_cap
 
     let project = tmp_dir();
     let prebuilt = tmp_dir();
+    let commerce = br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#;
+    std::fs::create_dir_all(prebuilt.path().join("_moss")).unwrap();
+    std::fs::write(prebuilt.path().join("_moss/commerce.json"), commerce).unwrap();
     let page = b"<html>a page</html>";
     std::fs::write(prebuilt.path().join("index.html"), page).unwrap();
     std::fs::create_dir_all(project.path().join(".moss")).unwrap();
@@ -282,7 +285,9 @@ async fn a_prebuilt_open_sends_sizes_and_embeddable_on_and_shows_the_storage_cap
     assert!(!seta.requests().iter().any(is_deploy_send));
     let manifest = seta.opened();
     let entry = manifest["files"]["index.html"].as_str().unwrap();
-    assert_eq!(manifest["sizes"], serde_json::json!({ entry: page.len() }));
+    let config = manifest["files"]["_moss/commerce.json"].as_str().unwrap();
+    assert_eq!(manifest["sizes"], serde_json::json!({ entry: page.len(), config: commerce.len() }));
+    assert!(manifest.get("commerce_sha256").is_none());
     assert_eq!(manifest["embeddable_on"], serde_json::json!(["https://example.org"]));
 }
 

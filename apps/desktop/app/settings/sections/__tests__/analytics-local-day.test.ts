@@ -14,7 +14,7 @@ describe('local-day buckets', () => {
 
   it('buckets a late-evening visit under its local date in the daily series', () => {
     const now = localSec(2026, 4, 15, 12, 0);
-    const late = { id: 1, ts: localSec(2026, 4, 10, 23, 30), path: '/', referrer: null, country: null, browser: null, os: null, screen: null, utmSource: null, utmMedium: null, event: null, visitor: null, utmCampaign: null, kind: 'pageview' as const, scroll: null, visible: null };
+    const late = { id: 1, ts: localSec(2026, 4, 10, 23, 30), path: '/', referrer: null, country: null, browser: null, os: null, screen: null, utmSource: null, utmMedium: null, event: null, visitor: null, utmCampaign: null };
     const { daily } = aggregateAllPeriods([late], now);
     expect(daily['2026-04-10']).toBe(1);
     expect(daily['2026-04-11']).toBe(0);

@@ -10,7 +10,8 @@ pub(crate) fn marker_body(html: &str) -> Option<&str> {
 
 /// What a page's markdown copy says where the page draws a listing.
 pub(crate) enum PagesShown<'a> {
-    Pages(Vec<&'a ParsedDocument>),
+    /// The pages, with the address and words of the More link under them.
+    Pages(Vec<&'a ParsedDocument>, Option<(String, String)>),
     /// A count, which the page prints as a number.
     Count(usize),
     /// The spot where the page draws its own listing.
@@ -122,6 +123,7 @@ pub(crate) fn pages_shown<'a>(
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     drawn: &mut std::collections::BTreeSet<String>,
     now: chrono::NaiveDateTime,
+    site_lang: crate::i18n::Language,
 ) -> PagesShown<'a> {
     let Some(parsed) = parse_marker_body(marker) else { return PagesShown::Nothing };
     let from = if parsed.from.is_empty() { from_md_path } else { parsed.from };
@@ -133,11 +135,50 @@ pub(crate) fn pages_shown<'a>(
         Ok(Selection::Own) => PagesShown::Own,
         Ok(Selection::Pages(chosen)) if chosen.pages.is_empty() => PagesShown::Nothing,
         Ok(Selection::Pages(chosen)) => {
-            let shown = order_listed(&parsed, &chosen.pages, chosen.target_doc, &chosen.folder_slug, chosen.is_flatten, now).limited;
-            drawn.extend(shown.iter().map(|d| d.url_path.clone()));
-            PagesShown::Pages(shown)
+            let ordered = order_listed(&parsed, &chosen.pages, chosen.target_doc, &chosen.folder_slug, chosen.is_flatten, now);
+            drawn.extend(ordered.limited.iter().map(|d| d.url_path.clone()));
+            let more = ordered.truncated.then(|| more_link(&parsed, from, &chosen.folder_slug, chosen.target_doc.is_some(), all_docs, site_lang));
+            let resolver = crate::build::assets::paths::PathResolver::new().with_dir_overrides(dir_overrides.clone());
+            // A target no page answers is reported where the page is drawn.
+            let more = more.and_then(Result::ok).flatten()
+                .map(|(address, label)| (moss_core::page::listing::more_href(&address, |url| resolver.resolve_url(url)), label));
+            PagesShown::Pages(ordered.limited, more)
         }
     }
+}
+
+/// The folder address and words of the More link under a listing of
+/// `folder_slug` that was cut short, or `None` when it has none. `Err` holds a
+/// `more:` target no page answers.
+///
+/// An explicit target (`children_more:` or the embed's `more:`) is linked even
+/// on the folder's own home, and `more:none` draws nothing. Otherwise the link
+/// goes to the folder's page: not from that page itself, nor to a claimed term,
+/// which has no page to land on.
+pub(super) fn more_link(
+    parsed: &ParsedMarker<'_>,
+    from: &str,
+    folder_slug: &str,
+    has_folder_page: bool,
+    all_docs: &[ParsedDocument],
+    site_lang: crate::i18n::Language,
+) -> Result<Option<(String, String)>, String> {
+    if let Some(more_ref) = parsed.more.as_deref() {
+        if more_ref == "none" {
+            return Ok(None);
+        }
+        let target = moss_core::page::listing::more_target(more_ref, from, all_docs).ok_or_else(|| more_ref.to_string())?;
+        return Ok(Some(moss_core::page::listing::more_link_to(target)));
+    }
+    // A page not among the documents is judged by its source directory.
+    let on_own_home = match all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)) {
+        Some(host) => host.url_path == folder_home(folder_slug),
+        None => {
+            let note_dir = std::path::Path::new(from).parent().and_then(|p| p.to_str()).unwrap_or("");
+            is_index_source(from, all_docs) && moss_core::slug::slugify_path_segments(note_dir) == folder_slug
+        }
+    };
+    Ok((!on_own_home && has_folder_page).then(|| (folder_slug.to_string(), crate::i18n::t(site_lang, "more_link").to_string())))
 }
 
 /// The source path a page's own listing is drawn from. A `children_source`

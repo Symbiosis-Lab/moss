@@ -28,7 +28,7 @@ pub fn install_crypto<'js>(ctx: &Ctx<'js>) -> Result<()> {
 
     let table = held.clone();
     let import_key = Function::new(ctx.clone(), move |ctx: Ctx<'js>, format: String, algorithm: String, param: String, data: TypedArray<'js, u8>, extractable: bool, usages: Value<'js>| -> Result<Value<'js>> {
-        let data: &[u8] = data.as_ref();
+        let data = super::web_shims::copy_bytes(&data)?;
         let key = match (format.as_str(), algorithm.as_str()) {
             ("raw", "HMAC") => {
                 let Some((hash, algorithm)) = HASHES.iter().find(|(name, _)| *name == param) else {
@@ -40,7 +40,7 @@ pub fn install_crypto<'js>(ctx: &Ctx<'js>) -> Result<()> {
                 if data.is_empty() {
                     return refuse(&ctx, "DataError", "an HMAC key cannot be empty");
                 }
-                HeldKey::Hmac { key: ring::hmac::Key::new(*algorithm, data), hash, bits: data.len() * 8, signs, verifies, extractable }
+                HeldKey::Hmac { key: ring::hmac::Key::new(*algorithm, &data), hash, bits: data.len() * 8, signs, verifies, extractable }
             }
             ("pkcs8", "ECDSA") => {
                 if param != "P-256" {
@@ -49,10 +49,10 @@ pub fn install_crypto<'js>(ctx: &Ctx<'js>) -> Result<()> {
                 let Some((true, false)) = read_usages(&ctx, usages, &["sign"]) else {
                     return refuse(&ctx, "SyntaxError", "an ECDSA private key's only usage is sign");
                 };
-                let Ok(pair) = ring::signature::EcdsaKeyPair::from_pkcs8(P256, data, &ring::rand::SystemRandom::new()) else {
+                let Ok(pair) = ring::signature::EcdsaKeyPair::from_pkcs8(P256, &data, &ring::rand::SystemRandom::new()) else {
                     return refuse(&ctx, "DataError", "the data is not a P-256 private key in PKCS#8");
                 };
-                HeldKey::EcPrivate { pair, pkcs8: extractable.then(|| data.to_vec()) }
+                HeldKey::EcPrivate { pair, pkcs8: extractable.then_some(data) }
             }
             _ => return refuse(&ctx, "NotSupportedError", "moss's crypto.subtle imports raw HMAC keys and pkcs8 ECDSA keys only"),
         };
@@ -89,12 +89,13 @@ pub fn install_crypto<'js>(ctx: &Ctx<'js>) -> Result<()> {
     let table = held.clone();
     let sign = Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u32, algorithm: String, hash: String, data: TypedArray<'js, u8>| -> Result<Value<'js>> {
         let table = table.borrow();
+        let data = super::web_shims::copy_bytes(&data)?;
         let signature = match (table.get(id as usize), algorithm.as_str()) {
-            (Some(HeldKey::Hmac { key, signs: true, .. }), "HMAC") => ring::hmac::sign(key, data.as_ref()).as_ref().to_vec(),
+            (Some(HeldKey::Hmac { key, signs: true, .. }), "HMAC") => ring::hmac::sign(key, &data).as_ref().to_vec(),
             (Some(HeldKey::EcPrivate { .. }), "ECDSA") if hash != "SHA-256" => {
                 return refuse(&ctx, "NotSupportedError", &format!("moss's crypto.subtle signs P-256 with SHA-256, not {hash}"));
             }
-            (Some(HeldKey::EcPrivate { pair, .. }), "ECDSA") => match pair.sign(&ring::rand::SystemRandom::new(), data.as_ref()) {
+            (Some(HeldKey::EcPrivate { pair, .. }), "ECDSA") => match pair.sign(&ring::rand::SystemRandom::new(), &data) {
                 Ok(signature) => signature.as_ref().to_vec(),
                 Err(_) => return Err(rquickjs::Exception::throw_message(&ctx, "could not sign")),
             },
@@ -112,7 +113,7 @@ pub fn install_crypto<'js>(ctx: &Ctx<'js>) -> Result<()> {
         let Some((_, hmac)) = HASHES.iter().find(|(name, _)| *name == hash) else {
             return refuse(&ctx, "NotSupportedError", &format!("unsupported digest {hash}"));
         };
-        let sum = ring::digest::digest(hmac.digest_algorithm(), data.as_ref());
+        let sum = ring::digest::digest(hmac.digest_algorithm(), &super::web_shims::copy_bytes(&data)?);
         Ok(TypedArray::<u8>::new(ctx, sum.as_ref().to_vec())?.into_value())
     })?;
 
@@ -331,20 +332,20 @@ const SUBTLE_JS: &str = r#"(importKey, generateKey, signWith, exportKey, digestO
 mod tests {
     use super::*;
     use crate::engine::web_shims::{install_base64, install_text_codec};
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
 
     /// Runs `code` (top-level await allowed) with `crypto` installed and returns its completion value.
     async fn with_crypto(code: &'static str) -> String {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        async_with!(ctx => |ctx| {
+        ctx.async_with(async |ctx| {
             install_crypto(&ctx).unwrap();
             install_text_codec(&ctx).unwrap();
             let promise: rquickjs::Promise = ctx.eval_promise(code.as_bytes()).unwrap();
             let envelope: rquickjs::Object = promise.into_future().await.unwrap();
             envelope.get::<_, String>("value").unwrap()
         })
-        .await
+        .await.unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -465,14 +466,14 @@ mod tests {
         let rt = AsyncRuntime::new().unwrap();
         let (a, b) = (AsyncContext::full(&rt).await.unwrap(), AsyncContext::full(&rt).await.unwrap());
         let run = |code: &'static str| code.as_bytes();
-        let held = async_with!(a => |ctx| {
+        let held = a.async_with(async |ctx| {
             install_crypto(&ctx).unwrap();
             let promise: rquickjs::Promise = ctx.eval_promise(run(r#"globalThis.k = await crypto.subtle.importKey("raw", new Uint8Array([1]), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);"#)).unwrap();
             let _: rquickjs::Value = promise.into_future().await.unwrap();
             rquickjs::Persistent::save(&ctx, ctx.globals().get::<_, rquickjs::Object>("k").unwrap())
         })
-        .await;
-        let out: String = async_with!(b => |ctx| {
+        .await.unwrap();
+        let out: String = b.async_with(async |ctx| {
             install_crypto(&ctx).unwrap();
             ctx.globals().set("foreign", held.restore(&ctx).unwrap()).unwrap();
             let promise: rquickjs::Promise = ctx.eval_promise(run(r#"
@@ -484,7 +485,7 @@ mod tests {
             let _: rquickjs::Value = promise.into_future().await.unwrap();
             ctx.globals().get("out").unwrap()
         })
-        .await;
+        .await.unwrap();
         let own = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &[2]), &[0]);
         let hex: String = own.as_ref().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(out, format!("InvalidAccessError {hex}"));
@@ -513,7 +514,7 @@ mod tests {
     async fn with_crypto_json(code: &'static str) -> serde_json::Value {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let text = async_with!(ctx => |ctx| {
+        let text = ctx.async_with(async |ctx| {
             install_base64(&ctx).unwrap();
             install_crypto(&ctx).unwrap();
             install_text_codec(&ctx).unwrap();
@@ -523,7 +524,7 @@ mod tests {
             let envelope: rquickjs::Object = promise.into_future().await.unwrap();
             envelope.get::<_, String>("value").unwrap()
         })
-        .await;
+        .await.unwrap();
         serde_json::from_str(&text).unwrap()
     }
 
@@ -697,7 +698,7 @@ mod tests {
         }})()"#, base = server.url());
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let answer = async_with!(ctx => |ctx| {
+        let answer = ctx.async_with(async |ctx| {
             install_base64(&ctx).unwrap();
             install_crypto(&ctx).unwrap();
             install_text_codec(&ctx).unwrap();
@@ -706,7 +707,7 @@ mod tests {
             let promise: rquickjs::Promise = ctx.eval(script.as_bytes().to_vec()).unwrap();
             promise.into_future::<String>().await.unwrap()
         })
-        .await;
+        .await.unwrap();
         assert_eq!(answer, "201 urn:ok 200");
         first.assert_async().await;
         retry.assert_async().await;

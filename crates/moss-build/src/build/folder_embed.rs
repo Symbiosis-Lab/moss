@@ -72,6 +72,7 @@ use crate::{build::types::ParsedDocument, types::content::ProjectStructure};
 struct ParsedMarker<'a> {
     path: &'a str,
     from: &'a str,
+    source_host: Option<u32>,
     limit: Option<usize>,
     sort: Option<SortAxis>,
     style: Option<String>,
@@ -156,20 +157,16 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
     let mut out = ParsedMarker::default();
     for tok in body.split('|') {
         let tok = tok.trim();
-        if tok.is_empty() {
-            continue;
-        }
         if let Some((k, v)) = tok.split_once('=') {
             match k.trim() {
                 "path" => out.path = v.trim(),
                 "from" => out.from = v.trim(),
+                "host" => out.source_host = v.parse().ok(),
                 "limit" => out.limit = v.trim().parse().ok(),
-                "sort" => {
-                    out.sort = SortAxis::named(v.trim());
-                }
+                "sort" => out.sort = SortAxis::named(v.trim()),
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),
-                "group" => out.group = Some(v.trim().to_string()),
+                "group" => out.group = Some(marker_decode(v.trim())),
                 "size" => out.size = Some(v.trim().to_string()),
                 "more" => out.more = Some(marker_decode(v.trim())),
                 "covers" => out.covers = Some(v.trim()),
@@ -197,10 +194,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
         }
         // unknown bare flags (e.g. legacy "more") silently ignored
     }
-    if out.path.is_empty() {
-        return None;
-    }
-    Some(out)
+    (!out.path.is_empty()).then_some(out)
 }
 
 /// Resolve a user-written folder path (possibly with leading `/` or trailing
@@ -301,7 +295,7 @@ pub(crate) fn is_rich_child(d: &ParsedDocument) -> bool {
 /// * `all_folder_docs` - All documents in the folder (for computing child counts)
 /// * `project` - Project structure for date extraction
 /// * `style` - "list", "summary", "lead" (summary whose first item leads), "grid" (collection cards), or "stream" (each page drawn whole)
-/// * `group` - "year", "upcoming" or "none"
+/// * `group` - a property name, "year", "upcoming" or "none"
 /// * `lang` - Language for UI strings
 /// * `pre_ordered` - The docs arrive in an order a date sort must not undo
 ///   (upcoming events soonest first). A `sort` that is not by date keeps the
@@ -336,6 +330,9 @@ pub(crate) fn generate_children(
             }
             if style == "stream" && sort.is_some_and(ResolvedSort::is_sequence) {
                 props.date_display = None;
+            }
+            if let Some(field) = listing::group_property(group).filter(|_| style != "stream") {
+                props.groups = listing::group_values(field, doc.declared.get(field), rows.kinds, lang, typesetting, || doc.raw_frontmatter.get(field).cloned());
             }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
@@ -389,6 +386,7 @@ pub(crate) fn generate_children(
 /// How a listing draws its rows, as its embed or its folder's frontmatter set it.
 #[derive(Default)]
 pub(crate) struct ListingRowOptions<'a> {
+    pub kinds: &'a [moss_core::terms::kinds::TermKind],
     /// True only for a body `![[folder/|…]]` embed; stamps `data-embed` on the
     /// `.moss-cards-container` so CSS can give an embedded listing block
     /// rhythm distinct from the trailing automatic listing.
@@ -448,7 +446,7 @@ fn is_own_listing_spot(
     all_docs: &[ParsedDocument],
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
 ) -> bool {
-    let bare = ParsedMarker { path: parsed.path, from: parsed.from, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
+    let bare = ParsedMarker { path: parsed.path, from: parsed.from, source_host: parsed.source_host, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
     bare && target_doc.is_some_and(|target| {
         all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)).is_some_and(|host| {
             host.url_path == target.url_path
@@ -1146,13 +1144,11 @@ fn render_one(
     // out to the figure wrapping the listing (the width escape is a
     // direct-child selector, and the figure has no width of its own to size
     // itself by otherwise); without one the container wears it itself.
-    let container_placement = match parsed.caption {
-        Some(_) => moss_core::media::Placement::default(),
-        None => parsed.placement.clone(),
-    };
+    let container_placement = if parsed.caption.is_some() { Default::default() } else { parsed.placement.clone() };
 
     let folder_home = folder_home(&folder_id_slug);
     let rows = ListingRowOptions {
+        kinds: run.terms.map(|index| index.kinds()).unwrap_or_default(),
         is_embed,
         placement: container_placement,
         lazy_cards: parsed.lazy_cards,
@@ -1171,7 +1167,7 @@ fn render_one(
 
     // Dispatch rendering based on style.
     let render_group = |docs: &[&ParsedDocument]| {
-        generate_children(
+        let mut html = generate_children(
             docs,
             &all_docs_refs,
             project,
@@ -1185,7 +1181,12 @@ fn render_one(
             Some(&resolved),
             &rows,
             now,
-        )
+        );
+        let root = moss_core::render::html_tags::tags(&html).next().filter(|(_, tag)| tag.attr("data-embed").is_some());
+        if let (Some(line), Some((span, _))) = (parsed.source_host, root) {
+            html.insert_str(span.end - 1, &format!(r#" data-source-host="{line}""#));
+        }
+        html
     };
     // A page that won a term claim splits its listing by the field each
     // member was named through — one group under "Author", another under
@@ -1200,9 +1201,8 @@ fn render_one(
     let claiming_doc =
         all_docs.iter().find(|d| d.term_listing.as_deref() == Some(folder_id_slug.as_str()));
     let term_sections = claiming_doc.and_then(|d| d.term_sections.as_deref());
-    let listing =
-        crate::build::terms::render_term_sections(term_sections, &limited, site_lang, render_group)
-            .unwrap_or_else(|| render_group(&limited));
+    let listing = crate::build::terms::render_term_sections(term_sections, &limited, site_lang, render_group)
+        .unwrap_or_else(|| render_group(&limited));
     // The claimed half of the same children chrome the generated
     // page gets in `render/blocking.rs`, read off the claiming document
     // beside `term_sections` above — `None` (rendered empty) for every
@@ -1214,59 +1214,21 @@ fn render_one(
         .unwrap_or_default();
     let listing = format!("{}{}", listing, place_children_html);
 
-    // Suppress the More link when the embed is on the folder's own home page
-    // (self-referential listing): a "More →" link to the page the reader is
-    // on is meaningless. The host page is the folder's home when its address
-    // is the folder's, which holds for a self-named embed like `![[Opera/]]`
-    // from `Opera/Opera.md` and for a folder whose home renames it with `url:`.
-    // A page not among the documents is judged by its source directory.
-    let is_self_listing = match all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)) {
-        Some(host) => host.url_path == folder_home,
-        None => {
-            let note_dir = std::path::Path::new(from).parent().and_then(|p| p.to_str()).unwrap_or("");
-            is_index_source(from, all_docs) && moss_core::slug::slugify_path_segments(note_dir) == folder_id_slug
-        }
-    };
-
-    // An explicit target — `children_more:` frontmatter or the embed's own
-    // `more:<target>` param, unified into `parsed.more` — always wins, and
-    // fires even on a self-listing: its whole point is to send the reader
-    // somewhere OTHER than the page they're on, which is exactly the case
-    // the default More link suppresses. Its link text is the target page's
-    // own title ("Archive →") rather than the localised "More →" below,
-    // since the target is a named page, not "the rest of this folder".
-    // An unresolvable target is a broken reference: `children_more`'s
-    // bracket form is also caught by the frontmatter-wikilink pass (same
-    // path `cover`/`sidebar`/`children_source` go through), but the embed's
-    // `more:` has no such pass, so the warning below is this field's only
-    // one — omitted either way rather than falling back to the folder's own URL.
-    //
-    // Absent that, fall back to the folder's own page — suppressed on a
-    // self-listing (meaningless: a "More →" back to the page you're already
-    // on) and on a pseudo-folder (`target_doc.is_some()`; a claimed term has
-    // no page at `/<key>/` for More to land on — a dead link would 404).
     let path_resolver = crate::build::assets::paths::PathResolver::new()
         .with_dir_overrides(dir_overrides.clone());
-    let more_link: Option<String> = if !truncated
-        || parsed.more.as_deref() == Some("none")
-    {
-        // `more:none` (or `children_more: none`) draws no link at all, for a
-        // page that writes its own under the listing.
-        None
-    } else if let Some(more_ref) = parsed.more.as_deref() {
-        match moss_core::page::listing::more_target(more_ref, from, all_docs) {
-            Some(doc) => Some(moss_core::page::listing::more_link_html(doc, |url| path_resolver.resolve_url(url))),
-            None => {
-                crate::build::cli_output::log_warn_problem!(
-                    "[{from_md_path}] the More link target \"{more_ref}\" does not resolve to a page. Omitting the More link."
-                );
-                None
-            }
-        }
-    } else if !is_self_listing && target_doc.is_some() {
-        Some(moss_core::page::listing::more_paragraph(&folder_id_slug, crate::i18n::t(site_lang, "more_link"), |url| path_resolver.resolve_url(url)))
+    let more = if truncated {
+        shown::more_link(parsed, from, &folder_id_slug, target_doc.is_some(), all_docs, site_lang)
     } else {
-        None
+        Ok(None)
+    };
+    let more_link: Option<String> = match more {
+        Ok(more) => more.map(|(address, label)| moss_core::page::listing::more_paragraph(&address, &label, |url| path_resolver.resolve_url(url))),
+        Err(more_ref) => {
+            crate::build::cli_output::log_warn_problem!(
+                "[{from_md_path}] the More link target \"{more_ref}\" does not resolve to a page. Omitting the More link."
+            );
+            None
+        }
     };
 
     let listing = match more_link {

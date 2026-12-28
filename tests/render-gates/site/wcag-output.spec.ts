@@ -139,9 +139,11 @@ for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(base + '/');
     const m = await page.evaluate(() => ({
+      nav: document.querySelector('.main-nav')!.getBoundingClientRect().width,
       main: document.querySelector('main.has-sidebar')!.getBoundingClientRect().width,
       article: document.querySelector('main.has-sidebar > article')!.getBoundingClientRect().width,
     }));
+    expect(m.nav).toBeCloseTo(m.main, 0);
     expect(m.main).toBeGreaterThan(width * 0.8);
     expect(m.article).toBeGreaterThan(Math.min(width * 0.6, 500));
   });

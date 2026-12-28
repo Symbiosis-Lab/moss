@@ -14,7 +14,7 @@ import { emit, listen } from "../platform/listen";
 import { commands, type SendArticleArgs, type PublishVerdict } from "../bindings";
 import { showToast, showAck } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
-import { followSend } from "./email-send-follow";
+import { daysText, followSend } from "./email-send-follow";
 import { mountBodyEditor, type BodyEditorHandle } from "../workflows/email/composer-body-editor";
 import { gatherComposerContext, type ComposerContext } from "../workflows/email/composer-context";
 import { subscribePublishVerdict } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
@@ -298,7 +298,7 @@ function audienceCountLabel(name: string, count: number): string {
  * (the publish receipt's wording ladder — `receiptLiveTitle`, never a
  * second ladder here). `live`/`unreachable_here` send anyway (the server
  * confirmed the page; `unreachable_here` is only this computer's own
- * connection). `checking`/`offline`/`incomplete` block. `null` (no
+ * connection, `outdated` a page whose new version moss cannot see yet). `checking`/`offline`/`incomplete` block. `null` (no
  * verdict) sends anyway — today's behaviour. `unreachable` is OnionPress's
  * own state and never rides a `moss`-target verdict; treated like `live`.
  */
@@ -314,6 +314,7 @@ function mossVerdictGate(
       return { blocked: true, reason: receiptLiveTitle(verdict.state, host) };
     case "live":
     case "unreachable_here":
+    case "outdated":
     case "unreachable":
       return { blocked: false, reason: null };
   }
@@ -1027,6 +1028,22 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
 
   recap.appendChild(rows);
 
+  // Arrives after the sheet opens; Send does not wait for it.
+  const duration = document.createElement("p");
+  duration.className = "moss-composer__recap-duration";
+  duration.setAttribute("role", "status");
+  recap.appendChild(duration);
+  void commands.emailSendDays(ctx.projectPath, locked, lockedNet.leftOut)
+    .then((days) => { duration.textContent = daysText("composer.recapDays", days); })
+    .catch(() => { /* an estimate only: say nothing */ });
+
+  // In the page from the start, so that a screen reader announces the words when they come.
+  const wait = document.createElement("p");
+  wait.className = "moss-composer__recap-duration";
+  wait.setAttribute("role", "status");
+  wait.setAttribute("data-role", "recap-wait");
+  recap.appendChild(wait);
+
   // Button row. Footer contract: Cancel/Back leading, the default/primary
   // trailing — DOM order is left-to-right in this plain flex row, so Back is
   // appended first. `.moss-btn`/`.moss-btn-primary`/`.moss-btn-secondary`
@@ -1051,7 +1068,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
   // Explicit aria-label with count.
   sendBtn.setAttribute("aria-label", t("composer.recapConfirmAria", { count: formatCount(lockedCount) }));
   sendBtn.textContent = t("composer.recapSendNow", { count: formatCount(lockedCount) });
-  sendBtn.addEventListener("click", () => void confirmSend(state, deps, state.lockedAudience));
+  sendBtn.addEventListener("click", () => void confirmSend(state, deps, state.lockedAudience, lockedCount));
   btnRow.appendChild(sendBtn);
 
   recap.appendChild(btnRow);
@@ -1077,6 +1094,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
  * main send-now button.
  */
 function closeRecap(state: ComposerState): void {
+  if (state.recapEl?.contains(state.banner)) clearBanner(state);
   state.recapEl?.remove();
   state.recapEl = null;
   state.recapOpen = false;
@@ -1096,6 +1114,7 @@ async function confirmSend(
   state: ComposerState,
   deps: ComposerDeps,
   lockedAudience: SendArticleArgs["audience"],
+  lockedCount: number,
 ): Promise<void> {
   state.sending = true;
   state.sendBtn.disabled = true;
@@ -1105,6 +1124,15 @@ async function confirmSend(
     clearTimeout(state.saveTimer);
     state.saveTimer = null;
   }
+  const recap = state.recapEl;
+  const buttons = Array.from(recap?.querySelectorAll<HTMLButtonElement>(".moss-composer__recap-btns button") ?? []);
+  for (const button of buttons) button.disabled = true;
+  const wait = recap?.querySelector<HTMLElement>('[data-role="recap-wait"]');
+  void commands.emailAwaitedReaders(state.ctx.projectPath)
+    .then((r) => {
+      if (wait && state.sending && r.status === "ok" && r.data.length > 0) wait.textContent = t("composer.readersWaiting");
+    })
+    .catch(() => { /* the send itself reports a failure */ });
 
   try {
     // The real send carries the list that applies to the locked audience;
@@ -1127,17 +1155,21 @@ async function confirmSend(
     }
     if (result.status === "ok") {
       const { send_id: sendId, recipient_count: sent } = result.data;
-      const total = result.data.audience_size ?? state.ctx.subscribers.length;
+      const total = result.data.audience_size ?? lockedCount;
       const summary = (count: number) =>
         formatSendSummary(count, lockedAudience, state.ctx.subscribers, state.ctx.emailAudiences, new Date());
+      const held = Boolean(result.data.held_reason);
       // A large list: the server answered before it finished, and finishes in
       // the background while the publish moves on.
-      if (result.data.state === "sending") {
+      if (held || result.data.state === "sending") {
         followSend({
-          sendId, sent, total,
+          sendId, sent, total, held, daysLeft: result.data.days_left,
           check: () => commands.emailSendProgress(state.ctx.projectPath, sendId),
-          onSent: (count) => showAck(summary(count), { persistent: true }),
-          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count }),
+          onSent: (count) => {
+            showAck(summary(count), { persistent: true });
+            void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: 0, followed: true });
+          },
+          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count, followed: true }),
         });
       } else {
         showAck(summary(sent), { persistent: true });
@@ -1146,7 +1178,7 @@ async function confirmSend(
       // re-create it, and mark resolved so teardown emits no phantom skip.
       state.dirty = false;
       state.resolved = true;
-      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: 0 });
+      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: held ? total - sent : 0 });
       deps.onClose();
       return;
     }
@@ -1155,6 +1187,9 @@ async function confirmSend(
     handleSendError(state, String(err), deps);
   } finally {
     state.sending = false;
+    if (wait) wait.textContent = "";
+    for (const button of buttons) button.disabled = false;
+    if (recap?.isConnected) buttons.at(-1)?.focus(); // a disabled button lets go of the focus
     state.sendBtn.disabled = state.resolved;
     state.bodyEditor?.setHeld(false); // a no-op once closed on success
   }
@@ -1170,7 +1205,9 @@ function handleSendError(state: ComposerState, msg: string, deps: ComposerDeps):
     deps.onClose();
     return;
   }
-  showBanner(state, msg);
+  showBanner(state, msg === "readers_uploading" ? t("composer.readersUploading")
+    : msg === "readers_not_online" ? t("composer.readersNotOnline")
+    : msg === "readers_unchecked" ? t("composer.readersUnchecked") : msg);
   // The banner IS the surface for network errors — no double-signal toast.
 }
 
@@ -1180,8 +1217,9 @@ function showBanner(state: ComposerState, msg: string): void {
     banner.setAttribute("role", "alert");
     banner.setAttribute("data-role", "composer-banner");
     banner.className = "moss-composer__banner";
-    const body = state.root.querySelector(".moss-composer__body");
-    if (body) state.root.insertBefore(banner, body);
+    // Over the letter while the confirm sheet is open, where the press was.
+    const next = state.recapEl?.querySelector(".moss-composer__recap-btns") ?? state.root.querySelector(".moss-composer__body");
+    if (next) next.before(banner);
     else state.root.appendChild(banner);
     state.banner = banner;
   }

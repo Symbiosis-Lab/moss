@@ -20,6 +20,8 @@ import { build } from "esbuild";
  */
 export const BUNDLES = [
   { entry: "crates/moss-build/src/js-src/bridge/iframe-bridge.ts", out: "crates/moss-build/src/ops/serve/js/iframe-bridge.js" },
+  // The record of what the site's own scripts attach, first in <head> of every previewed page (preview only).
+  { entry: "crates/moss-build/src/js-src/bridge/scripted/morph-watcher.ts", out: "crates/moss-build/src/ops/serve/js/morph-watcher.js" },
   // The blueprint placeholder for any <img> that fails to load. NOT a hashed
   // <script src> like its neighbours: template.rs `include_str!`s this output
   // and inlines it into shell.html's <head>, because the capture-phase `error`

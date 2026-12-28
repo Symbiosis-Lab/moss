@@ -25,19 +25,19 @@ describe('clampPercent (drag math)', () => {
 describe('resize controller', () => {
   test('handle has the corner-bracket SVG + aria-label', () => {
     const { rc } = setup();
-    expect(rc.handle.classList.contains('cm-lp-image-handle')).toBe(true);
+    expect(rc.handle.classList.contains('moss-resize-handle')).toBe(true);
     expect(rc.handle.getAttribute('aria-label')).toBe('Resize image');
     expect(rc.handle.querySelector('svg')).toBeTruthy();
   });
 
   test('drag shows a live badge and commits the final percent once on release', () => {
     const { wrapper, onCommit } = setup();
-    down(wrapper.querySelector('.cm-lp-image-handle')!, 100);
+    down(wrapper.querySelector('.moss-resize-handle')!, 100);
     move(160); // dx=60 → (300+60)/600 = 60%
     expect(wrapper.style.width).toBe('60%');
-    expect(wrapper.querySelector('.cm-lp-image-badge')?.textContent).toBe('60%');
+    expect(wrapper.querySelector('.moss-resize-badge')?.textContent).toBe('60%');
     up(160);
-    expect(wrapper.querySelector('.cm-lp-image-badge')).toBeNull(); // badge removed
+    expect(wrapper.querySelector('.moss-resize-badge')).toBeNull(); // badge removed
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith('60%');
   });
@@ -50,7 +50,7 @@ describe('resize controller', () => {
     // deliberately asking to see the size.
     const { wrapper } = setup();
     wrapper.style.maxWidth = '133px';
-    down(wrapper.querySelector('.cm-lp-image-handle')!, 100);
+    down(wrapper.querySelector('.moss-resize-handle')!, 100);
     expect(wrapper.style.maxWidth).toBe('none');
     move(160);
     up(160);
@@ -59,14 +59,14 @@ describe('resize controller', () => {
 
   test('a bare click (no movement) commits nothing', () => {
     const { wrapper, onCommit } = setup();
-    down(wrapper.querySelector('.cm-lp-image-handle')!, 100);
+    down(wrapper.querySelector('.moss-resize-handle')!, 100);
     up(100);
     expect(onCommit).not.toHaveBeenCalled();
   });
 
   test('double bare-click resets (one onCommit(null))', () => {
     const { wrapper, onCommit } = setup();
-    const h = wrapper.querySelector('.cm-lp-image-handle') as HTMLElement;
+    const h = wrapper.querySelector('.moss-resize-handle') as HTMLElement;
     down(h, 100); up(100);   // first click — no commit
     down(h, 100); up(100);   // second click within window — reset
     expect(onCommit).toHaveBeenCalledTimes(1);
@@ -75,13 +75,13 @@ describe('resize controller', () => {
 
   test('movement threshold: 2px is a click (no commit), 3px is a drag (commit)', () => {
     const a = setup();
-    down(a.wrapper.querySelector('.cm-lp-image-handle')!, 100);
+    down(a.wrapper.querySelector('.moss-resize-handle')!, 100);
     move(102); // dx=2 (< 3) → not a move
     up(102);
     expect(a.onCommit).not.toHaveBeenCalled();
 
     const b = setup();
-    down(b.wrapper.querySelector('.cm-lp-image-handle')!, 100);
+    down(b.wrapper.querySelector('.moss-resize-handle')!, 100);
     move(103); // dx=3 (>= 3) → a move
     up(103);
     expect(b.onCommit).toHaveBeenCalledTimes(1);
@@ -89,7 +89,7 @@ describe('resize controller', () => {
 
   test('a drag followed by a quick single click does NOT reset', () => {
     const { wrapper, onCommit } = setup();
-    const h = wrapper.querySelector('.cm-lp-image-handle') as HTMLElement;
+    const h = wrapper.querySelector('.moss-resize-handle') as HTMLElement;
     down(h, 100); move(160); up(160);   // drag → commit '60%', clears double-click state
     down(h, 100); up(100);              // immediate no-move click → must NOT reset
     expect(onCommit).toHaveBeenCalledTimes(1);
@@ -99,7 +99,7 @@ describe('resize controller', () => {
 
   test('window listeners are removed on release (no leak after up)', () => {
     const { wrapper } = setup();
-    const h = wrapper.querySelector('.cm-lp-image-handle') as HTMLElement;
+    const h = wrapper.querySelector('.moss-resize-handle') as HTMLElement;
     down(h, 100); move(160); up(160);   // wrapper.style.width now '60%'
     move(400);                          // stray move AFTER up — must be ignored
     expect(wrapper.style.width).toBe('60%'); // unchanged → listener was removed

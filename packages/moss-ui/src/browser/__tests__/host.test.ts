@@ -69,4 +69,40 @@ describe('the browser host record', () => {
     expect(fetchMock.mock.calls[0][1].credentials).toBe('same-origin');
     off();
   });
+
+  it('a stream that opens again after a drop says so, and the first open does not', async () => {
+    const stream = (hold: boolean) => ({ ok: true, body: new ReadableStream({ start: (c) => { if (!hold) c.close(); } }) });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(stream(false)).mockRejectedValueOnce(new TypeError('refused')).mockResolvedValue(stream(true));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resumed = vi.fn(() => fetchMock.mock.calls.length);
+    const { engine } = fill();
+    const offResumed = await engine.on('events-missed', resumed);
+    const off = await engine.on('moss-event', () => {});
+    try {
+      await vi.waitFor(() => expect(resumed).toHaveBeenCalled(), { timeout: 3_000 });
+      expect(resumed).toHaveBeenCalledOnce();
+      expect(resumed).toHaveReturnedWith(3);
+    } finally {
+      off();
+      offResumed();
+    }
+  });
+
+  it('a handler that throws as the stream opens again does not cost the stream its events', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, body: new ReadableStream({ start: (c) => c.close() }) })
+      .mockImplementation(async () => new Response(stream('data: {"name":"moss-event","payload":1}\n\n')));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { engine } = fill();
+    const offResumed = await engine.on('events-missed', () => { throw new Error('refresh failed'); });
+    const seen = vi.fn();
+    const off = await engine.on('moss-event', seen);
+    try {
+      await vi.waitFor(() => expect(seen).toHaveBeenCalledWith(1), { timeout: 3_000 });
+    } finally {
+      off();
+      offResumed();
+    }
+  });
 });

@@ -5,7 +5,7 @@ import { info, warn, error, debug } from '@symbiosis-lab/moss-ui/ui/log';
 import { startDiagSummary } from '@symbiosis-lab/moss-ui/ui/lib/diag';
 import { getBuildConfig, connectEnginePreview } from "./platform/build";
 import { PreviewManager } from "@symbiosis-lab/moss-ui/ui/preview/preview-manager";
-import { OverlaySlot } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
+import { PanelLoading } from "./shared/panel-loading";
 import { wireStarterFrameBridge } from "./preview/starters/starter-frame-bridge";
 import { PublicationManager } from "./workflows/publication/publication-manager";
 import { SettingsModal } from "./settings/settings-modal";
@@ -25,7 +25,7 @@ import type { SettingsSection } from "./settings/sections/base-section";
 import { ServicesSection } from "./settings/sections/services";
 import { SearchAiSection } from "./settings/sections/search-ai";
 import { commands } from "./bindings";
-import type { PluginConfigInfo } from "./bindings";
+import type { ActionPanelOpened, PluginConfigInfo } from "./bindings";
 import { bindCadenceListener } from "./cadence-listener";
 import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "./app-hooks";
 import { reconcileStore } from "./identity/reconcile-store";
@@ -35,7 +35,7 @@ import { toRelative } from "@symbiosis-lab/moss-ui/ui/editor/path-domain";
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from "@symbiosis-lab/moss-ui/ui/editor/session/editor-position";
 import { openPreviewCtxMenu, type PreviewCtxPayload } from "@symbiosis-lab/moss-ui/ui/preview/preview-context-menu";
 import { PreviewFindController } from "@symbiosis-lab/moss-ui/ui/preview/preview-find";
-import { pointAvailable, setPointAvailable } from "@symbiosis-lab/moss-ui/ui/preview/marks/preview-point";
+import { setPointAvailable } from "@symbiosis-lab/moss-ui/ui/preview/marks/preview-point";
 import { IframeRPC } from "@symbiosis-lab/moss-ui/ui/preview/iframe-rpc";
 import { initializeDivider, showDivider, hideDivider, updateDividerPosition, animateEditorOpen, isDividerOpen, setOnSnapClose, setOnSnapFull, isPageFullWidth, setOnEdgeRestore, resyncActionPanelEdge, applyPreviewTiling, runPanelSwap, TWO_PANE_MIN_WIDTH } from "./divider";
 import { savedSplit, setPageFullWidth } from "./platform/action-panel";
@@ -59,6 +59,7 @@ import { isMacPlatform, matchesKeySpec } from '@symbiosis-lab/moss-ui/ui/utils/k
 import { APP_KEYS } from './shared/app-keys';
 import { EmailComposerPanelView, registerEmailComposerPanel, shutEmailComposer } from "./editor/email-composer-panel-view";
 import { initEnvChip, refreshEnvChip } from '@symbiosis-lab/moss-ui/ui/components/env-chip';
+import { reserveTitleChips } from '@symbiosis-lab/moss-ui/ui/components/title-chips';
 import { initFolderTrust } from './workflows/folder-trust/folder-trust';
 import { mountTaskToastSubscriber } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/task-toast-subscriber';
 import * as toastManager from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
@@ -70,10 +71,8 @@ import {
   hideLoginFailureOverlay,
   armLoginNavWatchdog,
   cancelLoginNavWatchdog,
-  markLoginBrowserLoaded,
 } from './login-failure-overlay';
 import { countDownSignIn } from './shared/signin-countdown';
-import type { LoginFailureReason } from './bindings';
 import { mountAppFeedback } from './feedback/app-feedback';
 import { host as uiHost } from '@symbiosis-lab/moss-ui/ui/host';
 import { isReloadKey } from './platform/reload-keys';
@@ -89,23 +88,6 @@ declare global {
     mossSettingsModal: SettingsModal;
     mossActionPanelManager: ActionPanelManager;
   }
-}
-
-// The browser panel's loading view: the preview's blueprint-grid slot, a second
-// instance over `#moss-panel-loading` (each slot owns its own grid handle).
-const panelLoadingSlot = new OverlaySlot();
-
-function panelLoadingEl(): HTMLElement | null {
-  return document.getElementById('moss-panel-loading');
-}
-
-function raisePanelLoading(): void {
-  const el = panelLoadingEl();
-  if (el) panelLoadingSlot.raise(el);
-}
-
-function clearPanelLoading(): void {
-  panelLoadingSlot.clear(panelLoadingEl());
 }
 
 /** Full-width editor mode hides the preview and its right-edge chrome; split shows them. */
@@ -138,11 +120,9 @@ export class MossApp {
   private stopAnalyticsOnFirstPublish: (() => void) | null = null;
   private newsletterLamp: { folder: string; stop(): void } | null = null;
 
-  /**
-   * Folder path the once-per-open background subscriber refresh has already
-   * run for (or attempted). Compared by value, so a folder switch naturally
-   * re-arms it without a separate reset call.
-   */
+  private pluginRevision = 0;
+  private emailRevision = 0;
+  private emailMode: 'absent' | 'local' | 'installed' = 'absent';
   private emailBackgroundSyncedFor: string | null = null;
 
   /** Whether the editor is in full-width mode (no preview visible). */
@@ -290,7 +270,8 @@ export class MossApp {
         urlRoutes: [{ name: "onion", matches: isOnionUrl, open: (url) => commands.openOnionUrl(url) }],
       });
 
-      // Initialize non-production environment chip in the titlebar.
+      // The titlebar's chips: the environment badge and "Plugins off", with the room they take.
+      reserveTitleChips();
       initEnvChip(() => this.currentFolderPath());
       initFolderTrust(() => this.currentFolderPath());
 
@@ -341,16 +322,23 @@ export class MossApp {
         applyPreviewTiling(msg.payload.tiled, msg.payload.inset);
       });
 
-      // Listen for action panel (webview) open/close events
-      await onMossEvent('ActionPanelOpened', (msg) => {
-        const container = document.querySelector('.moss-preview-container');
-        if (container) {
-          container.classList.add('action-panel-open');
+      const panelLoading = new PanelLoading();
+      await onMossEvent('EmailChannelInstalled', ({ payload }) => {
+        if (this.currentFolderPath() === payload.folder) {
+          eventBus.emit(Events.CHANNEL_INSTALL_CHANGED, { channelId: 'email', installed: true });
         }
-        // Show the draggable divider when action panel opens.
-        // Use the window width from backend to ensure sync.
-        const browserWidth = msg.payload.width;
-        const pluginTitle = msg.payload.title;
+      });
+      await onMossEvent('LocalSubscribersChanged', () => {
+        eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
+        if (this.emailMode !== 'installed') void this.discoverLocalSubscribers();
+      });
+      await onMossEvent('PanelTaskUpdate', ({ payload }) => panelLoading.update(payload));
+      let panelChanged = false;
+      let loadSettled = false;
+      const presentPanel = (panel: ActionPanelOpened) => {
+        document.querySelector('.moss-preview-container')?.classList.add('action-panel-open');
+        const { width: browserWidth, title: pluginTitle } = panel;
+        const editor = !panel.is_below_titlebar && pluginTitle === 'Editor';
 
         // Re-sync the current-view mirror to the live webview. When the
         // editor is opened OUTSIDE `switchTo` — e.g. the matters plugin (or any
@@ -361,7 +349,7 @@ export class MossApp {
         // always stamps the panel title "Editor", so that title reliably marks
         // an editor open independent of the (possibly stale) `currentView`.
         // Restoring it here keeps the invariant `currentView ⟺ open panel`.
-        if (pluginTitle === 'Editor' && this.editorPanelView
+        if (editor && this.editorPanelView
             && this.actionPanelManager?.getCurrentView() !== this.editorPanelView) {
           this.actionPanelManager?.setCurrentView(this.editorPanelView);
         }
@@ -372,7 +360,7 @@ export class MossApp {
         // CLEAR the mirror. Otherwise the geometry branch below takes the EDITOR
         // path (re-asserts the editor split + hides the plugin's titlebar) for
         // plugin content. Plugins don't use PanelView, so nothing else corrects it.
-        else if (pluginTitle !== 'Editor' && this.editorPanelView
+        else if (!editor && this.editorPanelView
             && this.actionPanelManager?.getCurrentView() === this.editorPanelView) {
           this.actionPanelManager?.clearCurrentView();
         }
@@ -408,86 +396,80 @@ export class MossApp {
           } else {
             animateEditorOpen(browserWidth);
           }
-          // FADE hardening: a rapid editor-close → editor-reopen (the next
-          // ActionPanelOpened is an editor, not a browser-panel) leaves
-          // pendingBrowserPanelFadeResolve armed from the preceding
-          // ActionPanelClosed. Resolve it immediately so the overlay doesn't
-          // linger until the 500ms safety timeout.
-          if (this.pendingBrowserPanelFadeResolve) {
-            const resolve = this.pendingBrowserPanelFadeResolve;
-            this.pendingBrowserPanelFadeResolve = null;
-            resolve();
-          }
-        } else if (msg.payload.is_below_titlebar) {
-          // Below-titlebar occupant (browser-panel): the preview stays FULL-
-          // WINDOW (origin 0); the content is inset from the left by
-          // --action-panel-width=browserWidth. showDivider() above set
-          // tiledMode=true — correct that immediately to the InsetLeft model:
-          // tiledMode=false + --action-panel-width=browserWidth. The Rust
-          // PreviewTiling{tiled:false, inset:browserWidth} event that follows
-          // (from apply_preview_placement's InsetLeft arm) is a belt-and-
-          // braces re-assertion of the same state.
-          if (browserWidth > 0) {
-            applyPreviewTiling(false, browserWidth);
-            updateDividerPosition(browserWidth);
-          }
-          // FADE: resolve the pending cross-fade overlay (started in the
-          // preceding ActionPanelClosed handler when the editor was the
-          // outgoing occupant). The overlay fades out, revealing the browser
-          // panel that just appeared behind it.
-          if (this.pendingBrowserPanelFadeResolve) {
-            const resolve = this.pendingBrowserPanelFadeResolve;
-            this.pendingBrowserPanelFadeResolve = null;
-            resolve();
-          }
-        } else {
-          // Composer or other full-height occupant: open at split width instantly
-          // (no morph). The shell titlebar (if any) is provided by
-          // shows_plugin_titlebar on the event, asserted in the chrome block below.
-          if (browserWidth > 0) {
-            updateDividerPosition(browserWidth);
-          }
+        } else if (browserWidth > 0) {
+          // Below-titlebar pages inset the preview inside a full-window shell.
+          if (panel.is_below_titlebar) applyPreviewTiling(false, browserWidth);
+          updateDividerPosition(browserWidth);
         }
 
-        // Chrome is a TOTAL function of the occupant intrinsics carried on the
-        // event (PanelOccupant is the single source) — no per-branch
-        // editor/plugin check, so a future occupant cannot desync the
-        // pencil/titlebar/loading view. The else-branch is load-bearing: a warm-open
-        // that swaps occupants WITHOUT an intervening ActionPanelClosed (e.g.
-        // Composer→Editor via the pencil — both are editor.html, so it is the
-        // warm path) must actively HIDE the prior occupant's titlebar/loading view,
-        // or the stale "Email" strip lingers for the whole editor session.
-        this.otherOccupantHidesEdit = msg.payload.hides_edit
+        this.otherOccupantHidesEdit = panel.hides_edit
           && this.actionPanelManager?.getCurrentView() !== this.editorPanelView;
         this.syncPencilVisibility();
-        if (msg.payload.shows_plugin_titlebar) {
-          showActionPanelTitlebar(pluginTitle, msg.payload.login);
-          if (msg.payload.login != null) {
-            // Arm the no-load watchdog: catches the GFW transport-RST case where
-            // the page never loads (so the blank-DOM init-script never runs).
-            // Cancelled by the NATIVE `ActionPanelLoaded` (page-load Finished) via
-            // markLoginBrowserLoaded — see the ActionPanelLoaded handler. (The JS
-            // `login-browser-loaded` event is now only a same-origin fallback; it
-            // cannot fire from the remote matters.town origin.)
-            armLoginNavWatchdog();
-          }
+        if (panel.shows_plugin_titlebar) {
+          showActionPanelTitlebar(pluginTitle, panel.login);
         } else {
           hideActionPanelTitlebar();
         }
+      };
+
+      // A hidden editor can finish while a different webview is still signing in.
+      await onMossEvent('EditorPanelLoaded', () => resyncActionPanelEdge());
+
+      // The browser page has finished loading: the loading view gives way to it.
+      await onMossEvent('ActionPanelLoaded', () => {
+        loadSettled = true;
+        panelLoading.clear();
+        // Panel's init script has registered window.__moss_edge by now;
+        // re-fire the current hover/drag state so the edge line isn't stuck off.
+        resyncActionPanelEdge();
+        // Covers a document that arrived before the watchdog was armed. Its raw TCP
+        // probe ignores the system proxy, so it must never judge a loaded page.
+        if (isLoginChromeActive()) cancelLoginNavWatchdog();
+      });
+
+      // Events carry no identity: the shell reads the authoritative native record.
+      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
+
+      // ── Login failure detection ─────────────────────────────────────────────
+      //
+      // The host emits `LoginDocumentArrived` when a login document starts
+      // arriving: the connection works, so the no-load watchdog stands down.
+      await onMossEvent('LoginDocumentArrived', () => {
+        cancelLoginNavWatchdog();
+      });
+
+      // `LoginBrowserFailed` carries the probe-based classification.
+      // Show the failure overlay and hide the login webview.
+      await onMossEvent('LoginBrowserFailed', (msg) => {
+        loadSettled = true;
+        panelLoading.clear();
+        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
+      });
+
+      await onMossEvent('ActionPanelOpened', ({ payload }) => {
+        panelChanged = true;
+        hideLoginFailureOverlay();
+        presentPanel(payload);
+        if ((payload.is_below_titlebar || this.actionPanelManager?.getCurrentView() === this.editorPanelView) && this.pendingBrowserPanelFadeResolve) {
+          const resolve = this.pendingBrowserPanelFadeResolve;
+          this.pendingBrowserPanelFadeResolve = null;
+          resolve();
+        }
+        if (payload.shows_plugin_titlebar && payload.login != null) armLoginNavWatchdog();
         // The browser panel opens hidden behind the loading view until Loaded,
         // Closed or LoginBrowserFailed clears it. Any other occupant clears a
         // stale one left by a warm swap.
-        if (msg.payload.is_below_titlebar) raisePanelLoading();
-        else clearPanelLoading();
+        if (payload.is_below_titlebar) panelLoading.raise(payload);
+        else panelLoading.clear();
         // A new panel webview is added only once this frame is on screen: the
         // second callback runs after the first frame has been painted.
-        const cover = msg.payload.cover;
+        const cover = payload.cover;
         if (cover != null) {
           requestAnimationFrame(() => requestAnimationFrame(() => void commands.actionPanelLoadingPainted(cover)));
         }
       });
-
       await onMossEvent('ActionPanelClosed', () => {
+        panelChanged = true;
         const container = document.querySelector('.moss-preview-container');
         if (container) {
           container.classList.remove('action-panel-open');
@@ -505,7 +487,7 @@ export class MossApp {
         // Cancel the no-load watchdog (the panel is gone; nothing to detect).
         cancelLoginNavWatchdog();
 
-        clearPanelLoading();
+        panelLoading.clear();
 
         // Sync state when panel closes externally
         this.isFullWidthEditor = false;
@@ -553,67 +535,8 @@ export class MossApp {
         this.syncPencilVisibility();
       });
 
-      // The browser page has finished loading: the loading view gives way to it.
-      await onMossEvent('ActionPanelLoaded', () => {
-        clearPanelLoading();
-        // Panel's init script has registered window.__moss_edge by now;
-        // re-fire the current hover/drag state so the edge line isn't stuck off.
-        resyncActionPanelEdge();
-        // (2A) For the login browser-panel this is the RELIABLE, proxy-respecting
-        // "the page loaded" signal (native on_page_load Finished). Cancel the
-        // no-load watchdog here — the JS `login-browser-loaded` event that used
-        // to be the only canceller cannot fire from the remote matters.town
-        // origin, so without this the 12s watchdog fires a raw-TCP probe that
-        // misreads a proxied/GFW network as Offline and covers a successful login
-        // with a false "No internet" overlay. Also records the load so a probe
-        // that still races through cannot raise that overlay (2B).
-        if (isLoginChromeActive()) markLoginBrowserLoaded();
-      });
-
-      // Events carry no identity: the shell reads the authoritative native record.
-      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
-
-      // ── Login failure detection ─────────────────────────────────────────────
-      //
-      // `login-browser-dom-empty` is fired by the BLANK_DOM_CHECK_SCRIPT init-
-      // script injected into the login browser-panel webview.  The script waits
-      // 3 s after DOMContentLoaded, then checks body.children.length.  An empty
-      // body ⇒ fires the event ⇒ we invoke the Rust probe (TCP reachability) ⇒
-      // the probe emits `LoginBrowserFailed` back to us with the classification.
-      //
-      // Conservative: only triggers when the login chrome is active (we're on
-      // the login panel) and the overlay is not already visible (no double-fire).
-      // `login-browser-loaded` is fired by the init-script on DOMContentLoaded —
-      // a document loaded (transport OK), so cancel the no-load watchdog. The
-      // dom-empty path below still runs separately for the loaded-but-blank case.
-      // NOTE: this is now only a SAME-ORIGIN fallback. It is emitted via
-      // window.__TAURI__ from inside the login page's origin, which for the real
-      // remote matters.town login DOES NOT bridge IPC — so it silently no-ops
-      // there. The authoritative canceller is the native ActionPanelLoaded →
-      // markLoginBrowserLoaded (2A). Kept as a cheap safety net.
-      await listen('login-browser-loaded', () => {
-        cancelLoginNavWatchdog();
-      });
-
-      await listen<{ count: number }>('login-browser-dom-empty', (_event) => {
-        if (!isLoginChromeActive()) return; // guard: not on a login panel
-        // Invoke the Rust probe.  It will emit LoginBrowserFailed which the
-        // onMossEvent('LoginBrowserFailed') handler below will receive.
-        invoke('probe_login_reachability').catch((e: unknown) => {
-          console.warn('[login-failure] probe_login_reachability error:', e);
-        });
-      });
-
-      // `LoginBrowserFailed` carries the probe-based classification.
-      // Show the failure overlay and hide the login webview.
-      await onMossEvent('LoginBrowserFailed', (msg) => {
-        const reason = (msg.payload as { reason: LoginFailureReason }).reason;
-        clearPanelLoading();
-        void showLoginFailureOverlay(reason);
-      });
-
       await onMossEvent('SignInClosing', (msg) => {
-        clearPanelLoading();
+        panelLoading.clear();
         const { panel } = msg.payload;
         void countDownSignIn({
           drop: async (look) => {
@@ -628,9 +551,10 @@ export class MossApp {
         });
       });
 
-      // Listen for divider position updates from backend (e.g., window resize)
+      let newerWidth: number | undefined;
       await onMossEvent('DividerPositionChanged', (msg) => {
-        updateDividerPosition(msg.payload.position);
+        newerWidth = msg.payload.position;
+        updateDividerPosition(newerWidth);
       });
 
       // Toggle `body.fullscreen-mode` on native fullscreen transitions so the
@@ -667,6 +591,20 @@ export class MossApp {
       this.initializeSettingsModal();
 
       this.initializeEditButton();
+      if (this.otherOccupantHidesEdit) this.syncPencilVisibility();
+
+      // A new folder can open Ghost before the shell listens. A later event
+      // wins over this snapshot, which must never start another navigation.
+      if (!panelChanged) {
+        newerWidth = undefined;
+        const snapshot = await commands.browserPanelOpen();
+        if (snapshot && !panelChanged) {
+          const { panel, state } = snapshot;
+          presentPanel({ ...panel, width: newerWidth ?? panel.width });
+          if (!loadSettled && state === "loading") panelLoading.raise(panel);
+          if (!loadSettled && state === "failed") void showLoginFailureOverlay("not_loaded", panel.title);
+        }
+      }
 
       // Construct the publication manager before the preview build so plugin
       // buttons and settings handlers are wired at once, but do not wait for
@@ -992,7 +930,7 @@ export class MossApp {
         setTimeout(() => { this.openEditorForOnboarding(); }, 0);
       });
 
-      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal);
+      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal, () => this.currentFolderPath());
 
       // Listen for programmatic open requests (e.g. from deploy-handler)
       eventBus.on<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, (data) => {
@@ -1004,9 +942,8 @@ export class MossApp {
         const hasEvidence = data.sourceRevision && data.sourceSpan && data.buildGeneration !== undefined;
         this.openEditorAt(data.path, hasEvidence ? { kind: 'preflight', open: data } : null);
       });
-      uiHost.bus.on<{ path: string }>('editor:file-ready', (payload) => {
-        this.editorHandshake.ready(payload.path);
-      });
+      uiHost.bus.on<{ path: string }>('editor:file-ready', ({ path }) => this.editorHandshake.ready(path));
+      uiHost.bus.on('editor:load-failed', () => this.editorHandshake.expect(null, null));
     } catch (err) {
       error(`Failed to initialize settings modal: ${err instanceof Error ? err.message : String(err)}`);
       // Non-fatal - app can still work without settings modal
@@ -1026,10 +963,8 @@ export class MossApp {
    */
   private async loadPluginSections(): Promise<void> {
     if (!this.settingsModal) return;
-    // Captured BEFORE the awaits below: if a folder switch lands while this
-    // resolves, syncEmailSectionAvailability compares this snapshot against
-    // the live current folder and bails rather than tagging a stale folder's
-    // install-state onto the (by then wrong) current section.
+    const revision = ++this.pluginRevision;
+    ++this.emailRevision;
     const targetFolderPath = this.currentFolderPath() ?? '';
 
     const [configsResult, syndicatorResult] = await Promise.all([
@@ -1037,7 +972,8 @@ export class MossApp {
       commands.getSyndicatorPlugins(),
     ]);
     // A folder switch does not wait for this listing, so an older one can answer last.
-    if ((this.currentFolderPath() ?? '') !== targetFolderPath) return;
+    const current = () => revision === this.pluginRevision && (this.currentFolderPath() ?? '') === targetFolderPath;
+    if (!current()) return;
 
     const configs: PluginConfigInfo[] =
       configsResult.status === "ok" ? configsResult.data : [];
@@ -1050,6 +986,7 @@ export class MossApp {
     const homes = new Map(configs.map((c) => [c.plugin_id, homeOf(c)]));
     const drawnBy = (home: string) => configs.filter((c) => homes.get(c.plugin_id) === home);
     await modal.reregister(() => {
+      if (!current()) return;
       for (const id of this.pluginSectionIds) modal.unregisterSection(id);
       this.pluginSectionIds.clear();
 
@@ -1069,36 +1006,46 @@ export class MossApp {
       this.deploymentSection?.setHostPlugins(this.hostPlugins);
       this.pluginCatalog?.lines.setPluginConfigs(configs);
 
-      this.syncEmailSectionAvailability(email, targetFolderPath);
+      if (email || this.emailMode === 'installed') {
+        this.setEmailMode(email ? 'installed' : 'absent', targetFolderPath);
+      }
+    });
+    if (current() && this.emailMode !== 'installed') await this.discoverLocalSubscribers();
+  }
+
+  private async discoverLocalSubscribers(): Promise<void> {
+    const modal = this.settingsModal;
+    const path = this.currentFolderPath();
+    if (!modal || !path) return;
+    const revision = ++this.emailRevision;
+    const result = await commands.localGhostSubscribers(path, false).catch(() => null);
+    if (result?.status === 'ok' && !result.data.count && this.emailMode === 'absent') return;
+    await modal.reregister(() => {
+      if (revision !== this.emailRevision || path !== this.currentFolderPath() || this.emailMode === 'installed') return;
+      // A failed verification gets a read-only error page, never a service lookup.
+      this.setEmailMode(result?.status === 'ok' && !result.data.count ? 'absent' : 'local', path);
     });
   }
 
-  /**
-   * Show or hide the Subscribers tab (id 'email') with the email channel's
-   * install state.
-   *
-   * `targetFolderPath` is the folder this call's data was fetched FOR,
-   * captured by the caller before its awaits. build-config-changed sets
-   * `activeFolderPath` synchronously before any async work runs, so a call
-   * that started for an older folder sees a mismatch here at resolve time —
-   * exactly the case that must bail rather than register/unregister a
-   * section for the wrong (now-superseded) folder.
-   */
-  private syncEmailSectionAvailability(installed: boolean, targetFolderPath: string): void {
-    if (!this.settingsModal) return;
-    if (this.currentFolderPath() !== targetFolderPath) return;
-    const registered = this.settingsModal.hasSection("email");
-    if (installed && !registered) {
-      const tabs = this.settingsModal.getTabs();
-      this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {
-        onAttention: (lit) => tabs.updateDot('email', lit ? 'attention' : 'none'),
-        moreServices: () => { this.pluginCatalog?.show('services'); void this.settingsModal?.activateSection('channels'); },
-      } }));
-      this.registerFormsSection(targetFolderPath);
-    } else if (!installed && registered) {
+  private setEmailMode(mode: 'absent' | 'local' | 'installed', targetFolderPath: string): void {
+    if (!this.settingsModal || this.currentFolderPath() !== targetFolderPath) return;
+    if (mode !== this.emailMode || mode === 'local') {
       this.settingsModal.unregisterSection("email");
       this.settingsModal.unregisterSection("forms");
+      this.emailMode = mode;
+      if (mode !== 'installed') this.emailBackgroundSyncedFor = null;
+      if (mode === 'local') {
+        this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, localOnly: true }));
+      } else if (mode === 'installed') {
+        const tabs = this.settingsModal.getTabs();
+        this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {
+          onAttention: (lit) => tabs.updateDot('email', lit ? 'attention' : 'none'),
+          moreServices: () => { this.pluginCatalog?.show('services'); void this.settingsModal?.activateSection('channels'); },
+        } }));
+        this.registerFormsSection(targetFolderPath);
+      }
     }
+    const installed = mode === 'installed';
     this.syncNewsletterLamp(installed ? targetFolderPath : null);
     if (installed) {
       void this.refreshSubscribersOnceForOpen(targetFolderPath);
@@ -1166,7 +1113,9 @@ export class MossApp {
   private async refreshSubscribersOnceForOpen(folderPath: string): Promise<void> {
     if (this.emailBackgroundSyncedFor === folderPath) return;
     this.emailBackgroundSyncedFor = folderPath;
+    const lamp = this.newsletterLamp;
     const status = await commands.getDeploymentStatus(folderPath).catch(() => null);
+    if (this.emailMode !== 'installed' || lamp !== this.newsletterLamp || this.currentFolderPath() !== folderPath) return;
     if (status?.status !== "ok" || !status.data.has_deployment) {
       if (this.emailBackgroundSyncedFor === folderPath) this.emailBackgroundSyncedFor = null;
       return;
@@ -1280,11 +1229,16 @@ export class MossApp {
   private async reinitializeSettingsForFolder(folderPath: string): Promise<void> {
     if (!this.settingsModal) return;
 
+    ++this.pluginRevision;
+    ++this.emailRevision;
+    this.emailMode = 'absent';
+    this.emailBackgroundSyncedFor = null;
+    this.syncNewsletterLamp(null);
     // Close modal if open (unmounts active section cleanly)
     this.settingsModal.close();
 
     // Unregister folder-dependent sections
-    for (const id of ['deployment', 'services', 'ai', 'email', 'forms']) {
+    for (const id of ['deployment', 'services', 'ai', 'email', 'forms', 'analytics']) {
       this.settingsModal.unregisterSection(id);
     }
 
@@ -1301,9 +1255,6 @@ export class MossApp {
     // doesn't see stale data from the previous folder.
     _resetAssignableDomainsCache();
     this.registerFolderSections(folderPath);
-    // Subscribers tab (id 'email') is re-registered below, by
-    // refreshPluginSections(), only if the new folder has the email channel
-    // installed — it was unregistered above along with 'deployment'/'services'.
 
     // Run project-open hooks coordinator ONCE for this folder.
     // Seeds reconcileStore, surfaces toasts on network_error/revoked, and
@@ -1746,9 +1697,9 @@ export class MossApp {
     this.syncPoint();
   }
 
-  /** Pointing is on while the editor is open and Preview features are on. */
+  /** Only inspection needs Preview features. Ordinary flashes follow the editor. */
   private syncPoint(): void {
-    setPointAvailable(pointAvailable(this.editorIsOpen(), this.previewFeaturesOn));
+    setPointAvailable(this.editorIsOpen(), this.previewFeaturesOn);
   }
 
   private editorIsOpen(): boolean {

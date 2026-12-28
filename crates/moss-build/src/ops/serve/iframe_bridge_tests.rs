@@ -913,6 +913,17 @@ fn the_placeholder_is_injected_first_inside_head() {
     );
 }
 
+/// The watcher of what a site's script attaches wraps the browser's calls, so it stands before every
+/// other script of the page, the placeholder's included; the bridge it serves is injected at the body's end.
+#[test]
+fn the_morph_watcher_is_the_first_script_in_head() {
+    let out = inject_placeholder_into_head("<html><head><script src=\"/site.js\"></script></head><body></body></html>");
+    let watcher = out.find("moss-morph-watcher").expect("the watcher must inject");
+    assert!(watcher < out.find("moss-img-fallback").unwrap(), "before the placeholder");
+    assert!(watcher < out.find("/site.js").unwrap(), "before the site's scripts");
+    assert!(out.contains("__mossWatch"), "the injected bundle carries the record");
+}
+
 /// The waiting style rides along, because `site.css` does not carry it —
 /// styling a class that only exists in the preview would ship dead bytes to
 /// every published site. It draws the edge in the theme's own text colour and
@@ -1084,4 +1095,66 @@ fn strip_preview_only_scripts_follows_the_real_script_end_tag_rule() {
         "after<title>t</title>",
         "the standard <\\/script> escape keeps the whole element — and its content — intact for removal"
     );
+}
+
+#[tokio::test]
+async fn a_shell_get_held_across_reveal_uses_the_ready_page_once_and_never_another_folder() {
+    use axum::{middleware, Router};
+    use tower::ServiceExt;
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+    for switch_on in [None, Some(1), Some(2)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mp = crate::moss_paths::MossPaths::new(tmp.path());
+        let cell = Served::of(&mp, mp.current_ptr()).into_cell();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let paused = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let app = Router::new().fallback({
+            let cell = cell.clone();
+            let calls = calls.clone();
+            let paused = paused.clone();
+            let resume = resume.clone();
+            move || {
+                let cell = cell.clone();
+                let calls = calls.clone();
+                let paused = paused.clone();
+                let resume = resume.clone();
+                async move {
+                    let first = calls.fetch_add(1, Ordering::Relaxed) == 0;
+                    let selected = cell.read().unwrap().clone();
+                    let mut response = Response::builder().header(header::CONTENT_TYPE, "text/html")
+                        .body(Body::from(if first { "<title>old</title>" } else { "<title>ready</title>" })).unwrap();
+                    track_frame(&mut response, cell, selected, String::new());
+                    if first || switch_on == Some(2) {
+                        paused.notify_one();
+                        resume.notified().await;
+                    }
+                    response
+                }
+            }
+        }).layer(middleware::from_fn(inject_iframe_bridge));
+        // Hold the first read across reveal, or either read across a folder switch.
+        let request = Request::builder().uri("/?__moss_shell=1").body(Body::empty()).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let (response, ()) = tokio::join!(app.oneshot(request), async {
+            let another = crate::moss_paths::MossPaths::new(other.path());
+            for read in 1..=switch_on.unwrap_or(1) {
+                tokio::time::timeout(std::time::Duration::from_secs(5), paused.notified()).await.unwrap();
+                let next = if switch_on == Some(read) { &another } else { &mp };
+                cell.write().unwrap().select(Served::of(next, next.staging_dir()));
+                resume.notify_one();
+            }
+        });
+        let response = response.unwrap();
+        if let Some(count) = switch_on {
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            assert_eq!(calls.load(Ordering::Relaxed), count);
+        } else {
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert!(std::str::from_utf8(&bytes).unwrap().contains("<title>ready</title>"));
+            assert_eq!(calls.load(Ordering::Relaxed), 2);
+        }
+        assert_eq!(cell.write().unwrap().take_frame(), None);
+    }
 }

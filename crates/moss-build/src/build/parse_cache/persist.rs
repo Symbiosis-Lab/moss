@@ -107,6 +107,7 @@ struct Rest {
     body_cover_candidates: Vec<crate::build::page::cover::BodyPicture>,
     opening_heading: Option<String>,
     hero_overlay_text: Option<String>,
+    picture_places: crate::build::types::PicturePlaces,
     citations: Vec<moss_core::ast::quote_source::QuoteSource>,
     features: crate::build::types::PageFeatures,
     kind: moss_core::PageKind,
@@ -315,6 +316,7 @@ impl SavedDoc {
             body_cover_candidates,
             opening_heading,
             hero_overlay_text,
+            picture_places,
             citations,
             features,
             kind,
@@ -408,6 +410,7 @@ impl SavedDoc {
                 body_cover_candidates: body_cover_candidates.clone(),
                 opening_heading: opening_heading.clone(),
                 hero_overlay_text: hero_overlay_text.clone(),
+                picture_places: picture_places.clone(),
                 citations: citations.clone(),
                 features: features.clone(),
                 kind: kind.clone(),
@@ -484,6 +487,7 @@ impl SavedDoc {
             body_cover_candidates,
             opening_heading,
             hero_overlay_text,
+            picture_places,
             citations,
             features,
             kind,
@@ -554,6 +558,7 @@ impl SavedDoc {
         doc.body_cover_candidates = body_cover_candidates;
         doc.opening_heading = opening_heading;
         doc.hero_overlay_text = hero_overlay_text;
+        doc.picture_places = picture_places;
         doc.citations = citations;
         doc.features = features;
         doc.kind = kind;

@@ -4,17 +4,103 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A change no page shows can be published by itself: who may subscribe, the reply-to address, a form or comment setting, a picture replaced under the same name. Before, moss showed a check mark and Publish did nothing, so a site switched to invite-only stayed open to new sign-ups.
+- An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
+- The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
+- A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
+- Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
+- Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
+- `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
+- Subscribers says which addresses of an import were not added, and why. Before, such a reader was shown as waiting, and the line that names them did not appear.
+- A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
+- Keep the last paragraph in view when editing a page with a long list of child pages below it.
+- When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
+- A dialog no longer opens with a blue line under its title.
+- Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
+- A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
+- `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
+- When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
+- A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
+- A tag or author that only drafts name no longer appears on the published site. Before, it got a public page of its own and was named in the tag or author list, the sitemap, `llms.txt` and the site's search; the draft's own title and text were never published. The next publish removes those pages. A draft with `tag_page:` or `author_page:` stands for its tag or author once it is published; until then the generated page stays.
+- After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
+- When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
+- A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
+- moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
+- A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder, and the build and the editor name the page and its full path. This takes back a change of 0.15.35, which left such links blank. If several pages have the name, moss shows the nearest one and names the others. Paths starting with `./`, `../` or `/` still look only there.
+- A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
+- A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
+- When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
+- A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
+- Edit paragraph in the preview's menu opens the paragraph you clicked, even right after you add lines above it. Before, the cursor could land where that paragraph used to be.
+- When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
+- `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
+- A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.
+- Importing from Ghost 6 now brings over every member of a site with more than 100. Before, the import stopped and said the reader list was incomplete. A member or comment added or deleted while Ghost is being read no longer makes the import miss or double another one.
+- A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
+- On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
+- In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
+- A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
+- With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
+- A link to a page whose name has a rare accented capital, such as `H̱okmah`, finds the page again instead of staying blank, and the link picker offers it.
+- An article sent to LinkedIn or X keeps its pictures and cover when the folder remembers the site's older moss address. Before, they were left out, because that address now forwards to the new one.
+- A draft moss saved whole in LinkedIn, Substack, X or Matters no longer shows Open draft and Skip in the publish panel. They stay when a picture or the title did not arrive.
+- Opening a page while a channel is signed in to another account no longer takes the link to a copy posted from the first account off the page. The copy is still up; only the account that posted it can say it is gone.
+- After a publish to channels only, the summary's heading follows a post that goes out while it is open. Before, it kept saying that the channel needed you.
+- An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
+- The app shows each mistake in a site's `config.toml`, such as a misspelt setting or a value of the wrong type, and what to write instead. Before, only `moss build` said so.
+
 ### New
 
+- Each markdown copy of a page opens with your site's menu and language links, so a reader of the copies can get around the site.
+- A list that a page cuts short now ends, in its markdown copy too, with the link to the full list.
+- An embedded web page has a readable name in a markdown copy: the embed's caption or the page's title, not the file name.
+- A site hosted on moss is set up for booking the first time you save its hours.
+- Change your booking hours or time zone, or switch booking on or off, and it is live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too or your site already shows other hours.
+
+### Changed
+
+- Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
+- On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
+- Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
+- Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
+
+## [0.15.35] - 2026-12-22
+
+### New
+
+- View subscribers imported from Ghost in Settings before setting up Email Newsletter. The list stays private on this computer.
+- Download a smaller Mac installer for Apple Silicon or Intel. The universal installer still works on both.
+- Declare page properties under `[properties]` and share a named type across roles with `[types]`. Existing folders still build. Preview an optional configuration update with `moss migrate . --properties`.
+- Group a card listing by a property with `![[Projects/|group:stage]]` or `children_group: stage`. A choice uses its display label. Grouping creates no additional pages.
 - Each listed page is also published as plain markdown, `index.md` beside its `index.html` and named in the page's head, so a markdown browser can show your text. On by default when the site allows search engines and AI answers; `markdown = false` under `[site]` turns it off. Drafts, unlisted pages and pages out of search have no copy, and a members-only page's copy holds its public part alone.
 - A name-list field can list its allowed values with `of` under `[fields.<name>]`, as a choice does. The editor offers them in a menu by their labels, the kind's root page lists them in that order, each value's page is named by its label, and a misspelt value warns, naming the file and the allowed values.
 - A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
 - A picture can mark the area every frame keeps in view: `![[eagles.jpg|focus:30%,10%,40%,50%]]` gives its left edge, top edge, width and height. A hero, a listing card and a grid cell each place it for their own shape, on a desktop and on a phone. `|whole` says the same as `|contain`.
 - `moss guide <topic> --list` prints that topic's headings with their word counts, for a short topic as for a long one, instead of failing.
 - When the server is holding new accounts for the day, the screen waiting for your sign-in link says that new accounts are limited today, and so does `moss` on the command line.
+- A hero's picture is written like any other picture: the editor's Hero row and picture picker put the embed on the first line of the block (`![](cover.jpg)`), so the picture gets the margin tile and popover every picture has, and the guide, the reference and `moss describe` lead with it. `image=cover.jpg` on the fence builds as before. A hero's picture also reads its settings inside the brackets, `![Two herons|focus:50%,72%](cover.jpg)`, as an ordinary picture does; settings after the path still win, and a word the brackets do not know stays in the alt text. One page changes: in a hero, `![Dock|cover](p.png)` now reads `cover` as a setting, where it used to be the picture's alt text `Dock|cover`.
+- Publish or Try again on an article copy that is not posted yet makes a new draft in the network's editor; no draft outlives its run. When the person closes the page, moss asks the network once more for that draft: found published or scheduled it is recorded, still a draft with no press seen it goes back to due, and anything it cannot tell stays unconfirmed, reading "Not confirmed · check the network, then try again" with Try again.
+- A plugin's `fetch(url, { method: 'POST', read: true })` says the call only asks, so moss still sends it from a copy whose page has been closed; a write that does not say so is refused as before.
+- Publishing an article to a network is steadier: a picture that does not land says which step failed, a failed channel asks you to sign in before anything else and sends nothing from its icon, a failed icon turns green without opening a window and says why on hover, X's own answer to Publish settles its copy within a second, the panel offers "I published it" for the open editor, and a run in which something was posted always ends with the summary.
+- The guide says where a folder's pictures and files go: in its own `assets/` subfolder, so the folder shows its pages.
+- Buy or choose a domain before your first publish. moss saves the choice in your folder and connects it when you publish.
+- After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
+- Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
+- A homepage cover shown together with a tagline can become a hero using the saved picture.
+- Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. The import report names attachments left on the old site. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
+- Split introductions keep their picture on the indicated side. Fluid portfolio homepages can use the full page width and separate heading sizes for phones and larger screens.
+- Ghost database exports keep their publication times in ISO format. Empty image placeholders no longer embed their own page.
+- Imported fonts prefer a supported web font when a stylesheet lists a legacy format first.
+- Imported article titles keep their alignment, line height and letter spacing, including sizes that scale with the screen width. Responsive portfolio headings keep their letter spacing and can supply the heading font when the sampled article has no title.
+- Theme import respects `!important` when a phone style overrides a later default.
+- An imported article keeps its cover picture and caption when the header opens with a short introduction.
 
 ### Changed
 
+- Horizontal article headings and image captions break across lines more evenly. Multiline captions have more space between lines, and supporting browsers try to keep a single word from ending up alone on the last line of an English paragraph.
+- Large sites build their sitemap with one pass over the documents to look up page dates and exclusions.
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
 - Sites with `archival` lose the edition line at the update, without the usual year of notice.
 - `[site] archival` is now `[site] publish_source`: it still publishes the site's source under `_moss/source/` at the same addresses, and `archival` keeps working with a note. Pages no longer show an edition line or a citation, and carry no `dcterms.modified` or `moss:edition` meta tags. The source README no longer names an edition. `moss migrate` rewrites the key. The published source now also leaves out pages out of search (by themselves or their folder), guests' pages, HTML comments and every front matter field no page shows, and a page's markdown copy ends with a link to its source file.
@@ -22,6 +108,12 @@ All notable changes to moss will be documented here.
 - On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
 - Post again, from the channel button or a receipt row, turns the page's channel back on as it readies the copy. Keep, on a copy waiting to be deleted, keeps the copy and leaves the channel off. A Remove copy whose page could not be saved no longer queues the deletion.
 - The link-preview card moss draws for a page with no picture takes the site's own background, text and muted colours (`--moss-color-bg`, `--moss-color-text`, `--moss-color-muted` in the theme's `:root`) when the theme sets no `--moss-share-card-*` colour, so a themed site's previews no longer come out on moss's paper.
+- A misspelt `[site]` key and a `[site]` value of the wrong kind are now build problems, counted and failing `--strict`: `publish_sourse = true` names `publish_source`, and `ai_answers = "yes"` says it takes true or false. A key near no setting, and a retired one, stay notes. `moss build --json` lists each problem the build printed under `problems`.
+- Every build and publish from the command line names the folders ordered by hand whose pages don't link to the previous and next page, until the folder's home page says `series: true` (show the links) or `series: false` (go without them). Since 0.15.30 only the first build after an older moss said it, and a folder opened on a new computer never did. A new folder is named too, until it answers. The app asks before a publish, with Show links and No links for each folder, and Publish goes on without an answer.
+- After a page edit, `moss build` checks for changed sources once when no process plugin can write to the site.
+- When a source changes, `moss build` skips checking whether the previous output can be served unchanged.
+- In the editor, a page whose site runs its own script now updates in place as you type, instead of reloading and flashing a page without the script's work. The page's script runs once more in a hidden copy and what changed is merged in, keeping the place you scrolled to and what you opened or typed on the page. A page the merge cannot keep whole (a script that listens for changes, a drawing the script made, a card with its own click handler that your edit adds) still reloads, and the log says which.
+- Large sites read pages for search in parallel batches while preserving their order in the index.
 
 ### Removed
 
@@ -30,6 +122,17 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Keep the loading screen visible while Ghost sign-in opens, even when the editor finishes loading in the background.
+- The editor preview for an embedded folder now shows the pages that listing includes, in the same order as on the page.
+- Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
+- Clicking preview text moves the editor caret without covering the page with a label or border. Option-click (Alt-click on Windows and Linux) still shows the source and style.
+- Ghost sign-in keeps the site address, public-only option and draggable divider when the page opens before the new site window finishes loading.
+- If an embedded heading is missing, moss shows “Embed unavailable” instead of including the entire page.
+- Reopening a site after an interrupted import no longer restores a subscriber list you deleted.
+- When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
+- Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
+- The question before a delete always names the page, also when other pages link to it.
+- In the app, a tooltip whose words change while it is showing stays inside the window, instead of running off the edge.
 - The folder `moss build` names holds only what every visitor may read, so it can be put on any host: members-only versions, letters to subscribers and drafts stay out of it. A site with none of these gets the same folder as before. If you uploaded a build by hand from a site with members-only pages, delete the folders `_gated` and `.moss-email` at the top of your site on your host. A script that copies a build folder by a path of its own should read `output` from `moss build --json`. Sites on mosspub.com are not affected.
 - A site with `[site] archival = true` no longer publishes drafts, the welcome letter, private comments (`%%…%%` and `{>>…<<}`) and text marked as deleted (`{--…--}`) in its source copy (`_moss/source/`). If your site has this setting and had any of these, publish it again.
 - `moss publish --prebuilt` given a folder that `moss build` made no longer puts the site's drafts online. If you published one this way, publish the site again without `--prebuilt`.
@@ -48,6 +151,57 @@ All notable changes to moss will be documented here.
 - A picture only drafts show is no longer published: it stays in the preview and is left off the site with every resized copy of it. Marking a published page `draft: true` takes the pictures only it showed off the site at the next publish.
 - An imported page whose headings carried the source site's empty permalink mark (a `#` link named "Permalink to this section") no longer gets those words in every heading.
 - With `block_width` set, the date row keeps the reading column and its Aa button sits beside the date, instead of both being centred across the wide band; an open callout keeps the column too, as a folded one already did. The date row now also carries the class `moss-date-line`, and every callout `moss-callout`; `date-line` and `callout` stay.
+- Publish is no longer grayed out when the only channel you turned on is signed out or failed last time. It asks you to sign in or try again.
+- Try again on a website that failed to publish now publishes it. It did nothing.
+- New page and From template create the page in the folder of the page you have open, so it gets that folder's fields. They used to offer the top folder.
+- A field you clear in the editor and then set again goes back to its own line in the file, instead of to the end.
+- Changing a field in the editor keeps the quotes its value was written in.
+- One press of Undo, Redo, Insert, Show Embed, Zoom In, Zoom Out or Actual Size in the menu acts once. One Undo could take back several steps at once, and one Zoom In could jump to the largest size.
+- In the app, menus, a field's popover, a block's options and the small box that asks for one line stay inside the window, also when their content grows while they are open. A menu with no room below its button opens above it instead of covering it.
+- A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. A link is saved when you finish with the field, not while you type it, and leaving the field with one that will not work shows what you typed in a message that stays until you close it. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
+- On a site in three or more languages, a click on a language in the header opens that language. The last language's click area no longer covers the one before it.
+- In the header, no button's click area overlaps another's: the contents button no longer reaches into the search button beside it.
+- Importing a site that shows its emoji and symbols as small pictures, as WordPress does, brings them in as the characters themselves, not as full-size pictures or gaps.
+- A site name in the header no longer breaks in the middle of a word on a phone. Where its longest word does not fit beside the languages and buttons, they move below the name.
+- "From an existing site" takes a Ghost site's bare address: `example.com` that forwards to `www.example.com` and on to Ghost's own address was refused.
+- A picture imported from a Ghost site is the full-size one, not a 1200-pixel copy.
+- A sign-in page that takes longer than 12 seconds to load is no longer called empty. When no page arrives, the panel says that the page didn't load, or names the site it can't reach.
+- The progress panel that opens when you hover the line under the address bar stays open while the pointer rests on it. It closed after a moment, and a click meant for it went to the page behind.
+- Words typed in the editor while a save is still running are kept when you then open a page that has no source file. Before, they could be lost.
+- Tab reaches each property above the page in the editor, and Enter or Space opens it. Before, Tab skipped them, so they could not be opened without a mouse.
+- On a page limited to an email list, a signed-in subscriber who is not on the list is told so and can sign in with another email, instead of seeing "Subscribed" where the sign-in box was.
+- A comment in a page's opening paragraph, the members-only marker included, no longer prints on its card in a listing.
+- The live preview no longer reloads while you type in a site whose theme script is only a comment, and a picture or stylesheet that changed under its address is fetched again in place instead of reloading the page. A reload that is still needed says why in the log.
+- Scrolling to the end of a long page no longer leaves the editor empty when the file tree takes part of the window.
+- A click on the file tree's root crumb is no longer lost when the editor's panel changes width while the button is down.
+- On a touch screen at the smallest text size, a tap just above the lower edge of a picture's tile in the margin opened the next picture's popover. A line with a tile is now at least as tall as the tile.
+- With the editor open beside a narrow preview, the address bar no longer covers the Plugins off button or the STAGING and LOCAL badge: it narrows to clear them.
+- When everything you turned on is already published, the grayed-out Publish button says "Nothing to publish". It said no channel was selected.
+- After a publish to moss hosting, moss says your site is live only when every page the publish changed shows its new version at its public address. When moss cannot see the new version of a changed page yet, it says so.
+- Opening a footnote no longer makes the page briefly grow longer.
+- Pressing Send on a letter another computer has already sent says it was sent earlier, and to how many people, instead of showing an internal error. If the other computer is still sending it, the app follows that send.
+- Importing a Ghost export a second time keeps one file per page when the export names no site address, which Ghost's own export does not. Each post is found again by its id and each tag page by its tag, so a page you moved or renamed is still recognised, and no extra `import-invalid.md` home page is written. A page of your own for one of the export's tags is used as that tag's page and left exactly as you wrote it.
+- A home page named for its language, such as `index.fr.md`, is published at that language's address (`/fr/`) in every language moss recognizes. Before, only English, German and Chinese worked, and a French home got `/index-2/` with a warning that two files publish to the same address. The same goes for a page with `lang: fr` whose `url:` another page also has: it moves from `/about-2/` to `/fr/about/`. If your site was published with such a numbered address (moss 0.15.20 or earlier; later versions refused to publish it), the old address forwards to the new one.
+- After you scroll the preview yourself, typing, pressing Return, deleting or undoing in the editor no longer pulls the preview back to the line you are editing. Your place holds, through the save, the rebuild and a reload, until you click in the text, scroll the editor, move the caret or open another page.
+- On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
+- Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.
+- Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
+- If a move to Trash stops partway through a selection, the file tree refreshes and the message tells you which item failed, how many moved and how many were left to try.
+- Cleanup leaves unrelated files alone when the retired builds folder is a symbolic link.
+- Importing a home page keeps hand-picked groups of posts under their headings and lists the latest posts where the feed appeared. Short posts keep their own text even when the related posts below them are longer.
+- In the editor, clicking a folder in the collapsed breadcrumb shows only that folder’s contents. Tree lines stay aligned when you resize the panel and stop when a folder’s only file already appears beside its name.
+- The editor and preview use the same note for a wikilink or embed. Paths starting with `./`, `../` or `/` point to one location. A name like `[[Status]]` or `![[Team/Status]]` must match just one note. If several match, the editor lists them and the preview leaves the reference unresolved.
+- Hovering over a site no longer covers other sites with the full folder path.
+- Opening the editor and moving the pointer over the preview leave the page clear. Hold Option (Alt on Windows and Linux) while hovering to see the source file.
+- The preview now shows the imported homepage even when another build briefly serves the empty starter page.
+- Signed-in Ghost imports show locally saved readers in Subscribers. Readers awaiting sync and readers whose newsletter is unclear stay out of newsletter recipient counts.
+- Ghost imports show the current step, elapsed time and a Stop button while downloading and saving pages. The preview refreshes when local pages are ready and again after the design is applied.
+- When you paste a website address, Continue opens the folder picker directly unless the site or sign-in address changes.
+- If the Ghost sign-in page never arrives, the import panel shows Retry and keeps Public site only available.
+- Adding or removing blank lines keeps the preview aligned with the source, including embedded paragraphs.
+- Clicking or editing a line briefly highlights its block in the preview. Clicking the block highlights the source. Hold Option or Alt to inspect labels.
+- Choosing Edit paragraph selects the same words in the editor when they match a continuous stretch of source text.
+- Restoring a version stops before overwriting or removing files whose current contents cannot be recovered from history. Saving a copy leaves earlier copies untouched.
 
 ## [0.15.34] - 2026-12-13
 
@@ -130,11 +284,11 @@ All notable changes to moss will be documented here.
 - `floating_nav = true` brings the header back as one row on any scroll up, in place of the separate floating bar: the same element, so the page never moves and search, the menu, the path and the contents button keep working across the change. It now works on every page with a header, a site with a plain menu included, and pages whose sections are worth listing get the contents ruler or the contents button. `header_scroll = "hide"` is read as `floating_nav = true`, and `moss migrate` rewrites it; such a site now also gets the contents ruler, the contents button and the menus in its path, and without JavaScript its header scrolls away with the page instead of staying. For theme authors: the row's frame is in a cascade layer after `themes`, so a theme's normal header rules give way in the row and `!important` keeps them.
 - For theme authors: the floating nav island is gone, and with it `.moss-nav-island`, `-bar`, `-trail`, `-current`, `-more` and `-actions`, its `data-shown`, `data-header`, `data-ruler` and `levels` menu values, and the `--moss-nav-island-*` properties (`--moss-nav-island-controls` and `-controls-guess` are now `--moss-nav-controls` and `--moss-nav-controls-guess`). Style `header` and `.main-nav`, which become the returning row; `header[data-row]` marks it. The contents button, its panel and the reading line keep their `moss-nav-island-` names. The build warns about a theme rule that names a removed one.
 - `moss import` of a website takes a post's body from the author's own markdown when the site's RSS feed carries it in `source:markdown` (as micro.blog and scripting.com feeds do), instead of converting the page's HTML. Pictures, links and embedded videos in it are handled as in an imported page, and a script or an event handler in its HTML is dropped. A feed usually lists only recent posts; every other page still comes from its HTML.
-- Settings shows your host's public page in a Provider row under Host: seta's own, or the page a hosting plugin names.
+- Settings shows your host's public page in a Provider row under Host: moss hosting's own, or the page a hosting plugin names.
 
 ### Changed
 
-- When your seta trial ends, Settings says "Your seta trial has ended." and a refused publish offers Open seta, which opens seta's page.
+- The app calls its hosting "moss hosting" everywhere, where some places said "seta". When a trial ends, Settings and a refused publish both say "Your moss hosting trial has ended."
 - A page with `comments: true` on a site with no `[services.comments]` section is now a counted build problem naming the page and the missing section, where the build said nothing and the page showed no comments.
 - `moss doctor --surface` reports a valued `[data-section="work"]` selector as keyed to an address, since it stops matching when the folder is renamed; a bare `[data-section]` stays clean.
 - Pressing the number beside a cited footnote returns to its first reference in the text, both in the endnote list at the foot of the page and in the lifted sheet on narrow screens (where the sheet stays open). The `↩` return link stays beside every cited note; uncited notes keep a non-link number, and a note starting with a block other than a paragraph (such as a list or code block) now also gets its number.
@@ -188,7 +342,7 @@ All notable changes to moss will be documented here.
 - The sections button in the floating nav island is its ruler glyph alone: the current section's name no longer stands beside it, on any site and under `header = "none"`. A screen reader still hears "Sections on this page".
 - A build of a large site with search is faster after an edit: the search index's word list is put together on every core instead of one. On 10,000 pages, writing the index takes less than half as long.
 - Ask an AI agent to "redesign this site with moss" and it follows one loop from `moss guide`, whether the site is a moss folder yet or not: it looks for your mood board and references in the folder and asks you for more, researches similar sites online with helpers working in parallel, then shows you two or three visionary versions as pictures of your key pages and builds only the one you pick, or your mix. Your pages stay in standard Markdown: the redesign changes the theme, not how you write. The design guide also names a few open-access collections of public-domain pictures, each with what it is best for.
-- The header and floating navigation keep the same width across pages. To align them to each page's reading column as before, add `body { --moss-nav-width: var(--moss-content-width); }` to the theme.
+- The header and floating navigation follow each page's reading column by default. On pages with a sidebar, they span both columns. For a consistent width across pages, add `body { --moss-nav-width: var(--moss-site-max-width); }` to the theme.
 - The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 - When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
 - **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.

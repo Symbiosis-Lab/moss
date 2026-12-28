@@ -4,8 +4,12 @@
 /// Whether a class, id (`#`) or attribute (`[`) name may be written by a
 /// listing. Some prefixes also cover names that pages outside a listing carry,
 /// so the caller counts a name as listing-only just when no built page has it.
-/// `tests/listing_classes_test.rs` checks the list covers what listings emit.
 pub fn is_listing_name(kind: char, name: &str) -> bool {
+    (kind == '[' && name == "data-source-host") || is_public_listing_name(kind, name)
+}
+
+/// Preview annotations are stripped before a theme can rely on them.
+pub(crate) fn is_public_listing_name(kind: char, name: &str) -> bool {
     const CLASS_PREFIXES: &[&str] = &[
         "moss-card", "moss-folder-", "moss-prefix-link", "moss-event", "moss-when", "moss-credit", "moss-lang-mark",
         "moss-child-section-divider", "moss-embed-more", "moss-calendar-link",

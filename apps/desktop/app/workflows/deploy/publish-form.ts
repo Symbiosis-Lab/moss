@@ -52,10 +52,8 @@ export interface PublishFormOptions {
    */
   commands: SiteIdCommands;
   subdomainSuffix: string;
-  /** The host the suffix is under (`mosspub.com`), as the title and the button name it. */
   host: string;
   domain?: string;
-  /** The folder's name, which the title and the sign-in button say. */
   folderName: string;
   initialEmail: string;
   initialSubdomain: string;
@@ -90,7 +88,6 @@ export interface PublishFormHandle {
   /** Move the dot loader to the line that is waiting, or `null` to stop it. */
   setWaiting(where: WaitingSlot): void;
   setSeal(state: SealState): void;
-  setTitle(text: string): void;
   setHost(host: string, suffix: string): void;
   setDomain(domain: string | null): void;
   setSubdomain(value: string): void;
@@ -124,14 +121,10 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function renderPublishForm(options: PublishFormOptions): PublishFormHandle {
   let phase: Phase = 'email';
-  let host = options.host;
   let resolving = true;
   let dirty = false;
   let destroyed = false;
   let busy = false;
-  // Tracked, not read from `options`: the modal resolves the deploy config
-  // AFTER the form is built, so a custom domain usually arrives via setDomain.
-  let domain: string | null = options.domain ?? null;
 
   const root = document.createElement('div');
   root.className = 'first-publish-form moss-stack';
@@ -145,9 +138,10 @@ export function renderPublishForm(options: PublishFormOptions): PublishFormHandl
   // is purely structural (it's what lets BaseModal's wireAriaLabel() find it).
   const title = document.createElement('h2');
   title.className = 'fp-title moss-modal-title';
-  title.textContent = options.domain
-    ? t('publish.setup_title_domain', { domain: options.domain })
-    : t('publish.setup_title', { folder: options.folderName, host: options.host });
+  const titleFor = (domain?: string | null) => domain
+    ? t('publish.setup_title_domain', { domain })
+    : t('publish.folder_title', { folder: options.folderName });
+  title.textContent = titleFor(options.domain);
   root.appendChild(title);
 
   // ── Email row: the one email input (anchor 2) + a TRAILING seal ───────────
@@ -275,7 +269,7 @@ export function renderPublishForm(options: PublishFormOptions): PublishFormHandl
   const primary = document.createElement('button');
   primary.type = 'button';
   primary.className = 'moss-btn moss-btn-primary fp-primary';
-  primary.textContent = t('publish.send_link', { folder: options.folderName, host });
+  primary.textContent = t('deployment.email.verify');
   // Hidden while resolving: focusing an input whose CTA is about to change is
   // worse than a ~100ms wait for reconcile to settle.
   primary.hidden = true;
@@ -486,7 +480,7 @@ export function renderPublishForm(options: PublishFormOptions): PublishFormHandl
         disclosure.reset();
         subdomainWrap.hidden = true;
         showPrimary(!resolving);
-        primary.textContent = t('publish.send_link', { folder: options.folderName, host });
+        primary.textContent = t('deployment.email.verify');
         break;
       case 'awaiting':
         emailInput.readOnly = true;
@@ -580,16 +574,9 @@ export function renderPublishForm(options: PublishFormOptions): PublishFormHandl
     setCaption,
     setWaiting,
     setSeal,
-    setTitle: (text: string) => {
-      title.textContent = text;
-    },
-    setHost: (next: string, suffix: string) => {
-      host = next;
-      subdomainField.setHost(next, suffix);
-      if (phase === 'email') primary.textContent = t('publish.send_link', { folder: options.folderName, host });
-    },
+    setHost: subdomainField.setHost,
     setDomain: (next: string | null) => {
-      domain = next;
+      title.textContent = titleFor(next);
       subdomainField.setDomain(next);
     },
     setSubdomain: (value: string) => subdomainField.setValue(value),

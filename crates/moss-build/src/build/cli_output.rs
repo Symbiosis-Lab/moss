@@ -397,6 +397,15 @@ pub(crate) fn problems_since(mark: &ProblemMark) -> Option<Vec<String>> {
     clean.then(|| b.lines[*printed..].to_vec())
 }
 
+/// The problem lines printed since the last take, oldest first: what `build
+/// --json` lists. At most the last [`PRINTED_KEPT`].
+pub(crate) fn printed_since_take() -> Vec<String> {
+    with_printed(|p| {
+        let since = (p.total - p.taken).min(p.lines.len());
+        p.lines.iter().skip(p.lines.len() - since).cloned().collect()
+    })
+}
+
 /// The problems counted since the last take, which moves the mark: each build
 /// (and each `--watch` rebuild) reports only its own.
 pub fn take_cli_problems() -> usize {

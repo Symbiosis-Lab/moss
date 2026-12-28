@@ -7,7 +7,7 @@ order: 2
 description: 让 AI 助手修改网站文件，再到青苔里预览。
 translationKey: docs-agents
 builds_on: ["[[青苔如何运作]]"]
-goes_on_to: ["[[插件]]"]
+goes_on_to: ["[[./插件]]"]
 ---
 
 用 Claude Code、Cursor 等 AI 编程助手打开网站文件夹，粘贴这一行。

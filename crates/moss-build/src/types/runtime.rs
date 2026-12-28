@@ -138,12 +138,7 @@ impl SiteDirectoryState {
     /// `initial-build-complete` listener that drives it fires on every rebuild,
     /// not only the first.
     pub fn switch_to(&self, to: crate::moss_paths::Served) -> bool {
-        let mut current = self.current_dir.write().unwrap();
-        if *current == to {
-            return false;
-        }
-        *current = to;
-        true
+        self.current_dir.write().unwrap().select(to)
     }
 }
 
@@ -862,7 +857,7 @@ mod tests {
             dir: std::path::PathBuf::from("/new/path"),
         };
         handle.point_at(to.clone());
-        assert_eq!(*handle.site_dir.read().unwrap(), to);
+        assert_eq!(handle.site_dir.read().unwrap().clone(), to);
     }
 
     #[test]
@@ -893,7 +888,7 @@ mod tests {
     fn test_site_directory_state_new() {
         let state = SiteDirectoryState::new(served("/folder_a/.moss/build.nosync/current"));
         let current = state.current_dir.read().unwrap();
-        assert_eq!(*current, served("/folder_a/.moss/build.nosync/current"));
+        assert_eq!(current.clone(), served("/folder_a/.moss/build.nosync/current"));
     }
 
     #[test]
@@ -913,7 +908,7 @@ mod tests {
 
         let current = state.current_dir.read().unwrap();
         assert_eq!(
-            *current,
+            current.clone(),
             served("/folder_b/.moss/build.nosync/current"),
             "After switch_to, server should serve folder_b content"
         );
@@ -934,7 +929,7 @@ mod tests {
         // Server's reference should see the new directory
         let server_sees = server_ref.read().unwrap();
         assert_eq!(
-            *server_sees,
+            server_sees.clone(),
             served("/switched"),
             "Server's Arc reference should see the switched directory"
         );

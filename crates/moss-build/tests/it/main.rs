@@ -19,6 +19,7 @@ const OWN_PROCESS: &[&str] = &[
     "guest_folder_test",
     "hash_index_tally_test",
     "hero_caption_links_test",
+    "home_feed_import_test", // allow_loopback changes the whole process
     "image_alt_warning_test",
     "image_display_words_test",
     "image_inline_width_note_test",
@@ -26,6 +27,7 @@ const OWN_PROCESS: &[&str] = &[
     "incremental_site_oracle",
     "incremental_surface_equivalence",
     "link_preview_setting_test",
+    "list_build_error_language_test",
     "luminance_lazy_test",
     "members_public_test",
     "nav_external_url_test",
@@ -49,6 +51,7 @@ const OWN_PROCESS: &[&str] = &[
 ];
 
 mod accordion_callouts_test;
+mod linked_media_into_spaced_folder_test;
 mod ai_switches_test;
 mod bare_year_date_test;
 mod beacon_file_test;
@@ -79,6 +82,7 @@ mod cross_edition_listing_test;
 mod declared_name_list_test;
 mod name_list_of_test;
 mod derived_embed_test;
+mod draft_names_test;
 mod draft_only_media_test;
 mod dragged_embed_test;
 mod edit_build_problems_test;
@@ -98,20 +102,24 @@ mod folder_redirect_test;
 mod folder_rows_test;
 mod folder_url_embed_test;
 mod folder_when_test;
+mod folder_link_by_source_path_parity_test;
 mod folder_wikilink_parity_test;
 mod form_inbox_test;
 mod footer_closing_picture_test;
 mod footer_touch_target_test;
 mod frame_area_build_test;
+mod inventory_pictures_test;
 mod frame_shapes_test;
 mod gallery_viewer_test;
 mod german_edition_test;
+mod language_home_test;
 mod guide_content_selectors_test;
 mod folder_index_test;
 mod hardlink_invariant_test;
 mod header_morph_chunk_test;
 mod hero_from_test;
 mod hero_listing_test;
+mod hero_spellings_test;
 mod hero_poster_test;
 mod hls_ladder_shape_test;
 mod home_h1_test;
@@ -185,6 +193,7 @@ mod services_follow_the_account_test;
 mod shadowed_index_md_test;
 mod share_card_theme_test;
 mod share_image_pick_test;
+mod shared_note_name_test;
 mod site;
 mod publish_source_test;
 mod site_icon_verify_test;

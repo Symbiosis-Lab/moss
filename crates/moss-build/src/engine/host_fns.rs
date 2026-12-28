@@ -331,21 +331,7 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     // A refused fill leaves its editor with the person too, who may publish what is there.
     if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled" || a["result"] == "refused")) {
         let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
-        copies.filled_at(me, filled["url"].as_str(), missing);
-    }
-    if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
-        copies.found_standing(me, found.clone());
-        if *found == crate::syndication::signals::Standing::Gone {
-            // Told to the plugin as an editor that is not there, which a draft's own plugin reads as gone.
-            let url = copies.waiting_draft(me).map(|d| d.url.clone());
-            return reply_json(&serde_json::json!({ "result": "no-editor", "placed": 0, "missing": [], "url": url }));
-        }
-        if !found.is_out() {
-            // The draft is open as it was: the plugin waits for the author, as after a fill.
-            let url = copies.waiting_draft(me).map(|d| d.url.clone());
-            return reply_json(&serde_json::json!({ "result": "filled", "placed": 0, "missing": [], "url": url }));
-        }
-        app.close_action_panel(Some(plugin.to_string())).await?;
+        copies.filled_at(me, filled["url"].as_str(), missing, filled["result"] == "filled");
     }
     reply_json(&answer.map_err(FillError::why)?)
 }
@@ -433,12 +419,13 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
         |key| settings.get(key).and_then(|v| v.as_str()).map(str::to_string),
         || own_site_hosts(host.project_path),
     )
+    .with_stand_in("plc.directory", crate::plugins::runtime::portable::atproto_plc())
 }
 
 /// The hosts the site itself answers at: the address the person typed in
-/// `.moss/config.toml` with its `www.` form, and its own name on moss hosting
-/// while moss hosts it, since that name redirects to the typed address and
-/// every hop of a redirect is checked. Never an address a publish reported or
+/// `.moss/config.toml` with its `www.` form, and every name it has on moss
+/// hosting while moss hosts it, since those redirect to each other or to the
+/// typed address and every hop is checked. Never an address a publish reported or
 /// `MOSS_SITE_URL` named: plugin code can choose the first, and the second is
 /// not the site.
 fn own_site_hosts(project_path: &str) -> Vec<String> {
@@ -453,13 +440,9 @@ fn own_site_hosts(project_path: &str) -> Vec<String> {
         hosts.push(name.to_string());
         hosts.extend((at_root && !name.starts_with("www.")).then(|| format!("www.{name}")));
     }
-    let moss_hosts = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()).map(|id| {
-        let own: Vec<String> = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")).collect();
-        let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
-        let answered = answered.as_ref().and_then(|url| own.iter().find(|host| url.host_str() == Some(host)));
-        answered.or(own.first()).cloned()
-    });
-    hosts.extend(moss_hosts.flatten());
+    if let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) {
+        hosts.extend(site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")));
+    }
     hosts
 }
 
@@ -483,7 +466,9 @@ async fn dispatch_fetch(host: &EngineHost<'_>, args: &serde_json::Value) -> std:
         Some("manual") => Redirect::Manual,
         Some(_) => return Err("redirect must be follow, error or manual".into()),
     };
-    if !matches!(method, FetchMethod::Get | FetchMethod::Head) {
+    // `read`: the plugin says this POST only asks (a query), so a shut copy may still send it.
+    let read = args.get("read").and_then(|v| v.as_bool()) == Some(true);
+    if !read && !matches!(method, FetchMethod::Get | FetchMethod::Head) {
         begin_write(host)?;
     }
     let r = do_http_request_full(url, method, opt_headers(args)?, Some(30_000), redirect, allowed_hosts(host)).await?;
@@ -2391,6 +2376,12 @@ mod tests {
         let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n");
         assert!(reach(&hosted, "https://blog.mosspub.page/assets/a.jpg"));
         assert!(!reach(&hosted, "https://other.mosspub.page/"));
+        // The recorded name can be the one that now redirects to the other.
+        let renamed = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.com\"\nlast_deployment_url = \"https://blog.mosspub.com\"\n");
+        for url in ["https://blog.mosspub.com/a.png", "https://blog.mosspub.page/a.png"] {
+            assert!(reach(&renamed, url), "{url}");
+        }
+        assert!(!reach(&renamed, "https://other.mosspub.page/") && !reach(&renamed, "https://other.mosspub.com/"));
         let crafted = folder("[site]\n", "[deployment]\nsite_id = \"evil.example/\"\nsite_url = \"https://evil.example/.mosspub.page\"\n");
         assert!(!reach(&crafted, "https://evil.example/"));
         let pathed = folder("[site]\nurl = \"https://example.org/blog\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");

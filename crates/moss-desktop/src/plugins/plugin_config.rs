@@ -558,6 +558,20 @@ async fn write_channels_change<Fut>(
 where
     Fut: std::future::Future<Output = Result<(), String>>,
 {
+    edit_channels(project_path, |root| {
+        let channels_table = crate::domain::config::subtable(root, "channels")?;
+        mutate(channels_table);
+        // Drop [channels] if it became empty.
+        if channels_table.is_empty() {
+            root.remove("channels");
+        }
+        Ok(())
+    })?;
+
+    post_action.await
+}
+
+fn edit_channels(project_path: &str, change: impl FnOnce(&mut toml::Table) -> Result<(), String>) -> Result<(), String> {
     // Installing a channel is the author's edit, so this is where a pending
     // shape migration is saved, before the edit below reads the file.
     config_migrations::persist_migration(project_path)?;
@@ -569,16 +583,8 @@ where
             root.insert("schema_version".to_string(), toml::Value::Integer(stamp as i64));
         }
 
-        let channels_table = crate::domain::config::subtable(root, "channels")?;
-        mutate(channels_table);
-        // Drop [channels] if it became empty.
-        if channels_table.is_empty() {
-            root.remove("channels");
-        }
-        Ok(())
-    })?;
-
-    post_action.await
+        change(root)
+    })
 }
 
 pub async fn install_builtin_channel_impl<Fut>(
@@ -607,6 +613,28 @@ where
     add_channel_table(project_path, channel_id, post_action).await
 }
 
+/// Called once at the end of a signed-in import. A retry must never undo an uninstall.
+pub(crate) async fn install_imported_email_channel_impl(
+    project_path: &str,
+    post_action: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<bool, String> {
+    let path = Path::new(project_path).join(".moss/config.toml");
+    if let Some(text) = crate::domain::config::read_managed_toml(&path)? {
+        let cfg = moss_build::config::ConfigFile::parse(&text)?;
+        if cfg.hosted_email_channel()? { return Ok(false); }
+    }
+    edit_channels(project_path, |root| {
+        if moss_build::config::hosted_email_channel(root)? {
+            return Err("The newsletter settings changed during import.".into());
+        }
+        let channels = crate::domain::config::subtable(root, "channels")?;
+        crate::domain::config::subtable(channels, "email")?.insert("default_footer".into(), false.into());
+        Ok(())
+    })?;
+    post_action.await?;
+    Ok(true)
+}
+
 async fn add_channel_table<Fut>(project_path: &str, channel_id: &str, post_action: Fut) -> Result<(), String>
 where
     Fut: std::future::Future<Output = Result<(), String>>,
@@ -615,9 +643,7 @@ where
     write_channels_change(
         project_path,
         move |channels| {
-            channels
-                .entry(id)
-                .or_insert_with(|| toml::Value::Table(toml::value::Table::new()));
+            channels.entry(id).or_insert_with(|| toml::Value::Table(toml::Table::new()));
         },
         post_action,
     )
@@ -684,15 +710,8 @@ where
         "[channel] uninstalling builtin channel '{}' → removing [channels.{}] from config.toml",
         channel_id, channel_id
     );
-    let id = channel_id.to_string();
-    write_channels_change(
-        project_path,
-        move |channels| {
-            channels.remove(&id);
-        },
-        post_action,
-    )
-    .await
+    remove_plugin_channel_table(project_path, channel_id).await?;
+    post_action.await
 }
 
 /// Install a builtin channel (e.g., email). Writes `[channels.<id>]` to
@@ -765,6 +784,42 @@ mod install_tests {
 
     async fn noop() -> Result<(), String> {
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn imported_channel_is_installed_once_without_a_public_form() {
+        let dir = TempDir::new().unwrap();
+        let site = project(&dir);
+        assert!(install_imported_email_channel_impl(&site, noop()).await.unwrap());
+        let installed = super::super::discovery::get_channels_config(&site).unwrap();
+        assert!(installed.is_installed("email"));
+        assert!(!installed.email_footer());
+        let html = crate::email::commands::email_preview_render(
+            site.clone(), "post.md".into(), "Hello".into(), String::new(), "Spring letter".into(),
+            "https://example.test".into(), "Garden".into(), String::new(),
+        ).await.unwrap();
+        assert!(html.contains("Spring letter"));
+        assert!(!dir.path().join(".moss/data/email/outbox.jsonl").exists());
+        let before = config(&dir);
+        assert!(!install_imported_email_channel_impl(&site, async { panic!("duplicate rebuild") }).await.unwrap());
+        assert_eq!(config(&dir), before);
+        uninstall_builtin_channel_impl(&site, "email", noop()).await.unwrap();
+        assert!(!has_table(&site, "email"));
+        install_builtin_channel_impl(&site, "email", noop()).await.unwrap();
+        assert!(super::super::discovery::get_channels_config(&site).unwrap().email_footer());
+    }
+
+    #[tokio::test]
+    async fn imported_channel_preserves_existing_settings_and_refuses_other_providers() {
+        for (setting, conflict) in [("default_footer = true", false), ("provider = \"other\"", true)] {
+            let dir = TempDir::new().unwrap();
+            let site = project(&dir);
+            let original = format!("# keep this\n[channels.email]\n{setting}\n");
+            std::fs::write(dir.path().join(".moss/config.toml"), &original).unwrap();
+            let result = install_imported_email_channel_impl(&site, async { panic!("unexpected rebuild") }).await;
+            if conflict { assert!(result.is_err()); } else { assert!(!result.unwrap()); }
+            assert_eq!(config(&dir).unwrap(), original);
+        }
     }
 
     /// The write creates `.moss/` itself (`infra::atomic_write` makes the

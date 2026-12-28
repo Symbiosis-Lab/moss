@@ -860,6 +860,18 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
+        name: "access",
+        source: Source::Private,
+        field_type: FieldType::String,
+        widget: Widget::Select,
+        enum_values: Some(&["everyone", "subscribers"]),
+        score: 80,
+        description: "Who can read the page: everyone, subscribers, or the name of a list kept in `.moss/lists/<name>.csv`. Without it the page takes what its folder's `cascade` gives, else everyone. A page that also has `members:` must agree with it or the build refuses the page.",
+        label_key: "chip.access.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
         name: "draft",
         source: Source::Private,
         field_type: FieldType::Boolean,
@@ -1272,11 +1284,11 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         name: "children_group",
         source: Source::Shown,
         field_type: FieldType::String,
-        widget: Widget::Select,
-        enum_values: Some(&["year", "none", "upcoming"]),
+        widget: Widget::TextInput,
+        enum_values: None,
         // Frequency=2, Importance=2 → score=80
         score: 80,
-        description: "How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year",
+        description: "How children are grouped: a property name, year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year",
         label: Some("Group"),
         label_key: "chip.children_group.label",
         group: "Child Styles",

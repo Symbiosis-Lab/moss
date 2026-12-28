@@ -814,10 +814,30 @@ mod edit_fields_tests {
     }
 
     #[test]
-    fn setting_a_one_line_value_keeps_its_comment() {
+    fn setting_a_one_line_value_keeps_its_comment_and_quotes() {
         let out = edit_fields(PAGE, &[set("place", "Port Ellen")]).unwrap();
-        assert!(out.contains("\nplace: Port Ellen  # town\n"), "{out}");
-        assert_eq!(out.len(), PAGE.len() - "'Port Ellen, Islay'".len() + "Port Ellen".len());
+        assert!(out.contains("\nplace: 'Port Ellen'  # town\n"), "{out}");
+        assert_eq!(out.len(), PAGE.len() - ", Islay".len());
+    }
+
+    #[test]
+    fn a_changed_value_keeps_the_quotes_it_had() {
+        let cases = [
+            ("\"2026-12-01\"", "2026-12-18", "\"2026-12-18\""),
+            ("'2026-12-01'", "2026-12-18", "'2026-12-18'"),
+            ("2026-12-01", "2026-12-18", "2026-12-18"),
+            ("'a'", "it's", "'it''s'"),
+            ("'a'", "two\nlines", "\"two\\nlines\""),
+            ("'a'", "", "''"),
+            ("''", "a", "a"),
+            ("\"\"", "a", "a"),
+        ];
+        for (old, new, written) in cases {
+            let out = edit_fields(&format!("---\n截止日期: {old}\n---\n"), &[set("截止日期", new)]).unwrap();
+            assert_eq!(out, format!("---\n截止日期: {written}\n---\n"));
+        }
+        let number = FieldEdit::Set { key: "n".into(), value: serde_yaml::from_str("7").unwrap() };
+        assert_eq!(edit_fields("---\nn: '6'\n---\n", &[number]).unwrap(), "---\nn: 7\n---\n");
     }
 
     #[test]
@@ -879,7 +899,7 @@ mod edit_fields_tests {
     #[test]
     fn a_number_written_as_a_float_is_the_same_whole_number() {
         let fields = HashMap::from([("ratio".to_string(), Value::Number(1.into()))]);
-        assert_eq!(set_fields("---\nratio: 1.0\n---\n", &fields).unwrap(), "---\nratio: 1.0\n---\n");
+        assert_eq!(set_fields("---\nratio: 1.0\n---\n", &fields, &[]).unwrap(), "---\nratio: 1.0\n---\n");
     }
 
     #[test]
@@ -891,7 +911,7 @@ mod edit_fields_tests {
     #[test]
     fn set_fields_removes_what_the_new_fields_lack() {
         let fields = HashMap::from([("title".to_string(), Value::String("Harbour: Dusk".into()))]);
-        assert_eq!(set_fields("---\ntitle: \"Harbour: Dusk\"\nold: 1\n---\nbody\n", &fields).unwrap(), "---\ntitle: \"Harbour: Dusk\"\n---\nbody\n");
+        assert_eq!(set_fields("---\ntitle: \"Harbour: Dusk\"\nold: 1\n---\nbody\n", &fields, &[]).unwrap(), "---\ntitle: \"Harbour: Dusk\"\n---\nbody\n");
     }
 
     #[test]

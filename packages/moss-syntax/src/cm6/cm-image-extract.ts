@@ -36,6 +36,7 @@ export function isEmbedNode(name: string): boolean {
 }
 
 export interface ImageTarget {
+  wiki?: boolean;
   /** The resolved asset reference: a URL path or a wikilink filename. */
   target: string;
   /** Start offset of the target span in the document (inclusive). */
@@ -468,6 +469,7 @@ export function extractImageTargets(state: EditorState): ImageTarget[] {
       if (parts) {
         out.push({
           target: parts.target,
+          wiki: parts.syntax === 'wikilink-embed',
           from: parts.targetFrom,
           to: parts.targetTo,
           nodeFrom: node.from,

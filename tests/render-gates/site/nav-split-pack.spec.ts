@@ -8,11 +8,15 @@
  * so it wraps within the room they leave; few links then share its last line
  * at the end edge, across at least the name gap.
  *
+ * A name never breaks inside a word that fits the row: where the toggles leave
+ * too little room for it they take a row of their own.
+ *
  * Run via:
  *   npx playwright test -c playwright/nav-split-pack.config.ts
  */
 
 import { test, expect, type Page } from "../../support/browser-test";
+import { gatePort } from "../../../playwright/gate-ports";
 
 /** Whether the links left row 1, and whether the name runs under the toggles or past the end edge. */
 async function geometry(page: Page) {
@@ -92,4 +96,74 @@ for (const width of [768, 390]) {
     expect(g.nameUnderToggles, where).toBe(false);
     expect(g.nameRight, where).toBeLessThanOrEqual(g.contentRight);
   });
+}
+
+/** The name's words (a hyphen ends one) that run over more than one line, and whether a control covers the name. */
+async function nameWords(page: Page, rename?: string) {
+  if (rename) {
+    await page.evaluate((to) => {
+      document.querySelector(".nav-left .site-name")!.textContent = to;
+      window.dispatchEvent(new Event("resize"));
+    }, rename);
+  }
+  return page.evaluate(() => {
+    const name = document.querySelector(".nav-left .site-name")!;
+    const walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+    const broken: string[] = [];
+    let words = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const m of node.nodeValue!.matchAll(/[^\s-]+-?/g)) {
+        words += 1;
+        const range = document.createRange();
+        range.setStart(node, m.index!);
+        range.setEnd(node, m.index! + m[0].length);
+        const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        if (tops.size > 1) broken.push(m[0]);
+      }
+    }
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const boxes = [...range.getClientRects()];
+    const icons = document.querySelector(".nav-icons")!.getBoundingClientRect();
+    return {
+      words,
+      broken,
+      covered: boxes.some((r) => r.right > icons.left + 1 && r.left < icons.right - 1 && r.bottom > icons.top + 1 && r.top < icons.bottom - 1),
+      pastEnd: Math.max(...boxes.map((r) => r.right)) - document.querySelector(".nav-content")!.getBoundingClientRect().right,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      langLinks: [...document.querySelectorAll<HTMLElement>(".nav-icons a[hreflang], .nav-icons .nav-lang-link")].map((a) => {
+        const r = a.getBoundingClientRect();
+        return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }),
+    };
+  });
+}
+
+for (const [kind, key] of [["moss's own", "nav-split-pack:words"], ["a themed", "nav-split-pack:words-themed"]]) {
+  for (const width of [320, 321, 375, 430]) {
+    test(`no word of the site name breaks beside four languages in ${kind} masthead at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`http://localhost:${gatePort(key)}/`, { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready);
+      const g = await nameWords(page);
+      const where = JSON.stringify(g);
+      expect(g.words, where).toBe(3);
+      expect(g.broken, where).toEqual([]);
+      expect(g.covered, where).toBe(false);
+      expect(g.overflow, where).toBeLessThanOrEqual(0);
+      expect(g.langLinks, where).toEqual([true, true, true]);
+    });
+
+    test(`a word that fills most of the row stays whole, and one wider than it breaks, in ${kind} masthead at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`http://localhost:${gatePort(key)}/`, { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready);
+      const whole = await nameWords(page, "Buchsenhausenkirche");
+      expect(whole.broken, JSON.stringify(whole)).toEqual([]);
+      expect(whole.covered, JSON.stringify(whole)).toBe(false);
+      const wide = await nameWords(page, "Donaudampfschifffahrtsgesellschaftskapitänsmütze");
+      expect(wide.pastEnd, JSON.stringify(wide)).toBeLessThanOrEqual(1);
+      expect(wide.covered, JSON.stringify(wide)).toBe(false);
+    });
+  }
 }

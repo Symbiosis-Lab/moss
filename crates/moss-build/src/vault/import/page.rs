@@ -38,7 +38,12 @@ impl ImportedPage {
     }
 
     pub fn render(&self, style: PageStyle) -> String {
-        let mut out = render_frontmatter(&self.frontmatter, style);
+        self.render_with(&[], style)
+    }
+
+    /// [`Self::render`] with `record` fields that are no typed page field.
+    pub fn render_with(&self, record: &[(&str, &str)], style: PageStyle) -> String {
+        let mut out = render_frontmatter_with(&self.frontmatter, record, style);
         match style {
             PageStyle::Html => out.push_str(&self.body),
             PageStyle::Backup => {
@@ -66,8 +71,8 @@ impl ImportedPage {
     pub fn localize(&mut self, local: &HashMap<String, String>) {
         self.body = super::scrape::converter::rewrite_image_links(&self.body, local);
         self.body = super::scrape::converter::rewrite_embed_links(&self.body, local);
-        if let Some(path) = self.frontmatter.cover.as_ref().and_then(|u| local.get(u)) {
-            self.frontmatter.cover = Some(path.clone());
+        for image in self.frontmatter.cover.iter_mut().chain(&mut self.frontmatter.logo) {
+            if let Some(path) = local.get(image) { image.clone_from(path); }
         }
     }
 

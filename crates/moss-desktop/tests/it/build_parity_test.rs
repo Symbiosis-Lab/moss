@@ -41,8 +41,8 @@
 //! Mostly REUSED fixture inputs (`tests/fixtures/<name>/input`), plus two
 //! vaults that existed nowhere else:
 //!
-//! - `basic-site`            — plain markdown (reused; snapshot fixture)
-//! - `media-site`            — image-bearing pages (reused; snapshot fixture)
+//! - `basic-site`            — plain markdown (reused)
+//! - `media-site`            — image-bearing pages (reused)
 //! - `hooks-site`            — plugin-bearing config + installed test plugin
 //!                             (reused). Built with plugins ON: both legs must
 //!                             run the process hook, and the harness checks the

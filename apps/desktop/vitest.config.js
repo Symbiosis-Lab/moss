@@ -47,6 +47,7 @@ const NODE_ENV_TESTS = [
   "app/workflows/email/__tests__/preview-count-band.test.ts",
   "scripts/__tests__/with-cargo.test.js",
   "scripts/__tests__/check-seta-routes.test.js",
+  "scripts/__tests__/release-hold.test.js",
   "scripts/__tests__/pre-release-check.test.js",
   "scripts/bench/__tests__/lib.test.js",
   "scripts/__tests__/moss-claude-identity.test.js",

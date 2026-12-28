@@ -2,7 +2,7 @@ use super::*;
 use std::path::Path;
 
 fn segment(html: &str) -> String {
-    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed")
+    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed").unwrap_or_else(|| html.to_string())
 }
 
 /// The segmenter pack splits Han text exactly where ICU's compiled-in data
@@ -20,6 +20,17 @@ fn the_pack_breaks_han_text_where_the_compiled_in_data_did() {
     for (run, expected) in cases {
         assert_eq!(words.segment_str(run).collect::<Vec<_>>(), expected, "{run}");
     }
+}
+
+/// The byte check turns away every Latin page without decoding it, and lets
+/// through both ends of every Han range.
+#[test]
+fn latin_text_is_turned_away_by_its_bytes_and_no_han_is() {
+    assert!(!may_hold_han("Plain “quoted” words — café, naïve… €5 ™ → ✓".repeat(500).as_bytes()));
+    for c in ['\u{3400}', '\u{4DBF}', '\u{4E00}', '\u{9FFF}', '\u{F900}', '\u{FAFF}', '\u{20000}', '\u{2A6DF}', '\u{2A700}', '\u{2EBEF}', '\u{2F800}', '\u{2FA1F}'] {
+        assert!(is_han(c) && holds_han(&format!("{}{c}", "a".repeat(5000))), "{c:?}");
+    }
+    assert!(!holds_han("かな 한국어 🙂"));
 }
 
 /// Latin text must survive byte-for-byte: the segmentation pass is a no-op
@@ -427,6 +438,35 @@ fn a_redirect_stub_is_not_indexed() {
     let index = build_search_index(dir.path()).expect("index should build");
     assert_eq!(index.pages, SITE_PAGES);
     assert_eq!(index.skipped, 0, "leaving the stub out is not a skip");
+}
+
+#[test]
+fn search_read_batches_preserve_page_numbers_and_shortfalls() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path();
+    let write = |i| std::fs::write(site.join(format!("p{i:04}.html")), format!("<p>{i}</p>")).unwrap();
+    for i in 0..473 {
+        write(i);
+    }
+    let sizes = || page_batches(site).map(|b| b.pages.len() + b.unreadable + b.left_out).collect::<Vec<_>>();
+    assert_eq!(sizes(), [473]);
+    for i in 473..READ_BATCH - 1 {
+        write(i);
+    }
+    std::fs::create_dir(site.join("_gated")).unwrap();
+    std::fs::write(site.join("_gated/private.html"), "secret").unwrap();
+    std::fs::write(site.join("quiet.html"), r#"<html><head><meta name="robots" content="noindex"></head></html>"#).unwrap();
+    std::fs::write(site.join("r.html"), [0xff]).unwrap();
+    std::fs::write(site.join("éclair.html"), "fruit").unwrap();
+    std::fs::write(site.join("z.html"), "last ASCII").unwrap();
+    assert_eq!(sizes(), [READ_BATCH, 3]);
+    let read = read_pages(site);
+    assert_eq!((read.pages.len(), read.unreadable, read.left_out), (READ_BATCH + 1, 1, 1));
+    assert_eq!(read.pages[READ_BATCH - 1].rel_path, "z.html");
+    assert_eq!(read.pages[READ_BATCH].source, "fruit");
+    let serial: Vec<_> = walkdir::WalkDir::new(site).sort_by(crate::build::scan::path_collision::nfc_name_order)
+        .into_iter().map(Result::unwrap).filter(|e| e.depth() == 1 && e.file_type().is_file()).collect();
+    assert_eq!(corpus_key(&read.pages), corpus_key(&read_batch(site, &serial).pages));
 }
 
 /// Pages reach Pagefind in composed name order, so an accented name spelled

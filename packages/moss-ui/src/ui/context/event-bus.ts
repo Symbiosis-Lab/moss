@@ -215,7 +215,10 @@ export interface SyndicationStateChangedEvent {
   copiesDue?: string[];
   /** Those of `copiesDue` whose send hands the copy to the network's editor. */
   editors?: string[];
-  resumeDraft?: { uid: string; channel: string; id: string; account: string };
+  /** The channels that are on and wait for the author, signed out or failed; `enabledPlatforms` leaves them out. */
+  asking?: Array<{ channel: string; signedOut: boolean }>;
+  /** Some channel is on, even with nothing to send; `enabledPlatforms` leaves that one out. */
+  anyOn?: boolean;
   /** A chosen network waits for the author to sign in, so a publish names the ones it sends to. */
   byName?: boolean;
 }

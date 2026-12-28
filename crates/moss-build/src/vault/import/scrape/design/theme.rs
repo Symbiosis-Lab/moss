@@ -1,7 +1,7 @@
 //! The site's design written where moss reads it: the token overrides in
 //! `.moss/theme/style.css`, the font files they name in `.moss/theme/fonts/`,
 //! and a fixed `color_scheme` (`dark` for a dark page, else `light`) for a source with no dark scheme. The
-//! stylesheet is written only when absent or free of `--moss-*` overrides, the
+//! stylesheet is written only when absent or free of token and article title overrides, the
 //! setting only when absent: a re-run never overwrites what the author shaped.
 
 use std::collections::{HashMap, HashSet};
@@ -23,12 +23,9 @@ use super::mapping::{self, Overrides};
 use super::style::{self, FontFace, Sheet};
 use super::{Capture, ChromePart, ChromeSummary};
 
-pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary) -> Result<(), String> {
-    let mut notes = Vec::new();
-    let sheets = fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
-    let facts = style::read(&capture.home.html, capture.post, &sheets);
-    let overrides = mapping::map(&facts, &moss_core::contract::tokens::load_tokens()?);
-    summary.residuals = notes;
+pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary, facts: &style::StyleFacts) -> Result<(), String> {
+    capture.client.check_cancelled()?;
+    let overrides = mapping::map(facts, &moss_core::contract::tokens::load_tokens()?);
     summary.residuals.extend(overrides.residuals.iter().cloned());
     if overrides.is_empty() {
         return Ok(());
@@ -36,8 +33,12 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     let theme_dir = capture.out_dir.join(".moss").join("theme");
     let style_path = theme_dir.join("style.css");
     // allow:raw_read the folder the import writes into, read once to keep the author's own stylesheet
-    let existing = fs::read_to_string(&style_path).ok();
-    if existing.as_deref().is_some_and(overrides_a_token) {
+    let existing = match fs::read_to_string(&style_path) {
+        Ok(css) => Some(css),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("Failed to read {}: {e}", style_path.display())),
+    };
+    if existing.as_deref().is_some_and(has_theme_overrides) {
         summary.theme = ChromePart::LeftUnchanged;
         return Ok(());
     }
@@ -46,9 +47,12 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
         Some(own) => format!("{own}\n\n{faces}{}", overrides.css()),
         None => format!("{faces}{}", overrides.css()),
     };
+    capture.client.check_cancelled()?;
     fs::create_dir_all(&theme_dir).map_err(|e| format!("Failed to create {}: {e}", theme_dir.display()))?;
-    // allow:raw_write the author's own source folder, not build output: the theme stylesheet
-    fs::write(&style_path, css).map_err(|e| format!("Failed to write {}: {e}", style_path.display()))?;
+    if !super::write::save_if_unchanged(&style_path, existing.as_deref(), &css)? {
+        summary.theme = ChromePart::LeftUnchanged;
+        return Ok(());
+    }
     if facts.dark.is_none() {
         fixed_scheme_unless_set(capture.out_dir, scheme_of(&facts.light))?;
     }
@@ -59,19 +63,19 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
 }
 
 fn token_count(overrides: &Overrides) -> usize {
-    overrides.light.iter().chain(&overrides.dark).map(|(t, _)| t).collect::<HashSet<_>>().len()
+    overrides.light.iter().chain(&overrides.dark).chain(&overrides.home).map(|(t, _)| t).collect::<HashSet<_>>().len()
 }
 
-/// Whether a stylesheet declares a `--moss-*` property of its own, outside comments.
-fn overrides_a_token(css: &str) -> bool {
-    PROP_DECL.is_match(&strip_comments(css))
+/// Title alignment and leading can be the only imported rules.
+fn has_theme_overrides(css: &str) -> bool {
+    PROP_DECL.is_match(&strip_comments(css)) || moss_core::css::styles_subject(css, ".moss-article-title")
 }
 
 /// Every stylesheet of the home page in document order: each `<style>` as
 /// written after the sheets it `@import`s, each linked one fetched. A sheet
 /// that cannot be fetched, and one a fetched sheet `@import`s (not followed),
 /// leave the read incomplete; `notes` names each.
-async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
+pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
     let Ok(base) = Url::parse(page_url) else { return Vec::new() };
     let found: Vec<Result<String, Url>> = {
         let doc = Html::parse_document(html);
@@ -175,9 +179,9 @@ async fn copy_fonts(
         }
         spent += size;
         for (face, file, bytes) in found {
+            if client.cancel.is_cancelled() { return (css, copied); }
             if let Some(bytes) = bytes {
-                // allow:raw_write the author's own source folder, not build output: a font the theme names
-                if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(&file), bytes)) {
+                if let Err(e) = fs::create_dir_all(&dir).and_then(|()| super::write::create_file(&dir.join(&file), &bytes)) {
                     log::warn!("import: font {} not written: {e}", face.source);
                     continue;
                 }
@@ -195,7 +199,7 @@ async fn copy_fonts(
 /// The `@font-face` rule serving `face` from `fonts/<file>`, with only plain
 /// values of the descriptors and formats moss carries.
 fn face_rule(face: &FontFace, file: &str) -> String {
-    let format = face.format.as_deref().filter(|f| FORMATS.contains(f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
+    let format = face.format.as_deref().filter(|f| style::FONT_FORMATS.iter().any(|(name, _)| name == f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
     let descriptors: String = face
         .descriptors
         .iter()
@@ -207,7 +211,6 @@ fn face_rule(face: &FontFace, file: &str) -> String {
 
 /// The `@font-face` descriptors carried over; values are checked to be plain.
 const DESCRIPTORS: &[&str] = &["font-style", "font-weight", "font-stretch", "font-display", "unicode-range"];
-const FORMATS: &[&str] = &["woff2", "woff", "truetype", "opentype"];
 
 /// Whether the bytes open as a font file: an error page served with a 200 is not one.
 fn is_font(bytes: &[u8]) -> bool {

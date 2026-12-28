@@ -1,7 +1,6 @@
 //! A copy stays with the account it was sent from.
 
 use super::*;
-use crate::syndication::sign_ins::{SignInState, SignIns};
 
 const SOURCE: &str = "a.md";
 const UID: &str = "aaaa0001";
@@ -47,15 +46,11 @@ fn site(root: &Path, state: State, account: Option<&str>) -> (Records, ArticleMa
     (records, articles)
 }
 
+/// A run with no `AppHost`, as from a terminal.
 async fn run(root: &Path, articles: &ArticleMap) -> Vec<Outcome> {
-    run_recording(root, articles, None).await
-}
-
-/// A run with no `AppHost`, as from a terminal, updating `sign_ins`.
-async fn run_recording(root: &Path, articles: &ArticleMap, sign_ins: Option<&SignIns>) -> Vec<Outcome> {
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
     let emit = |_: &Sent| {};
-    let opts = SendOptions { sign_ins, ..SendOptions::test("https://example.org", &emit) };
+    let opts = SendOptions::test("https://example.org", &emit);
     send_due(root, &manager, articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
 }
 
@@ -90,7 +85,7 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
     // said to be held again the next time the other account is signed in.
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: null }; }");
     let back = run(root, &articles).await;
-    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
+    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason, .. }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
     switch_to_b().await;
 
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: { absent: true } }; }, \
@@ -102,11 +97,11 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
 /// Every piece of pending work on a copy sent from one account waits while
 /// the channel is signed in to another: a resend of an interrupted send (the
 /// same key would not stop a second copy on another account), a lookup, an
-/// update, a handed-off copy. Work with nothing on the network goes ahead
+/// update. Work with nothing on the network goes ahead
 /// under the new account.
 #[tokio::test]
 async fn pending_work_on_another_accounts_copy_waits() {
-    for state in [State::Sending, State::Unconfirmed, State::Posted, State::HandedOff] {
+    for state in [State::Sending, State::Unconfirmed, State::Posted] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (records, articles) = site(root, state, Some("did:a"));
@@ -125,14 +120,13 @@ async fn pending_work_on_another_accounts_copy_waits() {
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
 }
 
-/// Pressing Try again on a draft another account made waits for that
-/// account without looking the draft up: the other account cannot see it,
-/// so the answer would be "gone" and a second draft would follow.
+/// Pressing Try again on a copy another account made waits for that account:
+/// a new draft there would be a second copy on the wrong account.
 #[tokio::test]
-async fn a_press_on_another_accounts_draft_waits() {
+async fn a_press_on_another_accounts_copy_waits() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let (records, articles) = site(root, State::Unconfirmed, Some("did:a"));
     let before = records.get(UID, "acct").unwrap();
     channel(root, Some("did:b"), REFUSE_ALL);
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
@@ -157,6 +151,33 @@ async fn a_channel_that_names_no_account_sends_as_before() {
     assert_eq!(records.get(UID, "acct").unwrap().account, None);
 }
 
+/// A live session that names no one may belong to another account, so a posted
+/// copy tied to a known one waits until the channel says who is signed in. A
+/// first copy goes, and so does one sent on a stored credential.
+#[tokio::test]
+async fn an_unnamed_session_leaves_a_known_accounts_copy_alone() {
+    for (answer, state, held) in [
+        ("{}", State::Posted, true),
+        ("{ no_session: true }", State::Posted, false),
+        ("{}", State::Due, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = site(root, state, Some("did:a"));
+        let before = records.get(UID, "acct").unwrap();
+        super::super::test_channel(root, "acct", &format!("{{ copy_account: async function () {{ return {{ success: true, copy: {answer} }}; }}, \
+            publish_copy: async function () {{ return {{ success: true, copy: {{ id: '4', url: 'https://social.example.net/4' }} }}; }}, \
+            update_copy: async function () {{ return {{ success: true, copy: {{ id: '1', url: 'https://social.example.net/1' }} }}; }} }}"));
+        let sent = run(root, &articles).await;
+        if held {
+            assert!(matches!(&sent[..], [Outcome::Held { why: HeldWhy::UnnamedAccount, .. }]), "{answer} {state:?}: {sent:?}");
+            assert_eq!(records.get(UID, "acct").unwrap(), before);
+        } else {
+            assert!(matches!(&sent[..], [Outcome::Posted { .. } | Outcome::Updated { .. }]), "{answer} {state:?}: {sent:?}");
+        }
+    }
+}
+
 /// A channel that cannot say which account it is signed in to sends nothing.
 #[tokio::test]
 async fn nothing_is_sent_while_the_signed_in_account_is_unknown() {
@@ -168,59 +189,47 @@ async fn nothing_is_sent_while_the_signed_in_account_is_unknown() {
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
 }
 
-/// A handed-off copy has nothing to send, so an account that cannot be asked
+/// A scheduled copy has nothing to send, so an account that cannot be asked
 /// holds it without a word.
 #[tokio::test]
-async fn a_resting_handoff_says_nothing_while_the_account_is_unknown() {
+async fn a_scheduled_copy_says_nothing_while_the_account_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let (records, articles) = site(root, State::Scheduled, Some("did:a"));
     let before = records.get(UID, "acct").unwrap();
     channel(root, None, REFUSE_ALL);
     assert_eq!(run(root, &articles).await, []);
     assert_eq!(records.get(UID, "acct").unwrap(), before);
 }
 
-/// Signed out, a channel's copies wait for someone to sign in, and this
-/// computer's record says so, keeping the account it was signed in to.
+/// Signed out, a channel's copies wait for someone to sign in.
 #[tokio::test]
-async fn signed_out_holds_the_copies_and_records_the_lapse() {
+async fn signed_out_holds_the_copies() {
     let dir = tempfile::tempdir().unwrap();
-    let app = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let sign_ins = SignIns::in_app_data(app.path());
-    sign_ins.record("acct", &Account::Known { id: "did:a".into(), name: Some("@ada".into()) }).unwrap();
     let (records, articles) = site(root, State::Due, None);
     super::super::test_channel(root, "acct", &format!("{{ copy_account: async function () {{ return {{ success: true, copy: {{ signed_out: true }} }}; }}, {REFUSE_ALL} }}"));
-    let held = run_recording(root, &articles, Some(&sign_ins)).await;
+    let held = run(root, &articles).await;
     assert!(matches!(&held[..], [Outcome::Held { why: HeldWhy::SignedOut, .. }]), "{held:?}");
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
-    let lapsed = sign_ins.get("acct").unwrap();
-    assert_eq!((lapsed.state, lapsed.account.as_deref()), (SignInState::NeedsSignIn, Some("did:a")));
 }
 
 /// A channel that reads its session from the webview's cookies cannot read
 /// them where there is no app (a terminal run): the read fails rather than
-/// answering an empty jar, so the channel cannot say it is signed out, and the
-/// app's record of a signed-in session stands.
+/// answering an empty jar, so the channel cannot say it is signed out.
 #[tokio::test]
-async fn a_run_with_no_app_leaves_the_sign_in_record_alone() {
+async fn a_run_with_no_app_does_not_read_as_signed_out() {
     let dir = tempfile::tempdir().unwrap();
-    let app = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let sign_ins = SignIns::in_app_data(app.path());
-    sign_ins.record("acct", &Account::Known { id: "x:1".into(), name: None }).unwrap();
-    let before = sign_ins.get("acct").unwrap();
     let (records, articles) = site(root, State::Due, None);
     super::super::test_channel(root, "acct", &format!("{{ copy_account: async function () {{ \
         try {{ const jar = await globalThis.__TAURI__.core.invoke('get_plugin_cookie', {{ pluginName: 'acct', projectPath: '/p' }}); \
                const session = (jar || []).find(c => c.name === 'auth_token'); \
                return session ? {{ success: true, copy: {{ account: 'x:1' }} }} : {{ success: true, copy: {{ signed_out: true }} }}; }} \
         catch (e) {{ return {{ success: false, message: String(e) }}; }} }}, {REFUSE_ALL} }}"));
-    let held = run_recording(root, &articles, Some(&sign_ins)).await;
+    let held = run(root, &articles).await;
     assert!(matches!(&held[..], [Outcome::Held { why: HeldWhy::Failed, .. }]), "{held:?}");
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
-    assert_eq!(sign_ins.get("acct").unwrap(), before);
 }
 
 /// The channel loads its queue before reporting the missing page. Block the

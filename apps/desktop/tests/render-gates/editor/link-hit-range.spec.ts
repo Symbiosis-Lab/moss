@@ -75,8 +75,16 @@ const PROBES: [string, number, boolean, boolean?][] = [
   ['image brackets', at('![alt'), false],
 ];
 
+/** Mounts `doc` and waits for the resolver's answer: a hover before it opens no card and is not retried. */
+async function mountResolved(page: Page, doc: string): Promise<void> {
+  const answered = page.waitForResponse((r) => r.url().includes('editor_resolve_references'));
+  await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
+  await answered;
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+}
+
 async function armed(page: Page): Promise<void> {
-  await mountCaretMotion(page, DOC, undefined, undefined, PAGE_CARD);
+  await mountResolved(page, DOC);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } }); // focus, caret on the first prose line
 }
 
@@ -165,7 +173,7 @@ test('in the dark theme the card is painted with the editor\'s own background, n
 
 test('a linked page with no description opens no card', async ({ page }) => {
   const doc = 'Prose first.\n\nSee [the page](bare.md) and [another](other.md) now.\n';
-  await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
+  await mountResolved(page, doc);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   const card = page.locator('.cm-reference-card');
   const other = await pointAt(page, doc.indexOf('other.md') + 2);
@@ -249,17 +257,20 @@ async function expectReference(page: Page, what: string, { x, y }: { x: number; 
 }
 
 async function armedGeo(page: Page): Promise<void> {
-  await mountCaretMotion(page, GEO, undefined, undefined, PAGE_CARD);
+  await mountResolved(page, GEO);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   await page.evaluate(() => {
     const w = window as unknown as { __followed: number };
     w.__followed = 0;
     document.addEventListener('editor:file-selected', () => w.__followed++);
   });
-  // Positive control, which also waits out the resolver's batch.
-  const p = await pointAt(page, g('other.md', 2));
-  await page.mouse.move(p.x, p.y);
-  await expect(page.locator('.cm-reference-card')).toBeVisible();
+  // The positive control waits out the resolver: a hover before it answers opens nothing and is not retried, so hover again.
+  await expect(async () => {
+    await page.mouse.move(2, 2);
+    const p = await pointAt(page, g('other.md', 2));
+    await page.mouse.move(p.x, p.y);
+    await expect(page.locator('.cm-reference-card')).toBeVisible({ timeout: 1000 });
+  }).toPass();
 }
 
 /** The rows a wrapped link's characters are drawn on, each as its first and last character's box. */
@@ -376,13 +387,16 @@ for (const platform of ['native', 'linux'] as const) test(
 
 test('an embed with nothing to preview opens no card: a folder and a page are already named on the line', async ({ page }) => {
   const doc = 'Prose first.\n\n![[Termine/|when:upcoming,style:summary]]\n\nThen ![[Some Page]] and [the page](other.md) end.\n';
-  await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
+  await mountResolved(page, doc);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   const card = page.locator('.cm-reference-card');
-  // The positive control waits out the resolver: a linked page has its description to show.
-  const link = await pointAt(page, doc.indexOf('other.md') + 2);
-  await page.mouse.move(link.x, link.y);
-  await expect(card).toBeVisible();
+  // The positive control waits out the resolver: a hover before it answers opens nothing and is not retried, so hover again.
+  await expect(async () => {
+    await page.mouse.move(2, 2);
+    const link = await pointAt(page, doc.indexOf('other.md') + 2);
+    await page.mouse.move(link.x, link.y);
+    await expect(card).toBeVisible({ timeout: 1000 });
+  }).toPass();
   // A folder embed is its line alone: nothing is drawn under it.
   await expect(page.locator('.cm-lp-image-row')).toHaveCount(0);
   for (const needle of ['Termine/', 'Some Page']) {

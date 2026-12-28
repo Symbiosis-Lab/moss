@@ -469,4 +469,19 @@ mod tests {
     fn a_quote_inside_a_cell_is_kept_as_written() {
         assert_eq!(read_table("size\n5\" screen\n", ',').rows, vec![vec!["size"], vec!["5\" screen"]]);
     }
+
+    /// The editor's TypeScript reader runs the same file, so the two cannot drift.
+    #[test]
+    fn the_shared_vectors_read_the_same_here_and_in_the_editor() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/csv-read.vectors.json")).unwrap();
+        for case in cases.as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let delimiter = case["delimiter"].as_str().unwrap().chars().next().unwrap();
+            let got = read_table(case["text"].as_str().unwrap(), delimiter);
+            let rows: Vec<Vec<String>> = case["rows"].as_array().unwrap().iter()
+                .map(|r| r.as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect()).collect();
+            assert_eq!(got.rows, rows, "{name}");
+            assert_eq!(got.unclosed_quote, case["unclosed"].as_u64().map(|n| n as usize), "{name}");
+        }
+    }
 }

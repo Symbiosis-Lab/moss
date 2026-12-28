@@ -2405,7 +2405,7 @@ fn links_in_code_and_to_pages_the_import_did_not_write_are_left_alone() {
         PendingPage::new("https://example.test/about/", "About").unwrap(),
     ];
     let paths = OutputPaths::reserve(tmp.path(), &UrlScope::new("https://example.test/").unwrap(), &pages).unwrap();
-    let written = paths.write(tmp.path(), &pages, &HashMap::new(), true).unwrap();
+    let (written, _) = paths.write(tmp.path(), &pages, &HashMap::new(), true).unwrap();
     assert_eq!(written[0], "notes/first.md");
     let got = std::fs::read_to_string(tmp.path().join(&written[0])).unwrap();
     assert_eq!(got, body.replace("[real](https://example.test/about/)", "[real](../about.md)"));

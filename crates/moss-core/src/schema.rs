@@ -409,10 +409,27 @@ pub fn compose_schema(
             fields.insert(name.clone(), def);
         }
     }
+    if let Some(field) = fields.get_mut("access") {
+        field.enum_labels = Some(ACCESS_LABELS.iter().map(|(value, labels)| {
+            (value.to_string(), ["en", "de", "zh-hans", "zh-hant"].into_iter().zip(labels).map(|(lang, text)| (lang.to_string(), text.to_string())).collect())
+        }).collect());
+    }
     if let Some(field) = fields.get_mut("children_style") {
         field.enum_values.get_or_insert_with(Vec::new).extend(listing_styles.iter().cloned());
     }
     (schema, ignored)
+}
+
+/// What the editor calls the built-in `access` values, as en, de, zh-hans, zh-hant.
+const ACCESS_LABELS: [(&str, [&str; 4]); 2] = [
+    ("everyone", ["Everyone", "Alle", "所有人", "所有人"]),
+    ("subscribers", ["Subscribers", "Abonnenten", "订阅者", "訂閱者"]),
+];
+
+/// Whether `key` (a list name in NFC and lower case) reads as the label of a
+/// built-in `access` value in any language, which a list may not take.
+pub fn is_access_label(key: &str) -> bool {
+    ACCESS_LABELS.iter().flat_map(|(_, labels)| labels).any(|label| label.to_lowercase() == key)
 }
 
 /// The values an editor offers as a menu, and each one's labels by language.
@@ -436,7 +453,8 @@ impl crate::fields::FieldDecl {
             FieldKind::Choice => (FieldType::String, Widget::Select, None),
             FieldKind::Page => (FieldType::String, Widget::WikilinkPicker, None),
             FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
-            FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
+            FieldKind::Url => (FieldType::String, Widget::TextInput, Some("url".to_string())),
+            FieldKind::Text | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
         };
         let (enum_values, enum_labels) = if self.kind == FieldKind::Choice { choice_enums(&self.choices) } else { (None, None) };
         Some(FieldDefinition {
@@ -595,9 +613,10 @@ mod tests {
         // (`search_engines` — a page's own noindex.)
         // (`chrome` — a page without the site's frame.)
         // (`members` — who may read a page's body.)
+        // (`access` — the same, naming a list too.)
         // (`in_reply_to` — the page this one answers.)
         // (`block_width`, `sections` — the frame around a page's blocks.)
-        assert_eq!(schema.frontmatter.fields.len(), 79);
+        assert_eq!(schema.frontmatter.fields.len(), 80);
     }
 
     #[test]
@@ -619,6 +638,14 @@ mod tests {
         assert_eq!(date.field_type, FieldType::String);
         assert_eq!(date.widget, Some(Widget::DatePicker));
         assert_eq!(date.format.as_deref(), Some("date"));
+    }
+
+    #[test]
+    fn a_declared_url_field_tells_the_editor_it_takes_an_address() {
+        use crate::fields::{FieldDecl, FieldKind};
+        let format = |kind| FieldDecl { kind, ..Default::default() }.definition().unwrap().format;
+        assert_eq!(format(FieldKind::Url).as_deref(), Some("url"));
+        assert_eq!(format(FieldKind::Text), None);
     }
 
     #[test]

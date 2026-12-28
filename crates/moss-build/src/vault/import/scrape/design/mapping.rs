@@ -1,8 +1,4 @@
-//! Style facts as overrides of moss's own design tokens. Pure. A token is
-//! written only where the source differs from moss's default, read from the
-//! token contract (and `--moss-link-color`, the one escape hatch it uses); a
-//! fact no token expresses becomes a residual line for the import report,
-//! never a selector rule.
+//! Map source styles to moss tokens and scoped heading rules.
 
 use moss_core::contract::tokens::{find_token, Tokens};
 
@@ -24,6 +20,13 @@ pub(crate) struct Overrides {
     pub light: Vec<(String, String)>,
     /// `:root[data-theme="dark"]` declarations.
     pub dark: Vec<(String, String)>,
+    pub phone: Vec<(String, String)>,
+    pub home: Vec<(String, String)>,
+    pub home_phone: Vec<(String, String)>,
+    pub heading: Vec<(String, String)>,
+    pub title: Vec<(String, String)>,
+    pub title_phone: Vec<(String, String)>,
+    pub heading_phone: Vec<(String, String)>,
     /// Declarations for a Chinese, Japanese or Korean page ([`HAN_PAGES`]).
     pub han: Vec<(String, String)>,
     /// The source's own families a font token names, for the font copy.
@@ -87,6 +90,26 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
     }
     if let Some(w) = facts.heading_weight.filter(|w| Some(*w) != default("moss-font-heading-weight").0.parse().ok()) {
         out.light.push(("--moss-font-heading-weight".to_string(), w.to_string()));
+    }
+    if facts.unknown_track {
+        out.residuals.push("Reading column: could not determine the width of its grid track.".into());
+    }
+    let responsive = |name: &str, values: [Option<String>; 2], normal: &mut Vec<_>, narrow: &mut Vec<_>| {
+        if let [Some(phone), Some(desktop)] = values {
+            if phone != desktop { narrow.push((name.to_string(), phone)); }
+            normal.push((name.to_string(), desktop));
+        }
+    };
+    let rem = |px: f32| format!("{}rem", number(px / ROOT_PX));
+    responsive("--moss-title-size", facts.title.map(|t| t.size.map(rem)), &mut out.light, &mut out.phone);
+    responsive("--moss-read-h1", facts.home_heading.map(|t| t.size.map(rem)), &mut out.home, &mut out.home_phone);
+    for (titles, normal, narrow) in [
+        (facts.title, &mut out.title, &mut out.title_phone),
+        (facts.home_heading, &mut out.heading, &mut out.heading_phone),
+    ] {
+        responsive("line-height", titles.map(|t| t.leading.map(number)), normal, narrow);
+        responsive("letter-spacing", titles.map(|t| t.tracking.map(|v| format!("{}em", number(v)))), normal, narrow);
+        responsive("text-align", titles.map(|t| t.align.map(str::to_string)), normal, narrow);
     }
     // The measure is written as moss writes its own, a multiple of the reading
     // size, so it widens with the reader's text-size choice.
@@ -165,10 +188,9 @@ fn number(n: f32) -> String {
 
 impl Overrides {
     pub(crate) fn is_empty(&self) -> bool {
-        self.light.is_empty() && self.dark.is_empty()
+        self.light.is_empty() && self.dark.is_empty() && self.home.is_empty() && self.title.is_empty()
     }
 
-    /// The `:root` block, the Han pages' font block and the dark one, each when it has declarations.
     pub(crate) fn css(&self) -> String {
         let block = |selector: &str, decls: &[(String, String)]| {
             let body: String = decls.iter().map(|(t, v)| format!("  {t}: {v};\n")).collect();
@@ -177,6 +199,23 @@ impl Overrides {
         let mut css = String::new();
         if !self.light.is_empty() {
             css.push_str(&block(":root", &self.light));
+        }
+        let home = r#"body[data-page="home"]"#;
+        let heading = r#"body[data-page="home"] article h1:not(.moss-article-title, .moss-card-title)"#;
+        // Keep the extra room moss gives Han titles.
+        let selector = format!("html:not({HAN_PAGES}) h1.moss-article-title");
+        let title = selector.as_str();
+        for (selector, declarations) in [(home, &self.home), (heading, &self.heading), (title, &self.title)] {
+            if !declarations.is_empty() { css.push_str(&block(selector, declarations)); }
+        }
+        let phone = [(":root", &self.phone), (home, &self.home_phone), (heading, &self.heading_phone), (title, &self.title_phone)];
+        if phone.iter().any(|(_, declarations)| !declarations.is_empty()) {
+            css.push_str("@media (max-width: 48rem) {\n");
+            for (selector, declarations) in phone {
+                if declarations.is_empty() { continue; }
+                for line in block(selector, declarations).lines() { css.push_str(&format!("  {line}\n")); }
+            }
+            css.push_str("}\n");
         }
         if !self.han.is_empty() {
             css.push_str(&block(HAN_PAGES, &self.han));

@@ -458,10 +458,11 @@ fn a_simple_picture_is_advertised_at_what_it_costs_not_at_its_rungs_rate() {
     let dir = tempfile::tempdir().expect("tempdir");
     // Slowly drifting gradients: an encoder told to spend a rate on them can,
     // and one told to reach a quality needs a small fraction of it.
+    // Colours and position are random unless named, so all are.
     let src = dir.path().join("drift.mp4");
     make_source(std::process::Command::new(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
-        .args(["-i", "gradients=size=1280x720:rate=30:speed=0.01", "-t", "8"])
+        .args(["-i", "gradients=size=1280x720:rate=30:speed=0.01:c0=0x3060a0:c1=0xd09040:seed=13", "-t", "8"])
         .args(["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p"])
         .arg(&src));
     let out_dir = dir.path().join("out");

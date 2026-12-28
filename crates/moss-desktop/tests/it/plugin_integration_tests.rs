@@ -816,58 +816,47 @@ fn test_discover_plugins_finds_deploy_for_eager_init() {
     );
 }
 
-/// Test that build still works quickly even with deploy plugin configured
-/// This ensures eager init doesn't block build
+/// A configured deploy plugin adds nothing that blocks a build. The same cold
+/// build without the hook is the yardstick, so a loaded machine slows both.
 #[test]
 fn test_compile_not_blocked_by_deploy_plugin_config() {
     use std::time::{Duration, Instant};
 
-    let temp = create_test_project();
-    let _cleanup = Cleanup(temp.clone());
-
-    // Create content
-    fs::write(temp.join("index.md"), "# Test\nHello world.").unwrap();
-
-    // Create deploy plugin
-    let plugin_dir = temp.join(".moss/plugins/github");
-    fs::create_dir_all(&plugin_dir).unwrap();
-    fs::write(
-        plugin_dir.join("manifest.json"),
-        r#"{
+    let timed_build = |deploy_hook: bool| {
+        let temp = create_test_project();
+        let _cleanup = Cleanup(temp.clone());
+        fs::write(temp.join("index.md"), "# Test\nHello world.").unwrap();
+        let plugin_dir = temp.join(".moss/plugins/github");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        fs::write(
+            plugin_dir.join("manifest.json"),
+            r#"{
             "name": "github",
             "version": "1.0.0",
             "capabilities": ["deploy"],
             "entry": "main.js",
             "global_name": "GitHubPlugin"
         }"#,
-    )
-    .unwrap();
-    fs::write(plugin_dir.join("main.js"), "// plugin code").unwrap();
+        )
+        .unwrap();
+        fs::write(plugin_dir.join("main.js"), "// plugin code").unwrap();
+        if deploy_hook {
+            fs::write(temp.join(".moss/config.toml"), "[hooks]\ndeploy = \"github\"\n").unwrap();
+        }
 
-    // Configure deploy hook
-    fs::write(
-        temp.join(".moss/config.toml"),
-        r#"
-[hooks]
-deploy = "github"
-"#,
-    )
-    .unwrap();
-
-    // Build should complete quickly - deploy plugin init should NOT block
-    let start = Instant::now();
-    let result = moss::build_sync(&temp.to_string_lossy(), false);
-    let duration = start.elapsed();
-
-    assert!(result.is_ok(), "Build should succeed: {:?}", result);
-    assert!(
-        duration < Duration::from_secs(3),
-        "Build took {:?} - should be < 3s. Deploy plugin may be blocking.",
+        let start = Instant::now();
+        let result = moss::build_sync(&temp.to_string_lossy(), false);
+        let duration = start.elapsed();
+        assert!(result.is_ok(), "Build should succeed: {:?}", result);
+        assert!(MossPaths::new(&temp).staging_dir().join("index.html").exists(), "Output should be generated");
         duration
-    );
+    };
+
+    let without = timed_build(false);
+    let with = timed_build(true);
     assert!(
-        MossPaths::new(&temp).staging_dir().join("index.html").exists(),
-        "Output should be generated"
+        with < without + Duration::from_secs(2),
+        "Build took {with:?} with the deploy hook, {without:?} without. Deploy plugin may be blocking."
     );
 }
 

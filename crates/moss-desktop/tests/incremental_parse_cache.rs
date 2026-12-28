@@ -254,13 +254,9 @@ fn a_stylesheet_edit_keeps_the_parse_cache_warm() {
 }
 
 /// `[site].heading_anchors` reaches `process_markdown_file` and changes
-/// `html_content`, so it must be inside the parse-cache inputs fingerprint.
-///
-/// It was once not — masked only by the old markdown-only gate,
-/// which meant a `config.toml` edit could never reach an eligible build in the
-/// first place. This test is the guard on the tuple in
-/// `render/blocking.rs`: flip the flag, edit one page, and every page must be
-/// reparsed because the build-level fingerprint moved.
+/// `html_content`, so it must be inside the parse-cache inputs fingerprint: a
+/// `config.toml` edit keeps the cache, and this flag must still reparse every
+/// page. The guard on the tuple in `render/blocking.rs`.
 #[test]
 fn a_heading_anchors_flip_reparses_every_page() {
     let _guard = env_lock();
@@ -283,7 +279,7 @@ fn a_heading_anchors_flip_reparses_every_page() {
     moss::domain::config::save_site_bool(&root_str, "heading_anchors", false)
         .expect("write [site].heading_anchors = false");
     edit_body(&edited, "## A heading\n\nUnrelated body, edited again.");
-    let stats = rebuild(&root_str, &[&edited]);
+    let stats = rebuild(&root_str, &[&edited, &MossPaths::new(&root).config()]);
 
     assert!(
         !stats.eligible,
@@ -657,5 +653,33 @@ fn a_cache_hit_replay_is_byte_identical_across_asset_registry_state_changes() {
          become registry-dependent, so a cache-hit replay could bake in stale \
          variant state"
     );
+    reset_for_tests();
+}
+
+/// The Settings switch "Floating navigation" writes `[site].floating_nav` and
+/// the watcher rebuilds from that one `config.toml` path. The flag changes every
+/// page's shell, which is rendered, and no page's parse: `floating_nav` is not
+/// among the parse inputs the fingerprint holds, so the cached parses replay
+/// while every page still gains the row.
+#[test]
+fn a_floating_nav_switch_keeps_the_parse_cache_and_renders_the_row() {
+    let _guard = env_lock();
+    let (root, _cleanup) = create_test_dir("floating_nav");
+    write_site(&root);
+    let root_str = root.to_string_lossy().to_string();
+    seed(&root_str);
+
+    moss::domain::config::save_site_bool(&root_str, "floating_nav", true)
+        .expect("write [site].floating_nav = true");
+    let config = MossPaths::new(&root).config();
+    let stats = rebuild(&root_str, &[&config]);
+
+    assert!(stats.eligible, "a shell-only config switch must keep the cache: {}", stats.reason);
+    assert!(stats.misses.is_empty(), "no parse input moved: {:?}", stats.misses);
+    assert!(stats.hits > 0, "the cache did nothing");
+    for page in ["index.html", "top/index.html", "unrelated/index.html"] {
+        let html = fs::read_to_string(stage_dir(&root).join(page)).unwrap();
+        assert!(html.contains("data-header-morph="), "{page} lacks the row");
+    }
     reset_for_tests();
 }

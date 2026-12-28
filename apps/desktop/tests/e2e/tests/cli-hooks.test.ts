@@ -35,8 +35,7 @@ const BINARY_PATH = process.env.MOSS_BIN ?? path.resolve(__dirname, '../../../..
 // in place can leave `.moss/build.nosync/current` dangling when a run dies
 // between the generation swap and the old-generation cleanup, which then made
 // every OTHER harness that copies this fixture (copy_dir.rs::copy_dir_recursive,
-// via snapshot_tests::snapshot_hooks_site and
-// build_parity_test::parity_plugin_bearing) follow the broken symlink into an
+// via build_parity_test::parity_plugin_bearing) follow the broken symlink into an
 // ENOENT panic.
 const FIXTURE_SOURCE = path.resolve(__dirname, '../../fixtures/hooks-site/input');
 const TEST_TMP = path.resolve(__dirname, '../../../../../target/test-tmp/cli-hooks');

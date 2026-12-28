@@ -33,7 +33,7 @@ vi.mock('../../../bindings', () => ({
 }));
 
 import { AnalyticsSection } from '../analytics';
-import { createEngagement, createTable, createTotalVisits } from '../analytics-widgets';
+import { createTable, createTotalVisits } from '../analytics-widgets';
 import type { AggregatedAnalytics } from '../analytics-aggregate';
 import { aggregateAllPeriods } from '../analytics-aggregate';
 import type { EventRow } from '../analytics-events';
@@ -78,9 +78,6 @@ function makeEvent(
     event: null,
     visitor: null,
     utmCampaign: null,
-    kind: 'pageview',
-    scroll: null,
-    visible: null,
   };
 }
 
@@ -267,16 +264,10 @@ describe('visitors beside pageviews', () => {
   });
 
   it('puts text first and formatted numbers in the narrow columns, with (none) for a missing value', () => {
-    const el = createTable('LINKS OUT', [{ label: 'Site' }, { label: 'Medium' }, { label: 'Count', numeric: true }], [['example.org', null, 1200]]);
-    expect(el.querySelector('.moss-table__header')?.textContent).toBe('SiteMediumCount');
+    const el = createTable('CAMPAIGNS', [{ label: 'Source' }, { label: 'Medium' }, { label: 'Count', numeric: true }], [['example.org', null, 1200]]);
+    expect(el.querySelector('.moss-table__header')?.textContent).toBe('SourceMediumCount');
     const cells = Array.from(el.querySelectorAll('.moss-table__row .moss-table__cell')).map((c) => c.textContent);
     expect(cells).toEqual(['example.org', '(none)', '1,200']);
     expect(el.querySelectorAll('.moss-table__row .moss-table__cell--numeric')).toHaveLength(1);
-  });
-
-  it('states the share that read past the middle under the engagement title', () => {
-    const el = createEngagement({ views: 3, readPastHalf: 2, visible: [{ range: '10-30s', views: 2 }] });
-    expect(el.children[1].textContent).toBe('67% of page views that sent reading data went past the middle of the page');
-    expect(el.querySelector('.moss-table__row')?.textContent).toBe('10–30 s2');
   });
 });

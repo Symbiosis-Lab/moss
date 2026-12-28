@@ -93,7 +93,7 @@ pub fn install_fetch<'js>(ctx: &Ctx<'js>, bridge: DispatchBridge, ended: std::rc
     Ok(())
 }
 
-/// fetch(url, init?) as the `fetch` dispatch's args. init = { method?, headers?, body?, redirect? }.
+/// fetch(url, init?) as the `fetch` dispatch's args. init = { method?, headers?, body?, redirect?, read? }.
 fn fetch_args(url: String, init: Option<Object<'_>>) -> serde_json::Value {
     let mut args = serde_json::json!({ "url": url });
     if let Some(obj) = init {
@@ -101,6 +101,9 @@ fn fetch_args(url: String, init: Option<Object<'_>>) -> serde_json::Value {
             if let Ok(Some(v)) = obj.get::<_, Option<String>>(key) {
                 args[key] = v.into();
             }
+        }
+        if obj.get::<_, Option<bool>>("read").ok().flatten() == Some(true) {
+            args["read"] = true.into();
         }
         if let Ok(Some(h)) = obj.get::<_, Option<std::collections::HashMap<String, String>>>("headers") {
             args["headers"] = serde_json::json!(h);
@@ -127,7 +130,7 @@ async fn host_fetch<'js>(ctx: Ctx<'js>, bridge: DispatchBridge, args: serde_json
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
     use std::io::Write;
     use std::net::TcpListener;
 
@@ -151,13 +154,13 @@ pub(crate) mod tests {
         let outcome: String = local.run_until(async move {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
-            async_with!(ctx => |ctx| {
+            ctx.async_with(async |ctx| {
                 install_fetch(&ctx, bridge_declaring("p", &["api.example.com"]), Default::default()).unwrap();
                 let code = format!("let outcome; try {{ await fetch('http://127.0.0.1:{port}/user'); outcome = 'reached'; }} catch (e) {{ outcome = e.message; }} outcome");
                 let promise: rquickjs::Promise = ctx.eval_promise(code.as_bytes()).unwrap();
                 let envelope: Object = promise.into_future().await.unwrap();
                 envelope.get("value").unwrap()
-            }).await
+            }).await.unwrap()
         }).await;
         assert_eq!(outcome, "p tried to reach 127.0.0.1, which it does not list in its manifest.");
     }
@@ -196,14 +199,14 @@ pub(crate) mod tests {
             let result: String = local.run_until(async move {
                 let rt = AsyncRuntime::new().unwrap();
                 let ctx = AsyncContext::full(&rt).await.unwrap();
-                async_with!(ctx => |ctx| {
+                ctx.async_with(async |ctx| {
                     install_fetch(&ctx, bridge_declaring("local", &[&hosts[0], &hosts[1]]), Default::default()).unwrap();
                     let redirect = if option.is_empty() { String::new() } else { format!(", redirect: '{option}'") };
                     let code = format!("let outcome; try {{ outcome = String((await fetch('{url}', {{method: 'POST', body: 'payload'{redirect}}})).status); }} catch (e) {{ outcome = 'rejected'; }} outcome");
                     let promise: rquickjs::Promise = ctx.eval_promise(code.as_bytes()).unwrap();
                     let envelope: Object = promise.into_future().await.unwrap();
                     envelope.get("value").unwrap()
-                }).await
+                }).await.unwrap()
             }).await;
             let (body, actual) = server.finish();
             assert_eq!(body, "payload");
@@ -228,13 +231,13 @@ pub(crate) mod tests {
         let status: u16 = local.run_until(async move {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
-            async_with!(ctx => |ctx| {
+            ctx.async_with(async |ctx| {
                 install_fetch(&ctx, bridge_declaring("local", &[&format!("127.0.0.1:{port}")]), Default::default()).unwrap();
                 let code = format!("(await fetch('http://127.0.0.1:{port}/posts/7', {{ method: 'DELETE' }})).status");
                 let promise: rquickjs::Promise = ctx.eval_promise(code.as_bytes()).unwrap();
                 let envelope: Object = promise.into_future().await.unwrap();
                 envelope.get("value").unwrap()
-            }).await
+            }).await.unwrap()
         }).await;
         assert_eq!(status, 204);
         assert_eq!(seen.join().unwrap(), "DELETE /posts/7 HTTP/1.1");
@@ -247,7 +250,7 @@ pub(crate) mod tests {
         local.run_until(async move {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
-            let (ok, login, scopes): (bool, String, String) = async_with!(ctx => |ctx| {
+            let (ok, login, scopes): (bool, String, String) = ctx.async_with(async |ctx| {
                 install_fetch(&ctx, bridge_declaring("local", &[&format!("127.0.0.1:{port}")]), Default::default()).unwrap();
                 // Top-level await: with `promise: true` (eval_promise) the eval result
                 // promise resolves to the async-eval envelope `{ value: <completion> }`
@@ -264,7 +267,7 @@ pub(crate) mod tests {
                 let envelope: Object = promise.into_future().await.unwrap();
                 let res: Object = envelope.get("value").unwrap(); // unwrap async-eval { value }
                 (res.get("ok").unwrap(), res.get("login").unwrap(), res.get("scopes").unwrap())
-            }).await;
+            }).await.unwrap();
             assert!(ok);
             assert_eq!(login, "octocat");
             assert_eq!(scopes, "repo, user"); // case-insensitive: queried 'x-oauth-scopes'

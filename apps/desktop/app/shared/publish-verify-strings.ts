@@ -117,6 +117,7 @@ export type ReceiptLiveState =
   | 'checking'
   | 'live'
   | 'unreachable_here'
+  | 'outdated'
   | 'offline'
   | 'incomplete';
 
@@ -143,6 +144,8 @@ export function receiptLiveTitle(state: ReceiptLiveState, host: string): string 
       return t('publish.success_title');
     case 'unreachable_here':
       return t('publish_verify.title_unreachable_here');
+    case 'outdated':
+      return t('publish_verify.title_outdated');
     case 'offline':
       return t('publish_verify.title_offline');
     case 'incomplete':
@@ -165,6 +168,8 @@ export function receiptLiveDetail(
       return t('publish_verify.detail_live');
     case 'unreachable_here':
       return t('publish_verify.detail_unreachable_here');
+    case 'outdated':
+      return t('publish_verify.detail_outdated');
     case 'offline':
       return t('publish_verify.detail_offline');
     case 'incomplete':

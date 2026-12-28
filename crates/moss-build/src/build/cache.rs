@@ -942,11 +942,7 @@ impl HashIndex {
     ///
     /// Returns an empty index if the file doesn't exist or can't be parsed.
     pub fn load(path: &Path) -> Self {
-        let data = match fs::read_to_string(path) {
-            Ok(d) => d,
-            Err(_) => return Self::new(),
-        };
-        serde_json::from_str(&data).unwrap_or_else(|_| Self::new())
+        Self::load_strict(path).ok().flatten().unwrap_or_else(Self::new)
     }
 
     /// Save the hash index to a JSON file on disk (atomic write).
@@ -1008,16 +1004,8 @@ impl HashIndex {
         Ok(())
     }
 
-    /// Save, MERGING with the current on-disk index rather than overwriting it.
-    ///
-    /// The background image and video workers run concurrently and each hold
-    /// only their own category of entries (images vs videos, on disjoint keys).
-    /// A plain `save` (full-file overwrite) would let whichever worker writes
-    /// last clobber the other's freshly-added entries, forcing a full re-hash of
-    /// that category on the next build. `save_merging` re-reads the current
-    /// on-disk entries and layers `self`'s on top (self wins on key collision),
-    /// so neither worker loses the other's contribution. The scan, which also
-    /// prunes, uses [`save_pruned`](Self::save_pruned).
+    /// Merge this worker's entries into the shared index, winning on matching
+    /// keys. The scan also prunes through [`save_pruned`](Self::save_pruned).
     pub fn save_merging(&self, path: &Path) -> Result<(), String> {
         self.save_pruned(path, |_| true)
     }
@@ -1028,6 +1016,8 @@ impl HashIndex {
     /// of a file) and for which files exist, but the parse cache records page
     /// hashes in the same file, and those must survive while their page does.
     pub fn save_pruned(&self, path: &Path, keep: impl Fn(&str) -> bool) -> Result<(), String> {
+        // Atomic rename alone lets two workers read the same baseline and lose one update.
+        let _lock = crate::infra::folder_lock::acquire_named(path, "hash-index")?;
         let mut merged = Self::load(path);
         merged.entries.retain(|key, _| keep(key));
         for (key, entry) in &self.entries {
@@ -1343,6 +1333,12 @@ impl<V: Clone + Send + Sync + 'static> Singleflight<V> {
             *slot.state.lock().unwrap() = (true, value);
             slot.condvar.notify_all();
         }
+    }
+
+    /// How many callers wait on `key`, besides the map and the one doing the work.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self, key: &str) -> usize {
+        self.in_flight.lock().unwrap().get(key).map_or(0, |slot| std::sync::Arc::strong_count(slot).saturating_sub(2))
     }
 
     /// Execute `work_fn` for `key`, or wait for an existing execution.

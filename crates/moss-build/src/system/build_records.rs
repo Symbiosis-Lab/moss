@@ -227,6 +227,7 @@ impl BuildRecords {
             unresolved_inputs: Vec::new(),
             drafts_linked: evidence.drafts_linked.clone(),
             remote_pictures: evidence.remote_pictures.clone(),
+            unlinked_folders: evidence.unlinked_folders.clone().unwrap_or_default(),
         });
         self.record_promised_dead_links(folder_path, PromisedDeadLinks::default());
         self.record_pending_derivations(folder_path, 0);
@@ -467,7 +468,7 @@ mod tests {
             }],
             unresolved_inputs: vec![],
             drafts_linked: vec![],
-            remote_pictures: vec![],
+            remote_pictures: vec![], unlinked_folders: Vec::new(),
         }
     }
 

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   emailListSubscribers: vi.fn(),
   emailGetSendMode: vi.fn(),
   emailSyncSubscribers: vi.fn(),
+  emailAwaitedReaders: vi.fn(),
 }));
 
 vi.mock("@symbiosis-lab/moss-ui/ui/engine", async () => ({ engine: (await import('../../../bindings')).commands }));
@@ -31,6 +32,7 @@ vi.mock('../../../bindings', () => ({
     emailListSubscribers: (...a: unknown[]) => mocks.emailListSubscribers(...a),
     emailGetSendMode: (...a: unknown[]) => mocks.emailGetSendMode(...a),
     emailSyncSubscribers: (...a: unknown[]) => mocks.emailSyncSubscribers(...a),
+    emailAwaitedReaders: (...a: unknown[]) => mocks.emailAwaitedReaders(...a),
   },
 }));
 
@@ -41,6 +43,7 @@ const okNull = { status: 'ok' as const, data: null };
 const err = { status: 'error' as const, error: 'not found' };
 
 function setupDefaults(): void {
+  mocks.emailAwaitedReaders.mockResolvedValue({ status: 'ok', data: [] });
   mocks.getArticleEmailDefaults.mockResolvedValue({
     status: 'ok',
     data: { title: 'Hello', preview: 'A preview', site_email_local_part: 'newsletter' },
@@ -204,6 +207,45 @@ describe('the draft body comes from Rust, frontmatter-free', () => {
     expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).leftOut).toEqual(['a@x.com']);
     mocks.emailListSubscribers.mockResolvedValue(err);
     expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).leftOut).toEqual(['a@x.com', 'gone@x.com']);
+  });
+});
+
+describe('readers who are still uploading', () => {
+  const queued = (n: number) => ({ email: `reader${n}@example.test`, status: 'queued', scope: '' });
+  const rows = Array.from({ length: 99 }, (_, n) => queued(n));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaults();
+    mocks.emailListSubscribers.mockResolvedValue({ status: 'ok', data: rows });
+    mocks.emailAwaitedReaders.mockResolvedValue({ status: 'ok', data: rows.map((r) => r.email) });
+  });
+
+  it('count from the start, in the composer and beside the post, and can be left out', async () => {
+    mocks.emailDraftGetOrSeed.mockResolvedValue({ status: 'ok', data: { subject: 's', preview: '', body: '', left_out: ['reader5@example.test'] } });
+    const ctx = await gatherComposerContext('/site', 'first.md', 'https://example.com');
+    expect(ctx.audienceCount).toBe(99);
+    expect(ctx.leftOut).toEqual(['reader5@example.test']);
+    expect((await postAudience('/site', null))?.count).toBe(99);
+  });
+
+  it('count when their upload ends while the two lists are read', async () => {
+    // The upload ends as soon as either list has been read.
+    let uploaded = false;
+    const read = <T,>(before: T, after: T) => async () => {
+      const data = uploaded ? after : before;
+      uploaded = true;
+      return { status: 'ok', data };
+    };
+    mocks.emailListSubscribers.mockImplementation(read(rows, rows.map((r) => ({ ...r, status: 'unverified' }))));
+    mocks.emailAwaitedReaders.mockImplementation(read(rows.map((r) => r.email), []));
+    expect((await postAudience('/site', null))?.count).toBe(99);
+  });
+
+  it('leaves out of the count whoever a letter does not wait for', async () => {
+    mocks.emailAwaitedReaders.mockResolvedValue({ status: 'ok', data: ['reader1@example.test'] });
+    expect((await postAudience('/site', null))?.count).toBe(1);
+    mocks.emailAwaitedReaders.mockResolvedValue({ status: 'error', error: 'x' });
+    expect((await postAudience('/site', null))?.count).toBe(0);
   });
 });
 

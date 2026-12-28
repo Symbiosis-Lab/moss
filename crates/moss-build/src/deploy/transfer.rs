@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures::StreamExt as _;
+use sha2::{Digest, Sha256};
 
+use crate::build::emit::commerce::COMMERCE_PATH;
 use crate::deploy::{profile, progress, upload, PublishError};
 use crate::seta::client::{MossSetaClient, SetaError, SITE_NOT_FOUND};
-use crate::seta::deploys::{DeployAnswer, DeployState, Limits, Need};
+use crate::seta::deploys::{file_part_framing, DeployAnswer, DeployState, Limits, Need, MULTIPART_CLOSE};
 use crate::seta::upload_policy::Throughput;
 use crate::types::content::{parse_entry, MODE_FILE, MODE_SYMLINK};
 
@@ -34,6 +36,7 @@ pub(crate) struct Transfer<'a> {
     pub dir: &'a Path,
     /// Files sent from memory instead: what is kept beside the generation.
     pub held: &'a HashMap<String, Vec<u8>>,
+    pub(super) commerce: Option<SealedCommerce>,
     /// Each gated file's rule, declared in the manifest.
     pub gates: &'a crate::build::emit::members::Gates,
     pub sink: &'a Arc<dyn progress::DeploySink>,
@@ -45,6 +48,39 @@ pub(crate) struct Transfer<'a> {
     pub base: Option<&'a crate::build::manifest::change_set::PublishedSnapshot>,
     /// `[site] embeddable_on` ([`crate::build::site_config::embeddable_on`]), sent even when empty.
     pub embeddable_on: &'a [String],
+}
+
+/// Only a native build can attest to an installed audience. Pin the original
+/// entry and its digest before a resumed transfer can repair a drifted file.
+pub(super) struct SealedCommerce {
+    entry: String,
+    digest: Option<String>,
+}
+
+pub(super) async fn seal_commerce(dir: &Path, files: &HashMap<String, String>) -> Result<Option<SealedCommerce>, SetaError> {
+    let Some(entry) = files.get(COMMERCE_PATH) else { return Ok(None) };
+    let (mode, hash) = parse_entry(entry);
+    if mode != MODE_FILE || hash.is_empty() {
+        return Err(SetaError::Io(format!("Invalid manifest entry for {COMMERCE_PATH}")));
+    }
+    let base = tokio::fs::canonicalize(dir).await.map_err(|e| SetaError::Io(format!("Failed to resolve site dir: {e}")))?;
+    let bytes = verified_bytes(None, &base, COMMERCE_PATH, entry).await?;
+    let digest = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .is_ok_and(|json| json["subscribe"]["audience"].is_object())
+        .then(|| hex::encode(Sha256::digest(&bytes)));
+    Ok(Some(SealedCommerce { entry: entry.clone(), digest }))
+}
+
+async fn verified_bytes(held: Option<&Vec<u8>>, base: &Path, path: &str, entry: &str) -> Result<Vec<u8>, SetaError> {
+    let bytes = match held {
+        Some(bytes) => bytes.clone(),
+        // allow:raw_read built output — dataless is absent
+        None => tokio::fs::read(contained(base, path).await.map_err(SetaError::Io)?)
+            .await
+            .map_err(|e| SetaError::Io(format!("Failed to read {path}: {e}")))?,
+    };
+    upload::verify_bytes(path, &bytes, parse_entry(entry).1).map_err(SetaError::Io)?;
+    Ok(bytes)
 }
 
 /// One request's worth of the files a deploy needs.
@@ -67,7 +103,14 @@ impl Transfer<'_> {
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on, self.gates));
+        let commerce_sha256 = match &self.commerce {
+            Some(pin) if files.get(COMMERCE_PATH) != Some(&pin.entry) => {
+                return Err(SetaError::Io(format!("Sealed {COMMERCE_PATH} changed during publish")));
+            }
+            Some(pin) => pin.digest.as_deref(),
+            None => None,
+        };
+        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on, self.gates, commerce_sha256));
         match open().await {
             // The folder names a site this server never registered: written by
             // hand, or carried from another environment. Register it as a first
@@ -218,14 +261,7 @@ impl Transfer<'_> {
                 let mut parts = Vec::with_capacity(needs.len());
                 for need in &needs {
                     state.begin_file(&need.path, need.size);
-                    let bytes = match self.held.get(&need.path) {
-                        Some(bytes) => bytes.clone(),
-                        // allow:raw_read built output — dataless is absent
-                        None => tokio::fs::read(contained(base, &need.path).await.map_err(io)?)
-                            .await
-                            .map_err(|e| SetaError::Io(format!("Failed to read {}: {e}", need.path)))?,
-                    };
-                    upload::verify_bytes(&need.path, &bytes, parse_entry(&need.entry).1).map_err(io)?;
+                    let bytes = verified_bytes(self.held.get(&need.path), base, &need.path, &need.entry).await?;
                     parts.push((need.entry.clone(), bytes));
                 }
                 let bytes = needs.iter().map(|n| n.size).sum();
@@ -282,21 +318,24 @@ fn record_upload(started: std::time::Instant, files: u64, throughput: &Throughpu
 }
 
 /// `needed` as requests: files up to `request_bytes` packed in order into
-/// sends of at most that many bytes, larger files chunked, links each alone.
+/// sends whose multipart body (content plus each part's framing) is at most
+/// that many bytes, larger files chunked, links each alone. A lone file just
+/// under the limit overshoots by its framing, which the server's slack covers.
 fn pieces(needed: &[Need], request_bytes: u64) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut batch: Vec<Need> = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = MULTIPART_CLOSE;
     for need in needed {
         match parse_entry(&need.entry).0 {
             MODE_SYMLINK => out.push(Piece::Link(need.clone())),
             _ if need.size > request_bytes => out.push(Piece::Chunked(need.clone())),
             _ => {
-                if !batch.is_empty() && bytes + need.size > request_bytes {
+                let cost = need.size + file_part_framing(&need.entry);
+                if !batch.is_empty() && bytes + cost > request_bytes {
                     out.push(Piece::Send(std::mem::take(&mut batch)));
-                    bytes = 0;
+                    bytes = MULTIPART_CLOSE;
                 }
-                bytes += need.size;
+                bytes += cost;
                 batch.push(need.clone());
             }
         }
@@ -353,17 +392,34 @@ mod tests {
         Need { entry: format!("100644:{:016x}", size), path: path.into(), size }
     }
 
-    #[test]
-    fn needed_files_pack_into_sends_up_to_request_bytes_and_a_larger_one_goes_chunked() {
-        let needed = [need("a", 3), need("b", 3), need("c", 5), need("d", 11), need("e", 10)];
-        let shape: Vec<String> = pieces(&needed, 10)
+    fn shape(needed: &[Need], request_bytes: u64) -> Vec<String> {
+        pieces(needed, request_bytes)
             .iter()
             .map(|p| match p {
                 Piece::Send(n) => n.iter().map(|n| n.path.as_str()).collect::<Vec<_>>().join("+"),
                 Piece::Chunked(n) => format!("chunked {}", n.path),
                 Piece::Link(n) => format!("link {}", n.path),
             })
-            .collect();
-        assert_eq!(shape, ["a+b", "chunked d", "c", "e"]);
+            .collect()
+    }
+
+    #[test]
+    fn needed_files_pack_into_sends_up_to_request_bytes_and_a_larger_one_goes_chunked() {
+        let room = |n: u64| MULTIPART_CLOSE + n * (file_part_framing(&need("x", 0).entry) + 1);
+        let needed = [need("a", 1), need("b", 1), need("c", 1), need("d", room(9)), need("e", 1)];
+        assert_eq!(shape(&needed, room(2)), ["a+b", "chunked d", "c+e"]);
+    }
+
+    #[test]
+    fn a_send_counts_each_parts_framing_so_its_body_stays_within_the_limit() {
+        let limit = 4 << 20;
+        let needed: Vec<Need> = (0..2000).map(|i| need(&format!("f{i}"), 2000 + i)).collect();
+        for piece in pieces(&needed, limit) {
+            let Piece::Send(batch) = piece else { panic!("small files are sent") };
+            let parts: Vec<(&str, &str, Vec<u8>)> = batch.iter().map(|n| (n.entry.as_str(), "application/octet-stream", vec![0; n.size as usize])).collect();
+            let borrowed: Vec<(&str, &str, &[u8])> = parts.iter().map(|(a, b, c)| (*a, *b, c.as_slice())).collect();
+            let (_, body) = crate::seta::deploys::multipart(&borrowed);
+            assert!(body.len() as u64 <= limit, "send of {} files is {} bytes", batch.len(), body.len());
+        }
     }
 }

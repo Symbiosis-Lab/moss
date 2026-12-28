@@ -33,10 +33,13 @@ export interface ImportRequest {
   /** The person typed, pasted or edited `source`; false when a link filled it. */
   typed: boolean;
   target: ImportTarget;
+  /** The import is what the open site starts from. Holds only while that site
+   *  is empty; a folder with files still takes the one page. */
+  startsSite?: boolean;
   /** What the door showed; recognised here when absent. */
   recognised?: ImportSource;
-  /** Asked before the folder is prepared. Without it the public site is
-   *  imported and the waiting readers stay. */
+  /** Asked before the folder is prepared. A door that cannot ask leaves the
+   *  import to File > Import from URL, which can. */
   waiting?: (readers: number) => Promise<WaitingChoice>;
   /** Called once the folder is prepared and the import's task is about to run,
    *  so a door can let go while the import goes on. */
@@ -47,20 +50,27 @@ export interface ImportRequest {
 const refused = (message: string) => ({ status: 'error' as const, error: { message, reported: false } });
 
 /** All import doors preserve the native result and refuse invalid sources before mutation. */
-export async function startImport({ source, typed, target, recognised, waiting, started }: ImportRequest) {
+export async function startImport({ source, typed, target, startsSite, recognised, waiting, started }: ImportRequest) {
   if (!recognised) {
     const found = await commands.recogniseImportSource(source, typed);
     if (found.status === 'error') return refused(refusalMessage(found.error));
     recognised = found.data;
   }
+  // A new or still empty site takes the whole site; any other folder takes the
+  // one page, and never readers, so it is not asked to sign in.
+  const wholeSite = target.kind === 'newFolder' || (!!startsSite && await commands.openSiteIsEmpty(target.path));
   // Settled while the door that asked is still on screen: preparing the
   // folder opens it in the main window and hides the launcher.
-  let signIn = recognised.kind === 'ghost' && recognised.admin !== null;
+  let signIn = wholeSite && recognised.kind === 'ghost' && recognised.admin !== null;
   if (signIn) {
     const pending = await commands.pendingImportMembers(target.path);
     if (pending.status === 'error') return refused(pending.error);
     if (pending.data) {
-      const choice = waiting ? await waiting(pending.data.readers) : 'public';
+      if (!waiting) {
+        await commands.offerImport(source, typed);
+        return { status: 'error' as const, error: { message: 'File > Import from URL has taken over.', reported: true } };
+      }
+      const choice = await waiting(pending.data.readers);
       if (choice === null) return refused('Import cancelled.');
       if (choice === 'discard') {
         const discarded = await commands.discardImportMembers(target.path, pending.data.id);
@@ -69,8 +79,6 @@ export async function startImport({ source, typed, target, recognised, waiting, 
       signIn = choice === 'discard';
     }
   }
-  // A new site folder takes the whole site; an open folder takes the one page.
-  const wholeSite = target.kind === 'newFolder';
   if (target.kind === 'newFolder') {
     const prepared = await commands.prepareImportTarget(source, target);
     if (prepared.status === 'error') return refused(prepared.error);
@@ -78,7 +86,7 @@ export async function startImport({ source, typed, target, recognised, waiting, 
   }
   started?.();
   if (!signIn || !recognised.admin) return commands.startNativeImportTask(source, target, wholeSite, typed);
-  return commands.startGhostImport(source, target.path, recognised.admin, typed, wholeSite);
+  return commands.startGhostImport(source, target.path, recognised.admin, typed);
 }
 
 export const cancelGhostImport = (publicOnly = false) => commands.cancelGhostImport(publicOnly);

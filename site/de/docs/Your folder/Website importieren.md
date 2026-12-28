@@ -23,5 +23,5 @@ Während des Imports erscheinen Seiten, Titel, Datumsangaben, Titelbilder und Fo
 
 ## Auch unveröffentlichte Seiten übernehmen
 
-- **Ghost** öffnet die Anmeldung, sobald du den Ordner benannt hast. Melde dich an, um Entwürfe und vollständige Beiträge für Mitglieder zu übernehmen. Für öffentliche Seiten genügt **Public site only**.
+- **Ghost** öffnet die Anmeldung, sobald du den Ordner benannt hast. Melde dich an, um deine Leser, Entwürfe und vollständige Beiträge für Mitglieder zu übernehmen. Für öffentliche Seiten genügt **Public site only**.
 - **WordPress, Ghost oder Douban**. Klicke in Schritt 2 auf **Choose file…** und wähle eine Exportdatei aus WordPress oder Ghost oder eine Sicherung aus Douban. Der WordPress-Export enthält auch Entwürfe.

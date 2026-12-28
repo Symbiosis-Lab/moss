@@ -38,7 +38,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None), None)
+    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false), None)
 }
 
 fn record(records: &Records, state: Option<State>) {
@@ -59,7 +59,7 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
     let address = strings(&["https://bsky.app/profile/a/post/1"]);
     let channels = channels();
     let info = &channels["bluesky"];
-    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::HandedOff), Some(State::Unconfirmed), Some(State::Sending)];
+    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::Scheduled), Some(State::Unconfirmed), Some(State::Sending)];
     for own in [None, Some(&none), Some(&on_bluesky), Some(&on_other)] {
         for folders in [&none, &on_bluesky] {
             for live in [false, true] {
@@ -247,6 +247,14 @@ fn adoption_site() -> tempfile::TempDir {
     dir
 }
 
+/// Set one key of the test channel's `syndication` block.
+fn edit_syndication(dir: &tempfile::TempDir, key: &str, to: serde_json::Value) {
+    let manifest = dir.path().join(".moss/plugins/bluesky/manifest.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    value["contributes"]["channel"]["syndication"][key] = to;
+    std::fs::write(manifest, value.to_string()).unwrap();
+}
+
 fn copies(dir: &tempfile::TempDir) -> Records {
     Records::in_vault(&MossPaths::new(dir.path()))
 }
@@ -260,7 +268,7 @@ fn seed_copy(dir: &tempfile::TempDir, state: State) -> CopyRecord {
     let mut r = CopyRecord::due(UID, "bluesky", SOURCE, URL);
     r.state = state;
     r.reason = Some("waiting".into());
-    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
+    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false });
     r.remote = Some(RemoteRef { id: "original-id".into(), url: COPY_URL.into() });
     copies(dir).save(&r).unwrap();
     r
@@ -427,6 +435,20 @@ fn post_again_makes_a_copy_go_and_can_be_taken_back() {
     assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), first);
 }
 
+#[test]
+fn post_again_on_a_refused_copy_makes_it_due_once_and_leaves_nothing_to_take_back() {
+    let dir = adoption_site();
+    let mut refused = CopyRecord::due(UID, "bluesky", SOURCE, URL);
+    (refused.state, refused.reason) = (State::Refused, Some("nope".into()));
+    copies(&dir).save(&refused).unwrap();
+    let rest = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap().rest;
+    for _ in 0..2 {
+        assert_eq!(rest(post_again(dir.path(), SOURCE, "bluesky", true).unwrap()), Rest::Goes { second: false });
+        let record = copies(&dir).get(UID, "bluesky").unwrap();
+        assert_eq!((record.state, record.again), (State::Due, 0), "a second press asks for nothing more");
+    }
+}
+
 /// An unread outcome is not asked about: turning the channel back on publishes
 /// again from the one record the post has there, which the plugin's draft follows.
 #[test]
@@ -440,22 +462,49 @@ fn post_again_after_an_unread_outcome_publishes_from_the_same_record() {
     assert_eq!(again.take_back(), unread);
 }
 
+/// Quitting with the network's editor open leaves the copy at "sending" with
+/// nobody sending it: turning the channel on again must not be a dead press.
 #[test]
-fn post_again_leaves_a_copy_being_sent_alone() {
+fn post_again_after_a_send_the_quit_interrupted_publishes_from_the_same_record() {
+    let dir = adoption_site();
+    edit_syndication(&dir, "editor", serde_json::json!(["short", "long"]));
+    set_post(dir.path(), SOURCE, "bluesky", true).unwrap();
+    let interrupted = seed_copy(&dir, State::Sending);
+    let chip = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap();
+    let before = chip(read_post(dir.path(), SOURCE).unwrap());
+    // Chosen, unread, and not known to open an editor: the press goes straight to `post_again`.
+    assert!(before.on && matches!(before.rest, Rest::Needs { failed: false, .. }) && !before.opens_editor, "{before:?}");
+    let after = chip(post_again(dir.path(), SOURCE, "bluesky", true).unwrap());
+    assert!(after.on);
+    assert_eq!(after.rest, Rest::Goes { second: true });
+    let again = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!((again.state, again.again), (State::Due, 1));
+    assert_eq!(again.take_back(), interrupted);
+}
+
+#[test]
+fn post_again_leaves_a_cut_off_copy_that_may_be_out_to_its_look_up() {
     let dir = adoption_site();
     let sending = seed_copy(&dir, State::Sending);
     for again in [true, false] {
         post_again(dir.path(), SOURCE, "bluesky", again).unwrap();
-        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, sending.state);
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), sending);
     }
+}
+
+#[test]
+fn post_again_is_refused_while_copies_are_being_sent() {
+    let dir = adoption_site();
+    let sending = seed_copy(&dir, State::Sending);
     let records = copies(&dir);
     let _turn = records.turn().unwrap();
     assert!(post_again(dir.path(), SOURCE, "bluesky", true).is_err());
+    assert_eq!(records.get(UID, "bluesky").unwrap(), sending);
 }
 
 #[test]
 fn adopt_settles_each_pending_state_using_the_built_identity() {
-    for state in [State::Due, State::Refused, State::Unconfirmed, State::HandedOff] {
+    for state in [State::Due, State::Refused, State::Unconfirmed, State::Scheduled] {
         let dir = adoption_site();
         seed_copy(&dir, state);
         assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Ok(Adopted { write_back: None }));

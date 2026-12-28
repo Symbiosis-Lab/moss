@@ -63,7 +63,7 @@
 // A PARKED SASH MUST NOT MAKE ITS OWN CONTROLS LIE. Parking leaves `overrides`
 // untouched, so "open" and "visible" may disagree. isParkedHeight() closes
 // that gap; BOTH consumers are required — chevrons paint closed while
-// parked, so handleToggleTop must open while parked.
+// parked, so handleToggleTop opens only the clicked folder.
 //
 // moss follows Zed project_panel's pattern
 // (https://github.com/zed-industries/zed/tree/main/crates/project_panel):
@@ -240,6 +240,7 @@ export class FileTree {
    * one notifySelectionChanged at the end.
    */
   private set activeEntryId(id: EntryId | null) {
+    this.shownFolderId = null;
     if (id === null) this.selection.clear();
     else this.selection.setSingle(id);
     this.registry.setActive(id);
@@ -377,16 +378,25 @@ export class FileTree {
     return this.registry.pathOf(id);
   }
 
+  /** The folder `showFolder` put on screen, until a file is opened. */
+  private shownFolderId: EntryId | null = null;
+
+  /** What the editor shows: the folder shown last, else the open file. */
+  private get shownPath(): string | null {
+    return this.registry.pathOf(this.shownFolderId) ?? this.currentFilePath;
+  }
+
   /**
-   * The breadcrumb anchor (activePath leaf) as a READ-ONLY query for the
-   * Untitled-first create flow (create-flow.ts): `resolveCreateTarget()`
-   * derives the create destination from it. Never a write path into
-   * `activePath`.
+   * Where the user is, for `resolveCreateTarget()` to derive a create
+   * destination from: what the editor shows. The
+   * breadcrumb is only the fallback, since it stays frozen while the tree is
+   * open. A file under `.moss` is no place for a page.
    */
   public get createAnchor(): { path: string; isDir: boolean } | null {
-    const leaf = this.view.anchor[this.view.anchor.length - 1];
-    if (leaf === undefined) return null;
-    return { path: leaf, isDir: this.isDirectory(leaf) };
+    const here = this.shownPath;
+    const path = here !== null && !isMossInternalPath(here) ? here : this.view.anchor[this.view.anchor.length - 1];
+    if (path === undefined) return null;
+    return { path, isDir: this.isDirectory(path) };
   }
 
   // ── Drag and drop — tree/dnd.ts ────────────────────────────────────────
@@ -992,39 +1002,11 @@ export class FileTree {
   }
 
   /**
-   * Reveal a JUST-CREATED file by making it the breadcrumb ANCHOR + selection —
-   * WITHOUT expanding the tree body.
-   *
-   * This is the create-time counterpart to `highlight()`. `highlight()` honors
-   * the FROZEN BREADCRUMB ANCHOR: while the window is open it repaints the
-   * selection in place but deliberately does NOT move the anchor, so browsing/
-   * opening an EXISTING file never reshuffles the layout. A fresh "Create folder
-   * page" CTA is different — the newly created home IS the thing the user just
-   * asked for, so it SHOULD become the breadcrumb anchor (its folder + home file
-   * surface in the breadcrumb spine, and the editor opens the file). But creating
-   * a folder page must NOT force the tree body open: we re-point the anchor and
-   * select, and leave `overrides` (the expansion state) exactly as the user left
-   * it . With the target folder collapsed the tree body
-   * stays collapsed; the folder just becomes the anchor.
-   *
-   * `overrides` is untouched here — no `openAncestors`, no expansion.
-   * Only `activePath` (the breadcrumb anchor) and the selection move.
-   */
-  public revealNewFile(filePath: string): void {
-    const rel = toRelative(filePath, this.projectRoot);
-    // Re-point the breadcrumb anchor at the new file and select it — but do NOT
-    // expand the tree body (overrides stays as-is).
-    this.update(v => anchorAt(v, rel));
-    this.activeEntryId = this.registry.upsert(rel, false);
-    this.render.render();
-    this.render.applyWrapperHeight();
-  }
-
-  /**
    * Park the sash at its minimum height (breadcrumb-only) — WITHOUT touching
-   * `overrides`. Two entry points: the divider double-click (which toggles —
-   * revealFromPark() is the other) and Cmd+Shift+←. The chip-bar double-click and
-   * Escape routed here ; both were removed as hidden one-way gestures.
+   * `overrides`. Every gesture that closes the tree ends here: the divider
+   * double-click (which toggles — revealFromPark() is the other half),
+   * Cmd+Shift+←, a breadcrumb close that leaves no rows, and a drag released
+   * at the minimum.
    *
    * This replaces the old
    * collapse(), which cleared every open folder into a `lastOpenOverrides`
@@ -1034,15 +1016,15 @@ export class FileTree {
    *
    * RE-ANCHORS THE BREADCRUMB (carried over from the old collapse()):
    * parking at minimum height is the one moment the breadcrumb should track
-   * the currently-open file (see highlight()'s isAtMinHeight() re-key) — so
-   * when a file is open, route through navigateTo() to re-point `activePath`
+   * what the editor shows (see highlight()'s isAtMinHeight() re-key), because
+   * its menu renames and deletes the page it names — so route through navigateTo() to re-point `activePath`
    * and re-render/re-fit. navigateTo() never touches `overrides` either.
    */
   parkAtMinHeight(): void {
     this.update(v => parkAt(v, navH(0)));
-    const openFile = this.currentFilePath;
-    if (openFile !== null) {
-      this.navigateTo(openFile);
+    const shown = this.shownPath;
+    if (shown !== null) {
+      this.navigateTo(shown);
     } else {
       this.render.applyWrapperHeight();
     }
@@ -1076,12 +1058,6 @@ export class FileTree {
    * navigateTo call builds fresh state. (NOT from applyResolvedNode itself,
    * which is also the in-session 'editor:load-source' body.)
    *
-   * This is a genuinely different purpose than parkAtMinHeight(): it resets
-   * state for a NEW session (a different folder may now be open), not a
-   * same-session divider gesture — so, unlike ordinary gestures, it is
-   * correct for this one lifecycle boundary to wipe `overrides`.
-   *
-   * overrides mutated only via reassignment (never .set/.delete).
    * Also clears the park so a parked drag-height from the
    * previous session doesn't cap the freshly reopened (content-fit) tree.
    */
@@ -1626,6 +1602,7 @@ export class FileTree {
       wrapper.classList.remove('no-transition');
       this.update(v => parkAt(v, liveHeight));
       logGesture(`gesture=drag-release outcome=parked height=${liveHeight}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
     };
     handle.addEventListener('pointerup', endDrag, { signal });
     handle.addEventListener('pointercancel', endDrag, { signal });
@@ -1723,30 +1700,29 @@ export class FileTree {
    */
   private handleToggleTop(index: number): void {
     const path = this.view.anchor[index];
-    // A breadcrumb chevron click, closed or open, is
-    // an ordinary click-territory toggle — no restore special case. The forest
-    // is never wiped (rule 2), so opening the root here is the SAME whether or
-    // not it was ever "closed" before; there is nothing to restore.
     const gesture = index === 0 ? 'open-root' : 'breadcrumb-toggle';
-    // PARITY WITH THE PAINTED POSE: parked → the chevron paints
-    // CLOSED, so the click must OPEN. This is what makes the chevron the
-    // one-click way back from every park gesture.
-    if (!isParkedHeight(this.view.park) && this.isOpen(path)) {
+    const parked = isParkedHeight(this.view.park);
+    if (!parked && this.isOpen(path)) {
       // CLOSE a breadcrumb folder: keep any parked drag-height intact so the
-      // panel shrinks only as far as min(park, contentH).
+      // panel shrinks only as far as min(park, contentH). With no rows left the
+      // tree is closed, and the breadcrumb takes the open page.
       this.setFolderAt(path, 'default');
       this.render.render();
-      this.render.applyWrapperHeight();
       logGesture(`gesture=${gesture} outcome=closed path=${path}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
       return;
     }
-    // OPEN a breadcrumb folder: this is a breadcrumb expand,
-    // which always returns to content-fit GROW — clear the park. Tree-body
-    // opens (toggleFolderOpen) instead FREEZE the park to cap+scroll; the
-    // two open paths are intentionally opposite.
-    this.update(v => openFolders(parkAt(v, null), this.folderIds([path])));
+    // A parked crumb reveals one level. Keep expansion choices inside
+    // sibling branches for the next time their parent is shown.
+    this.update(v => {
+      let next = parkAt(v, null);
+      if (parked) {
+        const others = v.anchor.filter(p => p !== path && this.isOpen(p));
+        for (const id of this.folderIds(others)) next = setFolder(next, id, 'default');
+      }
+      return openFolders(next, this.folderIds([path]));
+    });
     this.render.render();
-    this.render.applyWrapperHeight();
     const rows = this.render.renderedRowCount();
     const cause = this.render.noRowsCause(path);
     if (cause !== null) {
@@ -1893,6 +1869,7 @@ export class FileTree {
     this.navigateTo(this.render.homeEntry(folderRel)?.path ?? folderRel);
     this.dispatchFolderSurface(folderRel, opts);
     this.selectFolder(folderRel);
+    if (this.render.homeEntry(folderRel) === null) this.shownFolderId = this.registry.getByPath(folderRel);
   }
 
   /**
@@ -2161,9 +2138,6 @@ export class FileTree {
    */
   private revealCreated(createdPath: string, opensFile: boolean): void {
     if (opensFile) {
-      // The new file is the leaf (createdPath is registry-domain, as
-      // buildActivePath expects). A folder gets the same from showFolder.
-      this.update(v => anchorAt(v, createdPath));
       // Open the new file in the editor (preview follows). isNewFile tells
       // the editor:file-selected handler this is a fresh creation, not a
       // tree click on an existing file, so it focuses the CM6 body once

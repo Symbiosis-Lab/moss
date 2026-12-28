@@ -327,3 +327,29 @@ fn a_page_gone_from_a_guest_folder_refuses_no_publish() {
     assert_eq!(reasons, [("gifts/b.md", RemovalReason::Unexplained), ("gifts/new/a.md", RemovalReason::AuthorRemoved), ("posts/c.md", RemovalReason::Unexplained)]
         .map(|(source, reason)| (source.to_string(), reason)));
 }
+
+/// A published page in a form's inbox has its own cause, however the disk
+/// capitalises the folder; a page beside it is an ordinary loss.
+#[test]
+fn a_published_page_in_a_forms_inbox_has_its_own_cause() {
+    use crate::build::manifest::change_set::{PublishedSnapshot, RemovalCause};
+    let vault = tempfile::tempdir().unwrap();
+    let mp = MossPaths::new(vault.path());
+    let mut last = PendingManifest::new(SiteHashes::default());
+    for source in ["inbox/request-1.md", "inbox-notes/a.md"] {
+        std::fs::create_dir_all(vault.path().join(source).parent().unwrap()).unwrap();
+        std::fs::write(vault.path().join(source), "").unwrap();
+        let served = ServedPath::from_source(&format!("{}/index.html", source.trim_end_matches(".md"))).unwrap();
+        last.register(&served, source.as_bytes(), HashBucket::Files);
+        last.register_source_mapping(source.to_string(), &served);
+    }
+    std::fs::create_dir_all(vault.path().join(".moss")).unwrap();
+    std::fs::write(vault.path().join(".moss/config.toml"), "schema_version = 7\n[forms.contact]\ninbox = \"Inbox\"\n").unwrap();
+    published_record::save(&mp, &PublishedSnapshot::from_sealed(&last.seal(), "moss:site-1", "2026-11-05T00:00:00Z".into())).unwrap();
+    let now = PendingManifest::new(SiteHashes::default());
+    let causes: Vec<_> = removed_for_seal(&mp, now.seal().site_hashes_view()).iter().map(|r| r.cause()).collect();
+    assert_eq!(causes, [
+        RemovalCause::StillInFolder { source: "inbox-notes/a.md".into() },
+        RemovalCause::InInbox { source: "inbox/request-1.md".into() },
+    ]);
+}

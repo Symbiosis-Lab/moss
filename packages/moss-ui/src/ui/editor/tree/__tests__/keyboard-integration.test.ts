@@ -802,6 +802,24 @@ describe('file-tree keyboard integration', () => {
     vi.restoreAllMocks();
   });
 
+  test('Cmd+Backspace on a page others link to still asks with its name', async () => {
+    mockScanReferencesForDelete.mockResolvedValue({
+      status: 'ok',
+      data: { hits: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[alpha]]', line: 3 }], in_cloud: [] },
+    });
+    await fileTree.mount(container, PROJECT_ROOT, false);
+    fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
+
+    pressKey('Backspace', { metaKey: true });
+    await drainMicrotasks(20);
+
+    const modal = document.querySelector('.moss-modal--delete-confirm')!;
+    expect(modal.querySelector('.moss-modal-title')?.textContent).toBe('Move "alpha.md" to Trash?');
+    expect(modal.querySelector('.moss-modal-body')?.textContent).toBe('Deleting this breaks 1 link');
+    modal.querySelector<HTMLElement>('[data-action="cancel"]')!.click();
+    vi.restoreAllMocks();
+  });
+
   test('Cmd+Backspace on multi-row calls deleteEntries', async () => {
     // Keyboard delete now handles multi-selection by calling
     // deleteEntries (batch) instead of being a no-op.

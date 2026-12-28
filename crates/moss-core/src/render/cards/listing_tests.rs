@@ -169,3 +169,41 @@ fn mixed_folder_and_article_pins_share_one_prefix_and_threshold() {
         }
     }
 }
+
+#[test]
+fn property_group_names_and_values_respect_identity_and_privacy() {
+    assert_eq!(group_property("year"), None);
+    assert_eq!(group_property("property:year"), Some("year"));
+    assert_eq!(group_property("階段"), Some("階段"));
+    for field in ["draft", "members", "uid", "private-notes"] {
+        assert!(group_values(field, None, &[], Language::En, None, || panic!("read {field}")).is_empty());
+    }
+    let stage = crate::fields::TypedValue::Choice { value: "done".into(), label: "Complete".into() };
+    assert_eq!(group_values("stage", Some(&stage), &[], Language::En, None, || None), vec![("done".into(), "Complete".into())]);
+}
+
+#[test]
+fn grouping_keeps_distinct_choice_keys_even_when_they_differ_only_in_case() {
+    let mut items = [card("one.html", None), card("two.html", None)];
+    items[0].groups.push(("US".into(), "United States".into()));
+    items[1].groups.push(("us".into(), "Ourselves".into()));
+    let html = rows_html(&items, &ask("summary", "stage", &HashSet::new(), &Default::default()), &(), Language::En, None);
+    assert!(html.contains("<h2>United States</h2>") && html.contains("<h2>Ourselves</h2>"), "{html}");
+}
+
+#[test]
+fn preview_groups_by_the_folders_own_name_list() {
+    use crate::page::{site_page::site_pages, SiteBundle};
+    let texts = std::collections::HashMap::<String, String>::from([
+        ("notes/index.md".into(), "---\ntitle: Notes\nchildren_group: topics\n---\n\nNotes.".into()),
+        ("notes/a.md".into(), "---\ntitle: Test entry\ntopics: [Paint, Glass]\n---\n\nAn entry.".into()),
+    ]);
+    let bundle = SiteBundle {
+        files: texts.keys().cloned().collect(), lang: "en".into(),
+        terms: vec![crate::terms::kinds::TermKind::builtin("topics", "topics", "en")],
+        ..Default::default()
+    };
+    let pages = site_pages(&texts, &bundle, "notes");
+    let html = pages.own_listing("notes/index.md", &texts, &bundle.inputs(), None).unwrap();
+    assert!(html.contains("<h2>Paint</h2>") && html.contains("<h2>Glass</h2>"), "{html}");
+}

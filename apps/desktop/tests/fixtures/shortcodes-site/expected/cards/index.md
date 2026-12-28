@@ -2,6 +2,8 @@
 title: Cover Cards
 ---
 
+[Shortcodes Demo](../index.md) · [Buttons Shortcode](../buttons/index.md) · [Gallery Shortcode](../gallery/index.md) · [Grid Use Cases](../grid-test/index.md) · [Hand-Picked Grid Cards](../grid-cards/index.md) · [Hand-Picked Summary Cards](../grid-summary/index.md) · [Hero Shortcode](../hero/index.md) · [Named-Class Fenced Divs](../fenced-divs/index.md) · [Nested Shortcodes](../nested/index.md) · [Table of Contents Shortcode](../toc-demo/index.md)
+
 # Cover Cards
 
 Demonstrates children_style: grid with mixed child types. File/article cards show the date (if any) in the meta line above the title and the frontmatter description, if any, as a paragraph below the title. Folder cards (with children) show the "{N} articles" count above the title and no description.

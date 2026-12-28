@@ -10,6 +10,7 @@ pub mod channel;
 pub mod choose;
 pub mod copy_run;
 pub mod found;
+pub mod hint;
 pub mod job;
 pub mod landing;
 pub mod plan;
@@ -18,7 +19,6 @@ pub mod preview;
 pub mod record;
 pub mod send;
 pub mod shape;
-pub mod sign_ins;
 pub mod signals;
 
 /// What a page's `syndicate:` asks for: the channel ids, in the author's order.

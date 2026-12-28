@@ -22,14 +22,17 @@ fn batch_routes_each_kind_through_classifier() {
 
     let targets = vec![
         RefTarget {
+            is_wiki: false,
             text: "/app/".into(),
             is_embed: true,
         },
         RefTarget {
+            is_wiki: false,
             text: "photo.png".into(),
             is_embed: true,
         },
         RefTarget {
+            is_wiki: false,
             text: "missing".into(),
             is_embed: false,
         },
@@ -84,7 +87,7 @@ fn folder_listing_follows_to_its_index_source() {
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
     map.save_linked(&moss_dir).expect("save article map");
 
-    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
@@ -121,7 +124,7 @@ fn folder_embed_follows_a_slug_override_to_its_real_source() {
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
     map.save_linked(&moss_dir).expect("save article map");
 
-    let targets = vec![RefTarget { text: "/annals/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/annals/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
@@ -148,7 +151,7 @@ fn a_page_named_decomposed_on_disk_follows_to_a_file_that_exists() {
     std::fs::write(root.join("index.md"), "[[Caf\u{e9}]]\n").expect("write");
     std::fs::write(root.join("Cafe\u{301}.md"), "# Cafe\n").expect("write");
 
-    let targets = vec![RefTarget { text: "Caf\u{e9}".into(), is_embed: false }];
+    let targets = vec![RefTarget { is_wiki: false, text: "Caf\u{e9}".into(), is_embed: false }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     let followed = out[0].resolved_path.as_deref().expect("the page resolves a source to follow");
@@ -188,7 +191,7 @@ fn folder_embed_whose_index_source_is_gone_has_nothing_to_follow() {
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
     map.save_linked(&moss_dir).expect("save article map");
 
-    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
@@ -218,7 +221,7 @@ fn a_markdown_transclusion_can_be_followed_to_its_source() {
     std::fs::create_dir_all(root.join("notes")).expect("mkdir");
     std::fs::write(root.join("notes/a.md"), "# a").expect("write");
 
-    let targets = vec![RefTarget { text: "notes/a.md".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "notes/a.md".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::Transclusion, "got {:?}", out[0].kind);
@@ -242,7 +245,7 @@ fn folder_embed_follows_its_home_file_when_no_build_has_run() {
     std::fs::write(root.join("notes/a.md"), "# a").expect("write");
     // No .moss/ at all: ArticleMap::load falls back to default().
 
-    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
@@ -263,7 +266,7 @@ fn an_unbuilt_folder_finds_its_self_named_note() {
     std::fs::create_dir_all(root.join("年鑑")).expect("mkdir");
     std::fs::write(root.join("年鑑/年鑑.md"), "---\ntitle: 年鑑\n---\n").expect("write");
 
-    let targets = vec![RefTarget { text: "/年鑑/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/年鑑/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     let canonical = root.canonicalize().expect("canonical root");
@@ -282,7 +285,7 @@ fn a_static_index_folder_follows_to_its_index_html() {
     std::fs::create_dir_all(root.join("app")).expect("mkdir");
     std::fs::write(root.join("app/index.html"), b"<h1>x</h1>").expect("write");
 
-    let targets = vec![RefTarget { text: "/app/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/app/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderIndexIframe, "got {:?}", out[0].kind);
@@ -304,7 +307,7 @@ fn an_unbuilt_folder_prefers_index_over_readme() {
     std::fs::write(root.join("notes/README.md"), "# readme").expect("write");
     std::fs::write(root.join("notes/index.md"), "---\ntitle: Notes\n---\n").expect("write");
 
-    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     let canonical = root.canonicalize().expect("canonical root");
@@ -323,7 +326,7 @@ fn a_static_index_folder_follows_a_dot_htm_index() {
     std::fs::create_dir_all(root.join("app")).expect("mkdir");
     std::fs::write(root.join("app/index.htm"), b"<h1>x</h1>").expect("write");
 
-    let targets = vec![RefTarget { text: "/app/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/app/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderIndexIframe, "got {:?}", out[0].kind);
@@ -344,7 +347,7 @@ fn a_static_index_folder_follows_the_real_dirent_case() {
     std::fs::create_dir_all(root.join("app")).expect("mkdir");
     std::fs::write(root.join("app/Index.HTML"), b"<h1>x</h1>").expect("write");
 
-    let targets = vec![RefTarget { text: "/app/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/app/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderIndexIframe, "got {:?}", out[0].kind);
@@ -387,7 +390,7 @@ fn folder_embed_with_a_synthesized_index_has_nothing_to_follow() {
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
     map.save_linked(&moss_dir).expect("save article map");
 
-    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
+    let targets = vec![RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
@@ -416,8 +419,8 @@ fn a_folder_as_embed_and_as_link_stay_separate() {
     map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![
-        RefTarget { text: "/notes/".into(), is_embed: true },
-        RefTarget { text: "/notes/".into(), is_embed: false },
+        RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: true },
+        RefTarget { is_wiki: false, text: "/notes/".into(), is_embed: false },
     ];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
@@ -440,7 +443,7 @@ fn a_loose_folder_resolves_what_the_document_spells_out_and_links_open_the_file(
     std::fs::write(root.join("other.md"), b"# Other").unwrap();
     std::fs::create_dir_all(root.join("journal")).unwrap();
     std::fs::write(root.join("journal/index.md"), b"# Journal").unwrap();
-    let target = |text: &str, is_embed| RefTarget { text: text.into(), is_embed };
+    let target = |text: &str, is_embed| RefTarget { is_wiki: false, text: text.into(), is_embed };
     let targets = [
         target("img/deep/shot.png", true),
         target("shot.png", true),
@@ -467,7 +470,7 @@ fn a_link_anchor_stays_out_of_the_file_it_opens() {
     std::fs::write(root.join("page.md"), b"# Page\n\n## Section").unwrap();
     let other = root.join("page.md").to_string_lossy().to_string();
     for scope in [EditorScope::Folder, EditorScope::Site] {
-        let out = resolve_references_batch(&[RefTarget { text: "page#section".into(), is_embed: false }], "note.md", &root, scope);
+        let out = resolve_references_batch(&[RefTarget { is_wiki: false, text: "page#section".into(), is_embed: false }], "note.md", &root, scope);
         assert_eq!(out[0].kind, ReferenceKind::Link { anchor: Some("section".into()) }, "{scope:?}");
         assert_eq!(out[0].anchor.as_deref(), Some("section"), "{scope:?}");
         assert_eq!(out[0].resolved_path.as_deref(), Some(other.as_str()), "{scope:?}");
@@ -487,7 +490,7 @@ fn folder_note_embedding_its_own_folder_by_name_is_a_listing() {
     std::fs::write(root.join("events/talk.md"), "# Talk\n").unwrap();
     std::fs::write(root.join("index.md"), "# Home\n").unwrap();
 
-    let own = vec![RefTarget { text: "events/".into(), is_embed: true }];
+    let own = vec![RefTarget { is_wiki: false, text: "events/".into(), is_embed: true }];
     let out = resolve_references_batch(&own, "events/events.md", root, EditorScope::Site);
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
     let canonical = root.canonicalize().expect("canonical root");

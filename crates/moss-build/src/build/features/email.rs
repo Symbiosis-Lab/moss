@@ -405,18 +405,21 @@ pub fn render_hosted_subscribe_form(
 
 /// The sign-in box of a list page's stub. It is the subscribe form's markup
 /// posting to the site's own `/_moss/account/start`, which the site script
-/// reads from `data-door`; it never subscribes anyone.
+/// reads from `data-door`; it never subscribes anyone. A signed-in reader the
+/// host still shows the stub to is not on the list, so they read that instead.
 fn render_sign_in_form(lang: Language, placeholder: Option<&str>) -> String {
     let label = crate::i18n::t(lang, "sign_in");
     let inner = subscribe_form_inner(lang, placeholder, Some(label));
     format!(
-        r#"<p>{lead}</p>
+        r#"<p class="moss-list-door">{lead}</p>
+<p class="moss-list-door" data-signed-in>{other}</p>
 <div class="moss-subscribe" data-state="idle">
   <form class="moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-door="list" data-button-override="true"{placeholder_attr} method="post" action="/_moss/account/start">
   {inner}
 </form>
 </div>"#,
         lead = crate::i18n::t(lang, "members_list"),
+        other = crate::i18n::t(lang, "members_list_other"),
         placeholder_attr = override_attrs(placeholder, None),
     )
 }

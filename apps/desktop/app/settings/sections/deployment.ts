@@ -102,25 +102,26 @@ const MOUNT_RETRY_MAX_ATTEMPTS = 12;
 
 /** Id of the open picker menu, which the search box names in `aria-controls`. */
 const DOMAIN_MENU_ID = 'moss-domain-menu';
+type DomainAction = 'assign' | 'connect' | 'save';
 
 // ── AssignableDomains cache ───────────────────────────────────────────────────
 
 const ASSIGNABLE_DOMAINS_CACHE_TTL_MS = 60_000;
-let assignableDomainsCache: { data: AssignableDomain[]; fetchedAt: number } | null = null;
+let assignableDomainsCache: { folder: string; data: AssignableDomain[]; fetchedAt: number } | null = null;
 
 /** @internal Reset cache for testing */
 export function _resetAssignableDomainsCache(): void {
   assignableDomainsCache = null;
 }
 
-async function fetchAssignableDomains(): Promise<AssignableDomain[]> {
+async function fetchAssignableDomains(folder: string): Promise<AssignableDomain[]> {
   const now = Date.now();
-  if (assignableDomainsCache && now - assignableDomainsCache.fetchedAt < ASSIGNABLE_DOMAINS_CACHE_TTL_MS) {
+  if (assignableDomainsCache?.folder === folder && now - assignableDomainsCache.fetchedAt < ASSIGNABLE_DOMAINS_CACHE_TTL_MS) {
     return assignableDomainsCache.data;
   }
-  const result = await commands.getAssignableDomains();
+  const result = await commands.getAssignableDomains(folder);
   if (result.status === 'ok') {
-    assignableDomainsCache = { data: result.data, fetchedAt: now };
+    assignableDomainsCache = { folder, data: result.data, fetchedAt: now };
     return result.data;
   }
   return [];
@@ -271,7 +272,8 @@ export class DeploymentSection implements SettingsSection {
   /** Bumped on every teardown, so a widget still loading never mounts into a closed or replaced checkout. */
   private checkoutMount = 0;
   /** From Buy until the charge settles; the search box is read-only meanwhile. */
-  private paymentInFlight = false;
+  private paymentInFlight: number | null = null;
+  private unsavedPurchase: { host: string; error: string } | null = null;
 
   /** ComboSearchController instance — created lazily on first dropdown open. */
   private comboSearch: ComboSearchController | null = null;
@@ -346,6 +348,7 @@ export class DeploymentSection implements SettingsSection {
       commands.getDomainStatus().catch(() => null),
       this.folderPath ? commands.getHostingEnvironment(this.folderPath).catch(() => null) : null,
     ]);
+    if (this.container !== container) return;
     const identity = identityResult?.status === 'ok' ? identityResult.data : null;
     this.hostTargets = mapDeployTargets(targetsResult);
     this.deployTargetId = this.hostTargets.currentId;
@@ -389,7 +392,8 @@ export class DeploymentSection implements SettingsSection {
     this.unsubscribeFirstPublish?.();
     this.unsubscribeFirstPublish = eventBus.on<FirstPublishCompleteEvent>(
       Events.FIRST_PUBLISH_COMPLETE,
-      () => {
+      (event) => {
+        if (event.folder !== this.folderPath) return;
         void this.hostRow?.refresh();
         // The Domain row's address and time read deploymentStatus.
         void this.refreshDeploymentStatus();
@@ -403,22 +407,18 @@ export class DeploymentSection implements SettingsSection {
       if (!e.isDeploying) void this.refreshDeploymentStatus();
     });
 
-    // Initialize flow state based on the mounted domain config.
-    this.flowState = flowInitialState(
-      this.domainConfig
-        ? {
-            domain: this.domainConfig.domain ?? null,
-            dnsConfigured: !!(this.domainConfig as any).dns_configured,
-            dnsConfiguredAt: (this.domainConfig as any).dns_configured_at ?? null,
-            dnsTarget: (this.domainConfig as any).dns_target ?? null,
-          }
-        : null,
-    );
+    this.flowState = flowInitialState(this.domainConfig && {
+      domain: this.domainConfig.domain,
+      dnsConfigured: this.domainConfig.dns_configured,
+      dnsConfiguredAt: this.domainConfig.dns_configured_at,
+      dnsTarget: this.domainConfig.dns_target,
+    });
 
     // FIRST PAINT — immediate, complete except for the two facts that live
     // behind the network (subscription, per-host DNS status), which the
     // background poll fills in.
     this.renderSection(container);
+    this.offerPurchaseSave();
     this.attachHostPlugin();
 
     // The poll describes moss hosting; a plugin target (onionpress, ipfs, …)
@@ -457,14 +457,15 @@ export class DeploymentSection implements SettingsSection {
       // config, deployment status and environment are local disk reads and
       // resolved in mount() before the first paint.
       const host = this.domainConfig?.domain ?? null;
+      const probe = host && !this.awaitingPublish;
       const [subResult, statusResult, view] = await Promise.all([
         commands.checkSubscriptionStatus().catch(() => null),
-        host ? commands.getDomainStatusForHost(host).catch(() => null) : null,
+        probe ? commands.getDomainStatusForHost(host).catch(() => null) : null,
         host ? commands.getDomainView(host).then((r) => (r.status === 'ok' ? r.data : null), () => null) : null,
       ]);
 
       // Guard: unmounted during poll
-      if (!this.container) return;
+      if (!this.container || host !== (this.domainConfig?.domain ?? null)) return;
 
       // anyData is the single failure guard: it flips true ONLY when a call
       // returned usable data. A `{status:'error'}` return is non-null but
@@ -514,7 +515,7 @@ export class DeploymentSection implements SettingsSection {
       }
 
       // Start DNS propagation poll if applicable.
-      if (host) {
+      if (probe) {
         if (this.domainStatus && this.shouldPollDomainStatus(this.domainStatus)) {
           this.startStatusPolling(host);
         } else if (!this.domainStatus) {
@@ -566,43 +567,22 @@ export class DeploymentSection implements SettingsSection {
     this.hostBody = null;
     this.hostRow?.destroy();
     this.hostRow = null;
-    this.onionRows?.destroy();
-    this.onionRows = null;
-    this.serverRows?.destroy();
-    this.serverRows = null;
     this.unsubscribeReconcile?.();
     this.unsubscribeReconcile = undefined;
     this.unsubscribeFirstPublish?.();
     this.unsubscribeFirstPublish = null;
     this.unsubscribePublishProgress?.();
     this.unsubscribePublishProgress = null;
-    this.bgPoller?.destroy();
-    this.bgPoller = null;
+    this.detachRows();
     this._pollInFlight = false;
-    this.stopStatusPolling();
-    this.cancelMountRetry();
-    this.unbindVisibilityListener();
-    this.closeDropdown();
-    this.confirmMenu?.close();
     this.closePurchaseFlow();
     this.pendingPurchase = null;
-    this.clearCaptionCooldownTimer();
-    this.setupPanel?.unmount();
-    this.setupPanel = null;
-    this.domainPanel?.destroy();
-    this.domainPanel = null;
     this.probeSession?.stop();
     this.probeSession = null;
-    if (this.container) {
-      this.container.innerHTML = '';
-      this.container = null;
-    }
-    this.hostCaptionSlot = null;
-    this.domainBodySlot = null;
+    this.container = null;
   }
 
-  async refresh(): Promise<void> {
-    if (!this.container) return;
+  private detachRows(): void {
     this.stopStatusPolling();
     this.cancelMountRetry();
     this.unbindVisibilityListener();
@@ -619,9 +599,14 @@ export class DeploymentSection implements SettingsSection {
     this.setupPanel = null;
     this.domainPanel?.destroy();
     this.domainPanel = null;
-    this.container.innerHTML = '';
+    if (this.container) this.container.innerHTML = '';
     this.hostCaptionSlot = null;
     this.domainBodySlot = null;
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.container) return;
+    this.detachRows();
     // The fetched caches and the probe session stay: mount() re-reads the
     // caches and syncProbeSession() replaces the session iff the host
     // changed, so the retained state paints first instead of blanking to
@@ -757,8 +742,13 @@ export class DeploymentSection implements SettingsSection {
    */
   private async refreshDeploymentStatus(): Promise<void> {
     if (!this.folderPath || !this.container) return;
-    const res = await commands.getDeploymentStatus(this.folderPath).catch(() => null);
+    const previous = this.domainConfig;
+    const [res, config] = await Promise.all([
+      commands.getDeploymentStatus(this.folderPath).catch(() => null),
+      commands.getDomainStatus().catch(() => null),
+    ]);
     if (!this.container) return;
+    if (this.domainConfig === previous && config?.status === 'ok') this.domainConfig = config.data;
     if (res?.status === 'ok') {
       this.deploymentStatus = res.data;
       placeProviderRow(this.grid, this.deployTargetId, this.deploymentStatus?.metadata?.provider_url);
@@ -856,6 +846,10 @@ export class DeploymentSection implements SettingsSection {
 
   // ── Domain rendering ──────────────────────────────────────────────────────
 
+  private get awaitingPublish(): boolean {
+    return this.deployTargetId === 'moss' && !this.deploymentStatus?.has_deployment;
+  }
+
   private renderDomain(): void {
     if (!this.domainBodySlot) return;
 
@@ -886,10 +880,11 @@ export class DeploymentSection implements SettingsSection {
         onQuietLink: () => void this.finishAcceleration(),
         onResendVerification: () => void this.resendVerification(),
       });
-      if (this.paymentInFlight) this.lockSearchForPayment(true);
+      if (this.paymentInFlight !== null) this.lockSearchForPayment(this.paymentInFlight);
     }
 
-    this.syncProbeSession(currentHost);
+    const parked = currentHost && this.awaitingPublish;
+    this.syncProbeSession(parked ? null : currentHost);
 
     const row = domainRowText(
       { host: currentHost, reached: this.probeSession?.reached }, this.deploymentStatus, this.domainStatus,
@@ -902,7 +897,7 @@ export class DeploymentSection implements SettingsSection {
         linkedAt: this.domainConfig?.dns_configured_at ?? null,
       }) ?? null,
       pillValue: currentHost ?? '',
-      caption: row.caption,
+      caption: parked ? { text: t('deployment.domain.on_publish') } : row.caption,
       status: row.status,
       verification: verificationLine(
         this.domainView?.host === currentHost ? this.domainView.view.verification : null,
@@ -969,7 +964,7 @@ export class DeploymentSection implements SettingsSection {
   private async finishAcceleration(): Promise<void> {
     const session = this.probeSession;
     await session?.finishSetup(async () => {
-      const r = await commands.linkCustomDomain(session.host)
+      const r = await commands.linkCustomDomain(session.host, this.folderPath)
         .catch((e: unknown) => ({ status: 'error' as const, error: String(e) }));
       return r.status === 'ok' && !r.data.acceleration_failed;
     });
@@ -986,7 +981,7 @@ export class DeploymentSection implements SettingsSection {
   private async handleComboFocus(): Promise<void> {
     // Closing the confirm menu hands focus back to the input; that is not a
     // request for the list.
-    if (this.dropdownOpen || this.confirmMenu || this.paymentInFlight) return;
+    if (this.dropdownOpen || this.confirmMenu || this.paymentInFlight !== null) return;
 
     // Kick off a speculative preconnect so the first search's TLS handshake
     // is already warm by the time the user finishes typing. Emit a
@@ -1015,7 +1010,7 @@ export class DeploymentSection implements SettingsSection {
     // Lazily create the controller on first open
     if (!this.comboSearch) {
       this.comboSearch = new ComboSearchController({
-        fetchOwned: () => fetchAssignableDomains(),
+        fetchOwned: () => fetchAssignableDomains(this.folderPath),
         deployMethod: () => this.domainConfig?.deploy_method ?? null,
         // Decision: the dropdown uses NAME_SUGGEST (suggest_domains_fast/extended),
         // not the LOOKUP-only domain search. NAME_SUGGEST returns creative
@@ -1089,7 +1084,7 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private handleComboInput(value: string): void {
-    if (!this.comboSearch || this.paymentInFlight) return;
+    if (!this.comboSearch || this.paymentInFlight !== null) return;
     const query = value.trim().replace(/^www\./i, '');
     // The open checkout's payment intent is for its own name; a new search
     // must not leave it payable under a different name in the box.
@@ -1249,17 +1244,21 @@ export class DeploymentSection implements SettingsSection {
         // country_hint flows through the widget's own /create-payment response
         // (CF-IPCountry via the seta server). No caller-side value to pass today.
         countryHint: null,
-        onProcessing: (processing: boolean) => this.lockSearchForPayment(processing),
-        onSuccess: (purchasedDomain: string) => {
-          // Transition flow state: checkout → propagating
-          this.flowState = paymentSucceeded(this.flowState);
-          void this.handlePurchaseSuccess(purchasedDomain);
+        onProcessing: processing => {
+          if (mount === this.checkoutMount || mount === this.paymentInFlight)
+            this.lockSearchForPayment(processing ? mount : null);
+        },
+        onSuccess: (host, saveError) => {
+          if (mount !== this.checkoutMount && mount !== this.paymentInFlight) return;
+          void this.handlePurchaseSuccess(host, saveError);
         },
         onCancel: () => {
+          if (mount !== this.checkoutMount) return;
           this.leaveCheckout();
           this.revertPendingPurchasePill();
         },
         onError: (message: string, refunded?: boolean) => {
+          if (mount !== this.checkoutMount) return;
           // Transition flow state: checkout → error (UI deferred to later batch)
           this.flowState = paymentFailed(this.flowState, message, refunded);
           // Clear the pending-purchase pill so the input isn't stuck in the
@@ -1270,27 +1269,37 @@ export class DeploymentSection implements SettingsSection {
     });
   }
 
-  private async handlePurchaseSuccess(domain: string): Promise<void> {
-    try {
-      if (this.folderPath) {
-        await commands.saveDomainSelection(this.folderPath, domain);
-      }
-    } catch {
-      // Continue to refresh even if save fails; the backend should be authoritative.
-    }
+  private async handlePurchaseSuccess(host: string, saveError: string | null): Promise<void> {
+    this.flowState = paymentSucceeded(this.flowState);
     this.closePurchaseFlow();
-    this.domainConfig = null; // just changed — must not seed the old domain's pill
-    try {
-      await this.refresh();
-    } finally {
-      this.lockSearchForPayment(false);
-    }
+    this.lockSearchForPayment(null);
+    assignableDomainsCache = null;
+    if (saveError == null) return this.refreshDomain();
+    this.unsavedPurchase = { host, error: saveError };
+    this.offerPurchaseSave();
   }
 
-  private lockSearchForPayment(locked: boolean): void {
-    this.paymentInFlight = locked;
+  private offerPurchaseSave(): void {
+    if (!this.unsavedPurchase || !this.domainBodySlot || this.domainActionInFlight) return;
+    const { host, error } = this.unsavedPurchase;
+    this.revertPendingPurchasePill();
+    this.askDomainConfirm('save', host, {
+      message: t('deployment.domain.purchased', { host }),
+      primaryLabel: t('versions.save_confirm'), cancelLabel: t('deployment.cancel'), destructive: false,
+      onCancel: () => { this.unsavedPurchase = null; },
+    }, t('site.attachments.save_failed', { err: error }));
+  }
+
+  private refreshDomain(): Promise<void> {
+    assignableDomainsCache = null;
+    this.domainConfig = null;
+    return this.refresh();
+  }
+
+  private lockSearchForPayment(mount: number | null): void {
+    this.paymentInFlight = mount;
     const input = this.domainBodySlot?.querySelector<HTMLInputElement>('[data-action="domain-combo"]');
-    if (input) input.readOnly = locked;
+    if (input) input.readOnly = mount !== null;
   }
 
   /** Leave checkout or the email gate without buying. */
@@ -1401,11 +1410,9 @@ export class DeploymentSection implements SettingsSection {
   private showDropdownConfirm(selection: AssignableDomain): void {
     const host = selection.host;
     const siteId = this.domainConfig?.site_id ?? null;
-    const elsewhere = selection.assigned_to && selection.assigned_to.id !== siteId
-      ? selection.assigned_to
-      : null;
+    const elsewhere = selection.assigned_to?.id === siteId ? null : selection.assigned_to;
 
-    this.askDomainConfirm('assign', host, {
+    this.askDomainConfirm(elsewhere || (siteId && !this.awaitingPublish) ? 'assign' : 'save', host, {
       message: elsewhere
         ? t('deployment.domain.confirm_switch', { host, other: elsewhere.id, address: `${elsewhere.id}${this.siteSuffix}` })
         : t('deployment.domain.confirm_use', { host }),
@@ -1425,7 +1432,7 @@ export class DeploymentSection implements SettingsSection {
    * the offer look like a different feature than the one beside it.
    */
   private showConnectConfirm(host: string): void {
-    this.askDomainConfirm('connect', host, {
+    this.askDomainConfirm(this.awaitingPublish ? 'save' : 'connect', host, {
       message: t('deployment.domain.confirm_connect', { host }),
       primaryLabel: t('deployment.domain.confirm_connect_primary'),
       cancelLabel: t('deployment.cancel'),
@@ -1438,13 +1445,15 @@ export class DeploymentSection implements SettingsSection {
    * The pick that led here has already closed the list; a failed attempt comes
    * back through this same menu with the error on top, so "Use" doubles as retry.
    */
-  private askDomainConfirm(kind: 'assign' | 'connect', host: string, ask: Omit<DomainConfirm, 'onConfirm'>, error?: string): void {
+  private askDomainConfirm(kind: DomainAction, host: string, ask: Omit<DomainConfirm, 'onConfirm'>, error?: string): void {
     // Anchored to the input so closing returns focus there; handleComboFocus
     // ignores that focus while confirmMenu is set, so the list does not reopen.
     const input = this.domainBodySlot?.querySelector<HTMLElement>('[data-action="domain-combo"]');
     if (!input) return;
     this.confirmMenu = openCtxMenu({
-      entries: confirmEntries({ ...ask, onConfirm: () => void this.executeDomainAction(kind, host, ask) }, error),
+      entries: confirmEntries({ ...ask, onConfirm: () => {
+        if (input.isConnected) void this.executeDomainAction(kind, host, ask);
+      } }, error),
       className: 'ctx-menu--list ctx-menu--wrap',
       position: { kind: 'below', anchor: input },
       ariaLabel: ask.message,
@@ -1454,42 +1463,21 @@ export class DeploymentSection implements SettingsSection {
     });
   }
 
-  /**
-   * Commit the choice. Two verbs, one shape: `assign` moves a domain seta
-   * already registered onto this folder; `connect` claims one the user owns at
-   * their own registrar. Ownership needs no separate challenge — pointing DNS
-   * at the deploy target IS the proof, and seta's 409 covers a hostname another
-   * site has already claimed.
-   */
-  private async executeDomainAction(
-    kind: 'assign' | 'connect',
-    host: string,
-    ask: Omit<DomainConfirm, 'onConfirm'>,
-  ): Promise<void> {
+  private async executeDomainAction(kind: DomainAction, host: string, ask: Omit<DomainConfirm, 'onConfirm'>): Promise<void> {
     if (this.domainActionInFlight) return;
-    // On another host Connect only writes the domain into the folder.
-    const needsSite = kind === 'assign' || this.deployTargetId === 'moss';
-    if (needsSite && !this.domainConfig?.site_id) {
+    // A folder choice can never authorize a transfer from another site.
+    if (kind === 'assign' && (!this.domainConfig?.site_id || this.awaitingPublish)) {
       this.askDomainConfirm(kind, host, ask, t('deployment.domain.deploy_first'));
       return;
     }
-
-    const failed = (error: string): void => {
-      this.askDomainConfirm(kind, host, ask, t(
-        kind === 'connect' ? 'deployment.domain.link_failed' : 'deployment.domain.assign_failed',
-        { error },
-      ));
-    };
-
     this.domainActionInFlight = true;
     const input = this.domainBodySlot?.querySelector('[data-action="domain-combo"]');
     input?.setAttribute('aria-busy', 'true');
     let error: string | null = null;
     let accelerationFailed = false;
     try {
-      const result = kind === 'connect'
-        ? await commands.linkCustomDomain(host)
-        : await commands.assignDomain(host);
+      const result = kind === 'save' ? await commands.saveDomainSelection(this.folderPath, host)
+        : kind === 'connect' ? await commands.linkCustomDomain(host, this.folderPath) : await commands.assignDomain(host, this.folderPath);
       if (result.status !== 'ok') error = result.error ?? t('deployment.unknown_error');
       else accelerationFailed = result.data?.acceleration_failed ?? false;
     } catch (e) {
@@ -1498,17 +1486,17 @@ export class DeploymentSection implements SettingsSection {
       this.domainActionInFlight = false;
       input?.removeAttribute('aria-busy');
     }
+    if (this.unsavedPurchase?.host === host) {
+      this.unsavedPurchase = error === null ? null : { host, error };
+      if (!input?.isConnected) return error === null ? this.refreshDomain() : this.offerPurchaseSave();
+    }
+    if (!this.container || !input?.isConnected) return;
     if (error !== null) {
-      failed(error);
+      this.askDomainConfirm(kind, host, ask, kind === 'save' ? t('site.attachments.save_failed', { err: error })
+        : t(kind === 'connect' ? 'deployment.domain.link_failed' : 'deployment.domain.assign_failed', { error }));
       return;
     }
-
-    // Invalidate assignable domains cache so next open re-fetches
-    assignableDomainsCache = null;
-
-    // Refresh the section to reflect the new assignment
-    this.domainConfig = null; // just changed — must not seed the old domain's pill
-    await this.refresh();
+    await this.refreshDomain();
     if (accelerationFailed) this.probeSession?.accelerationFailed();
   }
 

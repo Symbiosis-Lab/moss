@@ -771,7 +771,8 @@ where
 mod tests {
     use super::*;
 
-    // Timed against compiling the same patterns here, so machine load scales both sides.
+    // Timed against compiling the same patterns here, so machine load scales both sides. A rewrite costs
+    // about a tenth of that; compiling even the cheaper pattern on every call makes it about a quarter.
     #[test]
     fn rewriting_a_segment_costs_far_less_than_compiling_its_patterns() {
         fn fastest(runs: u32, mut f: impl FnMut()) -> std::time::Duration {
@@ -793,7 +794,7 @@ mod tests {
             std::hint::black_box(Regex::new(SRC_ATTR_RE.as_str()).unwrap());
             std::hint::black_box(Regex::new(START_TAG_RE.as_str()).unwrap());
         });
-        assert!(rewrite * 10 < compile, "a rewrite took {rewrite:?}, compiling its patterns {compile:?}");
+        assert!(rewrite * 6 < compile, "a rewrite took {rewrite:?}, compiling its patterns {compile:?}");
     }
 
     // ── rewrite_relative_src_attrs only touches real tags ─────────────

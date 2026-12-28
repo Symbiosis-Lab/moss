@@ -1,6 +1,7 @@
 // Where an embed sits in the text: the one enumerator of the embeds that are alone on their line,
-// read by the block widgets (cm-block-embeds.ts), the margin hang (cm-hangs.ts) and the click and hover paths.
+// read by the margin hang (cm-hangs.ts), the tiles and the click and hover paths.
 
+import type { ReferenceKind } from '@symbiosis-lab/moss-ui';
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { embedParts, isEmbedNode, linkUnitOfEmbed, widthFromPipe, type EmbedParts } from '@symbiosis-lab/moss-syntax/cm6';
@@ -36,8 +37,7 @@ function embedSite(state: EditorState, node: Parameters<typeof embedParts>[0] & 
   return { parts, unit, line: { from: line.from, to: line.to }, alone: rest.trim() === '' };
 }
 
-/** An embed alone on its line: its source stays as text and `buildBlockEmbedDecorations`
- *  draws the picture/player as a block widget below the line. */
+/** An embed alone on its line: its source is the whole line, and its tile is the margin hang. */
 export interface BlockEmbed extends EmbedSite {
   /** The embed node's own span (the `![[…]]` / `![…](…)`, not the link around it). */
   from: number;
@@ -65,8 +65,8 @@ export function blockEmbedOnLine(state: EditorState, pos: number): BlockEmbed | 
   return blockEmbedsIn(state, line.from, line.to)[0] ?? null;
 }
 
-/** A `|` segment that is an option, not words: a width or a `key:value` token. */
-const isOption = (seg: string): boolean => !!widthFromPipe(seg) || /^\s*[a-z-]+:\S/i.test(seg);
+/** A `|` segment that is an option, not words: a width, `whole` or a `key:value` token. */
+const isOption = (seg: string): boolean => !!widthFromPipe(seg) || /^\s*whole\s*$/i.test(seg) || /^\s*[a-z-]+:\S/i.test(seg);
 
 /** The embed as a link to the same target: the author's label kept, its options dropped, and a markdown image with no label named by its target's file (`![[a|60%]]` is `[[a]]`, `![](a.pdf)` is `[a.pdf](a.pdf)`). */
 export function embedAsLink(doc: EditorState['doc'], b: BlockEmbed): string {
@@ -76,3 +76,29 @@ export function embedAsLink(doc: EditorState['doc'], b: BlockEmbed): string {
   if (parts.syntax === 'wikilink-embed') return `[[${parts.target}${label ? `|${label}` : ''}]]`;
   return doc.sliceString(b.from + 1, b.to).replace(/^\[[^\]]*\]/, `[${label || parts.target.split('/').pop()}]`);
 }
+
+/** The embed a caret or hover at `pos` is on, Any position of a block embed's line counts; an inline embed counts over any of its own characters, either edge included. An inline picture is only its source text: nothing is drawn for it, so this is how the reference card finds it. */
+export function embedAt(state: EditorState, pos: number): { from: number; to: number; inline: boolean; parts: EmbedParts } | null {
+  const block = blockEmbedOnLine(state, pos);
+  if (block) return { from: block.from, to: block.to, inline: false, parts: block.parts };
+  for (const side of [1, -1] as const) {
+    for (let node: EmbedTreeNode | null = syntaxTree(state).resolveInner(pos, side) as unknown as EmbedTreeNode | null; node; node = node.parent) {
+      if (!isEmbedNode(node.name)) continue;
+      const parts = embedParts(node as unknown as Parameters<typeof embedParts>[0], state.doc);
+      if (parts) return { from: node.from, to: node.to, inline: true, parts };
+    }
+  }
+  return null;
+}
+
+export type ResolveEmbedFn = (target: string, wiki?: boolean) => {
+  kind: ReferenceKind['kind'];
+  src?: string;
+} | undefined;
+
+export type ResolveImageFn = (target: string, wiki?: boolean) => {
+  url: string;
+  srcset?: string;
+  width?: number;
+  height?: number;
+} | undefined;

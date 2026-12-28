@@ -195,6 +195,9 @@ importers:
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0
+      parse5:
+        specifier: 7.3.0
+        version: 7.3.0
       pele:
         specifier: 1.13.0
         version: 1.13.0

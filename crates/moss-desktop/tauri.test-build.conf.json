@@ -1,0 +1,12 @@
+{
+  "productName": "moss-longform",
+  "identifier": "host.moss.publisher.longform",
+  "bundle": {
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}

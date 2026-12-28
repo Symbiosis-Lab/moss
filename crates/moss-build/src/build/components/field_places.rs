@@ -11,6 +11,7 @@ use crate::build::components::child_list;
 use crate::build::types::ParsedDocument;
 use crate::i18n::Language;
 use moss_core::content_graph::ContentGraph;
+use moss_core::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
 use moss_core::fields::{in_folders, FieldDecl, FieldKind, LinkTarget, PageFormat, PageLink, Placed, Place, TypedValue};
 use moss_core::media::html_escape;
 use std::collections::BTreeMap;
@@ -150,7 +151,7 @@ pub fn draw_for_page(
 
 /// The page of `all_docs` that a page link `target` written on `doc` names.
 fn linked_page<'a>(doc: &ParsedDocument, all_docs: &'a [ParsedDocument], graph: Option<&ContentGraph>, target: &str) -> Option<&'a ParsedDocument> {
-    let source = graph?.resolve_path(target, doc.source_path.as_deref()?)?;
+    let ResolvedRef::Found(source) = resolve_wikilink(target, graph?, doc.source_path.as_deref()?) else { return None };
     all_docs.iter().find(|d| d.source_path.as_deref() == Some(source.as_str()))
 }
 

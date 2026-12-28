@@ -32,10 +32,11 @@ const subscribers = ['a', 'b', 'c'].map((name) => ({
 }));
 const answers: Record<string, unknown> = {
   deployment_setup_get_snapshot: snapshot,
-  email_site_langs: [], email_list_subscribers: subscribers, email_sync_subscribers: false,
+  email_site_langs: [], email_list_subscribers: subscribers,
+  readers_to_add: { count: 0, when: 'daily_limit', not_added: [] }, email_sync_subscribers: false,
   get_deployment_status: { has_deployment: false, url: null },
   get_identity: { pubkey: 'p', email: 'owner@example.com' },
-  get_deploy_targets: { targets: [{ id: 'moss', name: 'seta' }], current: 'moss' },
+  get_deploy_targets: { targets: [{ id: 'moss', name: 'moss hosting' }], current: 'moss' },
   get_available_channels: [],
   get_domain_status: { domain: 'example.com', dns_configured: false, deploy_method: 'moss', site_id: 'gate',
     dns_target: { records: [{ record_type: 'A', name: '@', value: '192.0.2.1' }] } },

@@ -21,8 +21,13 @@ import { mountEditorChrome } from './harness/mount';
  *   npx playwright test -c playwright/editor-chrome-geometry.config.ts focus-probe
  */
 
-/** The probe waits 60ms before it judges; give it room, then read the log. */
-async function probeLog(page: Page): Promise<string[]> {
+/**
+ * The probe waits 60ms before it judges, and how long the page takes to get there depends on load, so a report is
+ * waited for. Then a further 200ms, the window in which a second line would show; a case that expects no report
+ * waits only that long, which is what its silence is measured over.
+ */
+async function probeLog(page: Page, reported = false): Promise<string[]> {
+  if (reported) await page.waitForFunction(() => window.__chrome.probeLog.length > 0, undefined, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(200);
   return page.evaluate(() => window.__chrome.probeLog.slice());
 }
@@ -87,7 +92,7 @@ test('an unrecognized overlay over the editor is reported', async ({ page }) => 
   // click never reaches it — the "editor cannot be edited" class of bug, with
   // nothing else in the log.
   await page.locator('.plugin-panel-overlay').click({ position: { x: 120, y: 160 } });
-  const log = await probeLog(page);
+  const log = await probeLog(page, true);
   expect(log).toHaveLength(1);
   expect(log[0]).toContain('did NOT place the cursor');
   expect(log[0]).toContain('plugin-panel-overlay');
@@ -107,7 +112,7 @@ test('a click on the text that does not place the caret is reported as stuck', a
   await jamFocus(page);
   await page.locator('.cm-line').first().click();
   expect(await page.evaluate(() => window.__chrome.view.hasFocus)).toBe(false);
-  const log = await probeLog(page);
+  const log = await probeLog(page, true);
   // The probe's primary output. Without this the classifier could return
   // 'chrome' for the document itself and the whole gate would stay green.
   expect(log).toHaveLength(1);
@@ -120,7 +125,7 @@ test('a stuck editor clicked repeatedly logs once, not once per click', async ({
   await jamFocus(page);
   const line = page.locator('.cm-line').first();
   for (let i = 0; i < 4; i++) await line.click();
-  const log = await probeLog(page);
+  const log = await probeLog(page, true);
   // A stuck editor is stuck for as long as the user keeps clicking it.
   // The suppressed tally rides on the NEXT line that speaks — asserting it here
   // would cost the gate a real 5s wait for a count the limiter already carries.
@@ -143,7 +148,7 @@ test('chrome selectors matched on an ancestor do not silence the probe', async (
     shell.appendChild(root);
   });
   await page.locator('.cm-line').first().click();
-  const log = await probeLog(page);
+  const log = await probeLog(page, true);
   expect(log).toHaveLength(1);
   expect(log[0]).toContain('the caret is stuck');
 });

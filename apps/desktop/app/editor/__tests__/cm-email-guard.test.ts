@@ -12,6 +12,7 @@
 import { describe, test, expect } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { Strikethrough, Table } from '@lezer/markdown';
 import { shortcodeBlockConfig, wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import {
@@ -25,25 +26,31 @@ import {
 
 // ── Test helpers ──────────────────────────────────────────────────────
 
+/** The state with its whole doc parsed: creating one parses for 20 ms at most, which a busy machine can outlast. */
+function parsed(state: EditorState): EditorState {
+  ensureSyntaxTree(state, state.doc.length, 5000);
+  return state.update({}).state;
+}
+
 /** Editor-parity markdown state — same grammar set as cm-editor.ts. */
 function mdState(doc: string): EditorState {
-  return EditorState.create({
+  return parsed(EditorState.create({
     doc,
     extensions: [
       markdown({ extensions: [Strikethrough, Table, shortcodeBlockConfig, wikilinkConfig] }),
     ],
-  });
+  }));
 }
 
 /** Editor state that also includes emailGuardExtension() (the full field). */
 function guardState(doc: string): EditorState {
-  return EditorState.create({
+  return parsed(EditorState.create({
     doc,
     extensions: [
       markdown({ extensions: [Strikethrough, Table, shortcodeBlockConfig, wikilinkConfig] }),
       emailGuardExtension(),
     ],
-  });
+  }));
 }
 
 interface FlatDeco {

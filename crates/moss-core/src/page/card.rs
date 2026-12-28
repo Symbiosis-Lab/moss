@@ -313,6 +313,8 @@ impl CardActionKind {
 /// Properties for rendering a child list item (article or folder)
 #[derive(Debug, Clone, Default)]
 pub struct ChildItemProps {
+    /// Stored value and visible heading for each group this card belongs to.
+    pub groups: Vec<(String, String)>,
     pub title: String,
     /// Where the card goes; `None` for a page-less entry, drawn unlinked.
     pub url: Option<String>,
@@ -545,6 +547,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
     });
 
     ChildItemProps {
+        groups: Vec::new(),
         title: page.label().to_string(),
         url: facts.outlet.clone().or(local_url),
         date_display,
@@ -556,7 +559,9 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         marquee: false,
         cover_type: resolved_cover.as_ref().map(|(path, _)| detect_cover_type(path, facts.cover_type.as_deref())),
         cover,
-        kicker: kicker(facts.kicker.as_deref(), facts.outlet.as_deref()),
+        // An event's meta line already says when and where; a host above it would
+        // also turn the row into a linkblog card, split into several links.
+        kicker: kicker(facts.kicker.as_deref(), facts.outlet.as_deref().filter(|_| event.is_none())),
         permalink,
         rel_attr: if facts.by_stranger { crate::frontmatter::plain_text::LINK_REL_ATTR } else { "" },
         url_path: page.url_path().to_string(),

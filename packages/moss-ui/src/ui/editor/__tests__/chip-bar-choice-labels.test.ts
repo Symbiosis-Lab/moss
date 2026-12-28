@@ -68,6 +68,14 @@ describe('a choice with labels', () => {
     expect(store.getValues().kind).toBe('essay');
   });
 
+  it('shows a value that is not in the list as itself', () => {
+    const { store, menu } = open('亂寫');
+    expect(menu.value).toBe('亂寫');
+    expect(menu.selectedOptions[0].textContent).toBe('亂寫');
+    expect(texts(menu)).toEqual(['亂寫', 'Field report', 'Long essay', 'Notiz', 'note']);
+    expect(store.getValues().kind).toBe('亂寫');
+  });
+
   it('reads in the interface language, then English, then any label', () => {
     setLocale('zh-hant');
     expect(texts(open('report').menu)).toEqual(['現場報導', 'Long essay', 'Notiz', 'note']);

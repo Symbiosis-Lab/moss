@@ -686,10 +686,14 @@ pub(crate) fn materialize_and_promote(
     let mut stats = crate::build::store_gc::GenerationStats::new();
     let copied = !write_lock.holds(&gen_dir, sealed.all_files());
     if copied {
-        // Seeded from the last whole generation by one copy-on-write clone
-        // where the platform has one, so only the entries that differ are
-        // written; otherwise every entry is copied.
-        let base = crate::build::lifecycle::whole_generation(mp).filter(|base| write_lock.seed_from(&gen_dir, base));
+        // Made from the spare, or from one copy-on-write clone of the last
+        // whole generation, where the platform clones directories, so only the
+        // entries that differ are written; otherwise every entry is copied.
+        let latest = crate::build::lifecycle::whole_generation(mp);
+        let base = write_lock
+            .take_spare(&gen_dir, sealed.all_files(), latest.as_deref())
+            .map(std::sync::Arc::new)
+            .or_else(|| latest.filter(|latest| write_lock.seed_from(&gen_dir, latest)));
         crate::build::io_utils::create_output_dir_all(&gen_dir).map_err(|e| format!("Failed to prepare generation dir: {}", e))?;
         stats = crate::build::store_gc::prune_to_manifest(&gen_dir, sealed.all_files())
             .map_err(|e| format!("Failed to prepare generation dir: {}", e))?;
@@ -994,6 +998,10 @@ pub(crate) fn unregistered_referenced_variants(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "store_gc/spare_tests.rs"]
+mod spare_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1779,7 +1787,7 @@ mod tests {
     /// A generation, and the edit after it: a changed page, an unchanged
     /// stylesheet, a removed file and a removed directory, and a file that
     /// becomes a directory and a directory that becomes a file.
-    const SEED_BASE: &[(&str, &[u8])] = &[
+    pub(super) const SEED_BASE: &[(&str, &[u8])] = &[
         ("index.html", b"<h1>home v1</h1>"),
         ("kept.css", b"body{}"),
         ("gone.txt", b"bye"),
@@ -1787,7 +1795,7 @@ mod tests {
         ("flip", b"a file, then a directory"),
         ("dir2/x.txt", b"a directory, then a file"),
     ];
-    const SEED_NEXT: &[(&str, &[u8])] = &[
+    pub(super) const SEED_NEXT: &[(&str, &[u8])] = &[
         ("index.html", b"<h1>home v2</h1>"),
         ("kept.css", b"body{}"),
         ("new/added.html", b"<p>new</p>"),
@@ -1796,7 +1804,7 @@ mod tests {
     ];
 
     /// Stage `entries` and seal a manifest naming exactly them.
-    fn stage_and_seal(mp: &crate::moss_paths::MossPaths, entries: &[(&str, &[u8])]) -> SealedManifest {
+    pub(super) fn stage_and_seal(mp: &crate::moss_paths::MossPaths, entries: &[(&str, &[u8])]) -> SealedManifest {
         for (rel, bytes) in entries {
             let path = mp.staging_dir().join(rel);
             if path.is_dir() {
@@ -1811,14 +1819,14 @@ mod tests {
         manifest_of(entries)
     }
 
-    fn promote_sealed(mp: &crate::moss_paths::MossPaths, sealed: &SealedManifest) {
+    pub(super) fn promote_sealed(mp: &crate::moss_paths::MossPaths, sealed: &SealedManifest) {
         let promotion =
             materialize_and_promote(sealed, mp, &mp.staging_dir(), next_promotion_epoch(), None, ShipVerdict::Ship, None);
         assert_eq!(promotion, Ok(Promotion::Promoted));
     }
 
     /// Every path under `root`, directories included, with each file's bytes.
-    fn tree(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    pub(super) fn tree(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
         let mut out = std::collections::BTreeMap::new();
         let mut dirs = vec![root.to_path_buf()];
         while let Some(dir) = dirs.pop() {
@@ -1837,7 +1845,7 @@ mod tests {
     }
 
     /// The tree a full copy of `sealed` produces from the current staging.
-    fn full_copy(mp: &crate::moss_paths::MossPaths, sealed: &SealedManifest) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    pub(super) fn full_copy(mp: &crate::moss_paths::MossPaths, sealed: &SealedManifest) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
         let reference = tempdir().unwrap();
         ship_phase(&mp.staging_dir(), reference.path(), sealed, None, None).unwrap();
         tree(reference.path())

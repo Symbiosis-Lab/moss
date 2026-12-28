@@ -7,7 +7,7 @@ import { CmEditor } from '../cm-editor';
 import { EntryRegistry } from '../entry-registry';
 import { menuRows } from '../cm-slash-menu';
 import type { MediaHooks } from '../cm/media-insert';
-import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
+import { HERO_WORDS } from '../session/instrument-events';
 import { EDITOR_PICTURE_ACT } from '../session/editor-position';
 import { engine } from '../../engine';
 import { tokenReach } from '../cm/token-reach';
@@ -97,16 +97,6 @@ describe('cm-editor wiring', () => {
     view.dispatch({ changes: { from: 0, insert: 'b' }, userEvent: 'input.instrument' });
     editor.destroy();
     expect(seen).toEqual([false, true]);
-  });
-
-  test('a caret on a hero picture opens the focus-point instrument', () => {
-    const container = document.createElement('div');
-    document.body.append(container);
-    const editor = new CmEditor({ content: ':::hero\n![[a.jpg]]\n:::\n', container, onChange: () => {}, getFromFile: () => 'a.md', getProjectRoot: () => '/x' });
-    const view = editor.getView();
-    view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
-    editor.destroy();
-    expect(emit).toHaveBeenCalledWith(HERO_FRAME_REQUEST, { path: 'a.md', line: 1 });
   });
 
   test('a caret on a hero opening line tells the shell to draw the words box', () => {

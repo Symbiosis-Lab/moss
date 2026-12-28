@@ -1,10 +1,5 @@
 /**
- * The header stands in one place, at one width, on every kind of page: a
- * plain text page, a page with margin notes, a wide page and a vertical one
- * all draw the masthead and the floating bar where the text page does, and the
- * bar stays clear of the contents ruler. A `chrome: none` page keeps its
- * controls at the end of the title's first line, inside the site's width.
- *
+ * The header follows the reading column, including when it returns on scroll.
  * Site: tests/e2e/helpers/header-width-site.ts
  * Run via: bash scripts/render-gates.sh header-width
  */
@@ -49,18 +44,15 @@ const BAR = 'body > header[data-row="shown"] .nav-content';
 const NOTES = `http://localhost:${gatePort('header-width:notes')}`;
 
 for (const width of [1280, 390]) {
-  test(`the header and the floating bar stand where the text page's do on a wide and a full page at ${width}`, async ({ page }) => {
-    await open(page, '/text/', width);
-    const nav = await box(page, '.nav-content');
-    await reveal(page);
-    const bar = await box(page, BAR);
-    expect(nav).not.toBeNull();
-    expect(bar).not.toBeNull();
-    for (const path of ['/wide/', '/full/']) {
+  test(`header and returning row follow each page's reading column at ${width}`, async ({ page }) => {
+    for (const path of ['/text/', '/wide/', '/full/']) {
       await open(page, path, width);
-      expect(await box(page, '.nav-content'), `${path} header`).toEqual(nav);
+      const article = await box(page, 'article.container');
+      expect(article).not.toBeNull();
+      expect(await box(page, '.main-nav'), `${path} header`).toEqual(article);
+      const nav = await box(page, '.nav-content');
       await reveal(page);
-      expect(await box(page, BAR), `${path} bar`).toEqual(bar);
+      expect(await box(page, BAR), `${path} returning row`).toEqual(nav);
     }
   });
 
@@ -76,6 +68,15 @@ for (const width of [1280, 390]) {
     expect(await box(page, BAR)).toEqual(bar);
   });
 }
+
+test('a theme can keep a site-wide header on a text page', async ({ page }) => {
+  await open(page, '/text/', 1280);
+  await page.addStyleTag({ content: 'body { --moss-nav-width: var(--moss-site-max-width); }' });
+  const nav = await box(page, '.main-nav');
+  expect(nav!.width).toBeGreaterThan((await box(page, 'article.container'))!.width);
+  await open(page, '/full/', 1280);
+  expect(nav).toEqual(await box(page, 'article.container'));
+});
 
 test('a vertical page keeps its header inside the window and clear of the text', async ({ page }) => {
   // Under vertical typesetting the header is a column, so it cannot match the

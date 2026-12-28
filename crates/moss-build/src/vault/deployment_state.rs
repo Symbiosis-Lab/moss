@@ -20,6 +20,13 @@ use crate::config::deployment::{
 use crate::vault::config::{load_managed_toml, write_managed_toml, ManagedToml};
 use std::path::Path;
 
+/// Held from a writer's read of `state.toml` to its write, as `hold_config` is for
+/// `config.toml`. Not re-entrant: an update never starts another.
+pub fn hold_state() -> std::sync::MutexGuard<'static, ()> {
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The write frame for `.moss/state.toml`: load, refuse a version-ahead
 /// file, mutate the loaded document, serialize back over the original bytes.
 /// moss-build's state writers go through here ([`update_deployment_state`],
@@ -45,6 +52,7 @@ pub(crate) fn update_state<F>(project_path: &str, mutate: F) -> Result<(), Strin
 where
     F: FnOnce(&mut toml::Table) -> Result<(), String>,
 {
+    let _held = hold_state();
     let state_path = Path::new(project_path).join(".moss").join("state.toml");
     let ManagedToml { original, mut root } = load_managed_toml(&state_path)?;
     if let Some(found) = crate::config::migrations::version_ahead(
@@ -72,9 +80,9 @@ where
 }
 
 /// `[deployment]`'s view of [`update_state`]: parse the standing persisted
-/// shape out of the loaded document (one read, no re-fetch race), mutate it,
-/// put it back. Both deployment writers — [`save_domain_config`] (absorb) and
-/// [`update_domain_observation`] — go through here.
+/// shape out of the loaded document, mutate it, put it back. Every writer
+/// changes its own fields inside `mutate`: a flat view read before the call and
+/// saved in it would undo what another writer did in between.
 fn update_deployment_state<F>(project_path: &str, mutate: F) -> Result<(), String>
 where
     F: FnOnce(&mut DeploymentState),
@@ -104,15 +112,9 @@ where
     })
 }
 
-/// Save the flat deployment view back to .moss/state.toml.
-///
-/// The flat view is split, not stored: project-scoped fields overwrite in
-/// place, per-target fields land in the ACTIVE target's
-/// `[deployment.targets.<slot>]` record, and every other target's record is
-/// carried through untouched — so a moss publish structurally cannot reach
-/// what moss knows about an onion, and vice versa. The derived
-/// `deploy_method` on the view is dropped here: `[hooks] deploy` in
-/// config.toml is the selector's only home.
+/// Set up a folder's deployment state from the flat view, for tests. It replaces the whole record
+/// of the active host with one the caller read earlier, so nothing that ships may use it.
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn save_domain_config(
     project_path: &str,
     config: &DomainDeploymentConfig,
@@ -156,9 +158,25 @@ pub struct PublishOutcome {
 /// Names the build the host turned out to be serving already, where the state
 /// names another or none: a folder published by an older moss holds the host's
 /// id there. `slot` is [`record_publish`]'s.
-pub fn record_live_build(project_path: &str, slot: &str, generation_id: &str) -> Result<(), String> {
+///
+/// A record that lost the address and time of its publish gets `address` and this moment, since
+/// without an address a live site reads as never published. Those it has stay.
+pub fn record_live_build(project_path: &str, slot: &str, generation_id: &str, address: &str) -> Result<(), String> {
     update_deployment_state(project_path, |state| {
-        state.targets.entry(slot.to_string()).or_default().last_deployed_generation_id = Some(generation_id.to_string());
+        let record = state.targets.entry(slot.to_string()).or_default();
+        record.last_deployed_generation_id = Some(generation_id.to_string());
+        record.last_deployment_url.get_or_insert_with(|| address.to_string());
+        record.last_deployment_at.get_or_insert_with(|| chrono::Utc::now().to_rfc3339());
+    })
+}
+
+/// Record that a check found `generation_id` live at `slot`. The check ran beside other writers,
+/// so it changes this one field of the record as it stands now, never a copy it read earlier.
+pub fn record_verified(project_path: &str, slot: &str, generation_id: &str) -> Result<(), String> {
+    update_deployment_state(project_path, |state| {
+        if let Some(record) = state.targets.get_mut(slot) {
+            record.last_verified_generation = Some(generation_id.to_string());
+        }
     })
 }
 
@@ -294,9 +312,18 @@ pub fn record_cdn_status(project_path: &str, status: &str) -> Result<(), String>
 /// rebuild so the first published generation bakes the onion canonical/OG,
 /// not localhost. The deploy result re-persists it as a backstop.
 pub fn set_site_url(project_path: &str, url: Option<String>) -> Result<(), String> {
-    let mut config = crate::build::site_config::get_domain_config(project_path)?;
-    config.site_url = url;
-    save_domain_config(project_path, &config)
+    let Some(slot) = crate::build::site_config::get_domain_config(project_path)?.publish_target() else {
+        log::warn!("deployment state: an address with no host to file it under; dropped");
+        return Ok(());
+    };
+    update_deployment_state(project_path, |state| {
+        let record = state.targets.entry(slot.clone()).or_default();
+        record.site_url = url;
+        // An empty record would read as a publish that happened.
+        if record.is_empty() {
+            state.targets.remove(&slot);
+        }
+    })
 }
 
 /// Ask seta for a domain's CDN status and persist a recognized word into
@@ -339,9 +366,7 @@ pub async fn observe_and_record_cdn(
 /// `set_site_url`. Never called on skip, so a skipped claim simply leaves
 /// this field unset.
 pub fn set_onion_name(project_path: &str, name: Option<String>) -> Result<(), String> {
-    let mut config = crate::build::site_config::get_domain_config(project_path)?;
-    config.onion_name = name;
-    save_domain_config(project_path, &config)
+    update_deployment_state(project_path, |state| state.onion_name = name)
 }
 
 #[cfg(test)]
@@ -461,6 +486,73 @@ mod schema_version_tests {
         crate::build::site_config::get_domain_config(path).unwrap().deploy_method
     }
 
+    /// The second writer arrives while the first is between its read and its write.
+    #[test]
+    fn a_write_that_overlaps_another_loses_neither() {
+        let dir = vault_with_state("");
+        let path = dir.path().to_str().unwrap().to_string();
+        let (inside, entered) = std::sync::mpsc::channel();
+        let (finished, publish_done) = std::sync::mpsc::channel();
+        let publish = std::thread::spawn({
+            let path = path.clone();
+            move || {
+                entered.recv().unwrap();
+                record_publish(&path, "moss:blog", landed("https://blog.mosspub.page")).unwrap();
+                let _ = finished.send(());
+            }
+        });
+        update_deployment_state(&path, |state| {
+            inside.send(()).unwrap();
+            // Only a publish that does not wait for this write can finish here.
+            let _ = publish_done.recv_timeout(std::time::Duration::from_millis(500));
+            state.onion_name = Some("blog".into());
+        })
+        .unwrap();
+        publish.join().unwrap();
+        let state = crate::build::site_config::read_deployment_state(&path).unwrap();
+        assert_eq!(state.onion_name.as_deref(), Some("blog"));
+        assert_eq!(state.targets["moss:blog"].last_deployment_url.as_deref(), Some("https://blog.mosspub.page"));
+    }
+
+    #[test]
+    fn a_check_that_ends_after_a_second_publish_leaves_its_record_alone() {
+        let dir = vault_with_state("");
+        let path = dir.path().to_str().unwrap();
+        for (url, build) in [("https://old.mosspub.page", "g1"), ("https://blog.mosspub.page", "g2")] {
+            record_publish(path, "moss:blog", PublishOutcome { generation_id: Some(build.into()), ..landed(url) }).unwrap();
+        }
+        record_verified(path, "moss:blog", "g1").unwrap();
+        let record = crate::build::site_config::read_deployment_state(path).unwrap().targets["moss:blog"].clone();
+        assert_eq!(record.last_deployed_generation_id.as_deref(), Some("g2"));
+        assert_eq!(record.last_deployment_url.as_deref(), Some("https://blog.mosspub.page"));
+        assert!(record.last_deployment_at.is_some());
+        assert_eq!(record.last_verified_generation.as_deref(), Some("g1"));
+    }
+
+    #[test]
+    fn a_check_records_no_publish_where_none_is_recorded() {
+        let dir = vault_with_state("");
+        let path = dir.path().to_str().unwrap();
+        record_verified(path, "moss:blog", "g1").unwrap();
+        assert!(crate::build::site_config::read_deployment_state(path).unwrap().targets.is_empty());
+    }
+
+    #[test]
+    fn a_build_found_live_fills_in_only_what_its_record_lost() {
+        let dir = vault_with_state("[deployment.targets.\"moss:blog\"]\nlast_deployed_generation_id = \"g1\"\n");
+        let path = dir.path().to_str().unwrap();
+        let record = || crate::build::site_config::read_deployment_state(path).unwrap().targets["moss:blog"].clone();
+        record_live_build(path, "moss:blog", "g1", "https://blog.mosspub.page").unwrap();
+        assert_eq!(record().last_deployment_url.as_deref(), Some("https://blog.mosspub.page"));
+        assert!(record().last_deployment_at.is_some());
+
+        record_publish(path, "moss:blog", landed("https://first.mosspub.page")).unwrap();
+        record_live_build(path, "moss:blog", "g2", "https://blog.mosspub.page").unwrap();
+        assert_eq!(record().last_deployed_generation_id.as_deref(), Some("g2"));
+        assert_eq!(record().last_deployment_url.as_deref(), Some("https://first.mosspub.page"));
+        assert_eq!(record().last_deployment_at.as_deref(), Some("2026-12-04T00:00:00Z"));
+    }
+
     /// Sign in, publish to moss, publish again: the second one asks nothing.
     #[test]
     fn the_publish_that_lands_on_moss_chooses_moss_and_the_sign_in_does_not() {
@@ -477,7 +569,7 @@ mod schema_version_tests {
     fn a_build_found_live_on_moss_is_a_publish_to_moss() {
         let dir = vault_with_state("[deployment]\nsite_id = \"blog\"\n");
         let path = dir.path().to_str().unwrap();
-        record_live_build(path, "moss:blog", "g1").unwrap();
+        record_live_build(path, "moss:blog", "g1", "https://blog.mosspub.page").unwrap();
         assert_eq!(method(path).as_deref(), Some("moss"));
     }
 

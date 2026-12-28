@@ -35,6 +35,12 @@ export interface CompositionCounts {
    */
   flatRemove: number;
   /**
+   * Classified mode: new or changed outputs with no page behind them (a
+   * published setting, a replaced picture, the feed). Not drawn, like
+   * `removedAssets`, but a publish whose only effect is one is not empty.
+   */
+  assets: number;
+  /**
    * Classified mode: outputs that vanished with no page behind them (a dropped
    * image variant, an orphaned OG card). Not drawn — assets never enter the
    * verb split, or 1,847 of them would bury the one real edit — but a publish

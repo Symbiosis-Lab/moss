@@ -477,6 +477,31 @@ pub(crate) fn apply(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_listing_plugin_gets_identical_choices_and_addresses_from_both_spellings() {
+        let payload = |source: &str| {
+            let cfg = crate::config::ConfigFile::parse(source).unwrap();
+            let (fields, warnings) = cfg.field_decls();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            let mut pages = [ParsedDocument {
+                url_path: "notes/one/index.html".into(),
+                author: vec!["Ada".into()],
+                ..Default::default()
+            }];
+            let kinds = crate::build::terms::term_kinds(&cfg, "en");
+            let index = crate::build::terms::derive_terms(&mut pages, kinds);
+            let terms = term_addresses(&[&pages[0]], &index, &[]);
+            let fields = declarations(&fields, "en");
+            assert!(terms["people"].contains_key("Ada"));
+            assert!(fields.contains_key("stage"));
+            serde_json::to_vec(&(terms, fields)).unwrap()
+        };
+        assert_eq!(
+            payload("[terms.people]\nfields=['author','editor']\n[fields.stage]\ntype='choice'\nof={open='Open'}"),
+            payload("[types.people]\nproperties=['author','editor']\n[properties.stage]\ntype='choice'\nof={open='Open'}"),
+        );
+    }
+
     fn segs(path: &str) -> Vec<String> {
         path.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect()
     }

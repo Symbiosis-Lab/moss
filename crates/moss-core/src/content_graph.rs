@@ -16,11 +16,13 @@ use crate::path_ext::path_extension;
 // Path normalization helpers
 // ---------------------------------------------------------------------------
 
-/// NFC-normalize, lowercase and trim one path component: the key a file
+/// Trim, lowercase and NFC-normalize one path component: the key a file
 /// name and a link to it are compared by. Outer spaces are trimmed because a
 /// link never carries them, so `  Notes.md` must still answer `[[Notes]]`.
+/// NFC comes last because some capitals join their mark into one character
+/// only in lower case.
 pub fn normalize_component(s: &str) -> String {
-    s.trim().nfc().collect::<String>().to_lowercase()
+    s.trim().to_lowercase().nfc().collect()
 }
 
 /// NFC-normalize and lowercase every component of a `/`-separated path.
@@ -122,7 +124,7 @@ fn page_preference_score(ref_ext: Option<&str>, candidate: &str) -> (u8, usize) 
 /// This is used as a tiebreaker in [`ContentGraph::resolve_path`] so that
 /// `![[footer]]` from `zh-hans/about.md` picks `zh-hans/footer.md` over a
 /// root-level `footer.md`, and conversely root sources prefer root candidates.
-fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
+pub(crate) fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
     let cand_lang = crate::home::lang_tree_prefix(candidate);
     match (from_lang, cand_lang) {
         (Some(f), Some(c)) if f.eq_ignore_ascii_case(c) => 1,
@@ -456,11 +458,20 @@ impl ContentGraph {
     }
 
     fn stem_of_unrecorded(&self, reference: &str) -> Vec<String> {
-        let stem = normalize_component(filename_stem(&normalize_path(reference)));
         let mut found: Vec<String> =
-            self.filename_index.get(&stem).into_iter().flatten().map(|&i| self.files[i].clone()).collect();
+            self.filename_index.get(filename_stem(&normalize_path(reference))).into_iter().flatten().flat_map(|&i| {
+                self.case_twins.get(&self.normalized[i]).map_or_else(
+                    || std::slice::from_ref(&self.files[i]), Vec::as_slice)
+            }).cloned().collect();
         found.sort();
         found
+    }
+
+    /// Whether the site has a folder with this normalized name at its root.
+    pub(crate) fn has_top_dir(&self, name: &str) -> bool {
+        let answer = self.top_dirs.contains(name);
+        note(|| GraphRead::TopDir { name: name.to_owned(), answer });
+        answer
     }
 
     /// The page at the normalized path `key` plus a page extension, `.md` first.
@@ -492,6 +503,15 @@ impl ContentGraph {
             Some(exact) => (exact.clone(), true),
             None => (self.files[idx].clone(), false),
         }
+    }
+
+    /// The one of these pages nearest to `from`, by the ranking a name search uses.
+    pub(crate) fn nearest_page(&self, pages: &[String], from: &str) -> Option<String> {
+        let candidates: Vec<usize> =
+            pages.iter().filter_map(|page| self.path_index.get(&normalize_path(page)).copied()).collect();
+        let norm_from = normalize_path(from);
+        let from_lang = crate::home::lang_tree_prefix(&norm_from);
+        self.nearest(&candidates, None, &norm_from, from_lang, &mut Vec::new()).map(|i| self.files[i].clone())
     }
 
     /// The nearest of several same-named files to the page `norm_from`: a file
@@ -575,7 +595,7 @@ impl ContentGraph {
         }
         let candidates: Vec<usize> = self
             .filename_index
-            .get(&normalize_component(name))?
+            .get(*name)?
             .iter()
             .copied()
             .filter(|&i| dir_components(&self.normalized[i]).as_slice() == dir)
@@ -696,12 +716,12 @@ impl ContentGraph {
         // Skip stem matching when the reference is a multi-component path with an
         // index stem — falling back to just "index" would match every index.md in
         // the vault and return an arbitrary wrong result.
-        let ref_stem = normalize_component(filename_stem(&norm_ref));
-        let skip_stem = norm_ref.contains('/') && crate::home::is_index_stem(&ref_stem);
+        let ref_stem = filename_stem(&norm_ref);
+        let skip_stem = norm_ref.contains('/') && crate::home::is_index_stem(ref_stem);
         // A target that names an extension only names a file with it: `chart.png`
         // is never the page `chart.md`, nor `logo.png` the file `logo.svg`.
         if !skip_stem {
-            if let Some(candidates) = self.filename_index.get(&ref_stem) {
+            if let Some(candidates) = self.filename_index.get(ref_stem) {
                 let candidates: Vec<usize> = candidates
                     .iter()
                     .copied()
@@ -900,6 +920,7 @@ pub enum GraphRead {
     Resolve { reference: String, from: String, answer: Option<PathResolution> },
     StemOf { reference: String, answer: Vec<String> },
     Contains { path: String, answer: bool },
+    TopDir { name: String, answer: bool },
 }
 
 impl GraphRead {
@@ -909,6 +930,7 @@ impl GraphRead {
             Self::Resolve { reference, from, answer } => graph.resolve_unrecorded(reference, from) == *answer,
             Self::StemOf { reference, answer } => graph.stem_of_unrecorded(reference) == *answer,
             Self::Contains { path, answer } => graph.contains_unrecorded(path) == *answer,
+            Self::TopDir { name, answer } => graph.top_dirs.contains(name) == *answer,
         }
     }
 

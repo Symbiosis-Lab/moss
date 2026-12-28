@@ -10,6 +10,8 @@
  * `?secret=held` holds Connect's answer until the spec calls `__mossSecretRelease()`,
  * `?secret=refused` has the service refuse it, `?secret=pattern` moss refuse its form,
  * `?secret=status-fails` the status read fail, and `?secret=connected` start connected.
+ * `?live` has the plugin's service apply some settings as they are saved; the spec sets what it answers on
+ * `__mossLive`, and `__mossFileChanged()` tells the page the settings file changed.
  */
 (globalThis as unknown as { __TAURI__: { core: unknown } }).__TAURI__ = { core: {} };
 
@@ -18,6 +20,8 @@ import { AddedLines } from '../../../../app/settings/sections/plugin-catalog/lin
 import { SettingsTabs } from '../../../../app/settings/settings-tabs';
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { PluginConfigInfo } from '../../../../app/bindings';
+import { host } from '@symbiosis-lab/moss-ui/ui/host';
+import { listen, __fireTauriEvent } from './tauri-stub/event';
 import fixture from './fixtures/booking-site-settings.json';
 // Registry manifests and SVGs, captured; no fabricated login capability.
 import accounts from './fixtures/plugin-accounts.json';
@@ -44,6 +48,18 @@ const secretMode = params.get('secret');
   if (secretMode === 'status-fails') g.__mossSecretStatusFails = 'Cannot reach the booking service';
 }
 
+// The engine's events over the stubbed bus; nothing else of the desktop host is read here.
+host.engine = {
+  ...host.engine,
+  on: (channel, handler) => listen(channel, (e) => handler((e as { payload: never }).payload)),
+};
+
+const live = params.has('live') ? { keys: ['timezone', 'open', 'start_every', 'notice_hours', 'horizon_days'] } : null;
+(globalThis as { __mossFileChanged?: () => void }).__mossFileChanged = () =>
+  __fireTauriEvent('moss-event', { kind: 'SourceContentChanged', payload: { paths: ['.moss/config.toml'] } });
+// The booking plugin has its time zone typed, so the live variant does too.
+const settings = live ? fixture.site_settings.settings.map((f) => (f.key === 'timezone' ? { ...f, format: undefined } : f)) : fixture.site_settings.settings;
+
 let config = {
   plugin_id: 'booking',
   plugin_name: fixture.plugin_name,
@@ -53,7 +69,7 @@ let config = {
   login_capable: false,
   runs_binaries: [],
   runs_any_binary: false,
-  site_settings: { ...fixture.site_settings, secrets: [CALENDAR] },
+  site_settings: { ...fixture.site_settings, settings, secrets: [CALENDAR], live },
   translations: fixture.translations,
 } as unknown as PluginConfigInfo;
 

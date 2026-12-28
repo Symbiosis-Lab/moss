@@ -78,3 +78,90 @@ async fn a_ghost_image_missing_from_the_export_is_fetched_from_the_own_site_only
         assert_eq!(result.report.first().is_some_and(|l| l == "127.0.0.1 is on your network."), given, "{:?}", result.report);
     }
 }
+
+#[tokio::test]
+async fn ghost_preview_waits_for_the_ledger_and_honours_cancellation_before_design() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    crate::system::seed_app_version("0.15.23");
+    let mut site = test_server().await;
+    let home = site.mock("GET", "/").expect(0).create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let bundle = tmp.path().join("bundle");
+    std::fs::create_dir(&bundle).unwrap();
+    std::fs::write(bundle.join("site.json"), serde_json::json!({"url": site.url()}).to_string()).unwrap();
+    let post = serde_json::json!({"id":"one","uuid":"00000000-0000-4000-8000-000000000001","slug":"one","type":"post","status":"published","visibility":"public","html":"<p>Words</p>","title":"One"});
+    std::fs::write(bundle.join("export.json"), serde_json::json!({"db":[{"data":{"posts":[post]}}]}).to_string()).unwrap();
+
+    for stage in ["parse", "broken-ledger", "before-design"] {
+        let out = tmp.path().join(stage);
+        std::fs::create_dir(&out).unwrap();
+        let ledger = out.join(crate::build::feeds::import_addresses::PATH);
+        if stage == "broken-ledger" {
+            std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+            std::fs::write(&ledger, "invalid").unwrap();
+        }
+        let options = ImportOptions { capture_ghost_design: true, ..Default::default() };
+        let cancel = options.cancel.clone();
+        let ready = AtomicUsize::new(0);
+        let result = import_source_in(&mut ImportSession::default(), bundle.to_str().unwrap(), &out, options, &|tick| {
+            if tick.complete {
+                ready.fetch_add(1, Ordering::SeqCst);
+                assert!(out.join("index.md").is_file());
+                assert!(std::fs::read_to_string(&ledger).unwrap().contains("00000000-0000-4000-8000-000000000001"));
+                assert!(tick.current_url.is_none());
+                cancel.cancel();
+            } else if stage == "parse" {
+                assert_eq!((tick.pages_scraped, tick.pages_total), (1, Some(1)));
+                cancel.cancel();
+            }
+        }).await;
+        assert!(result.is_err());
+        assert_eq!(ready.load(Ordering::SeqCst), usize::from(stage == "before-design"));
+        if stage == "parse" {
+            assert!(!ledger.exists() && !out.join("index.md").exists());
+        }
+    }
+    home.assert_async().await;
+}
+
+#[tokio::test]
+async fn ghost_stop_during_stylesheet_download_keeps_only_the_committed_batch() {
+    use std::sync::Mutex;
+    use std::time::Duration;
+    crate::system::seed_app_version("0.15.23");
+    let mut site = test_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let bundle = tmp.path().join("bundle");
+    let out = tmp.path().join("out");
+    std::fs::create_dir(&bundle).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(bundle.join("site.json"), serde_json::json!({"url":site.url()}).to_string()).unwrap();
+    std::fs::write(bundle.join("export.json"), r#"{"db":[{"data":{"posts":[],"settings":[{"key":"title","value":"Import"}]}}]}"#).unwrap();
+    let home = site.mock("GET", "/").with_header("content-type", "text/html")
+        .with_body(r#"<html><head><link rel="stylesheet" href="/design.css"></head><body><footer>Site footer</footer></body></html>"#)
+        .create_async().await;
+    let options = ImportOptions { capture_ghost_design: true, ..Default::default() };
+    let cancel = options.cancel.clone();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let css = site.mock("GET", "/design.css").with_header("content-type", "text/css")
+        .with_chunked_body(move |stream| {
+            cancel.cancel();
+            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            stream.write_all(b"body {color:#224466}")
+        }).create_async().await;
+    let index = out.join("index.md");
+    let committed = Mutex::new(None);
+    let mut session = ImportSession::default();
+    let progress = |tick: crate::vault::import::scrape::run::ScrapeProgress| {
+        if tick.complete { *committed.lock().unwrap() = Some(std::fs::read(&index).unwrap()); }
+    };
+    let import = import_source_in(&mut session, bundle.to_str().unwrap(), &out, options, &progress);
+    let result = tokio::time::timeout(Duration::from_secs(4), import).await;
+    let _ = resume.send(());
+    assert_eq!(result.unwrap().err().as_deref(), Some("Import cancelled."));
+    home.assert_async().await;
+    css.assert_async().await;
+    assert_eq!(std::fs::read(index).unwrap(), committed.into_inner().unwrap().unwrap());
+    assert!(!out.join(".moss/theme/style.css").exists());
+}

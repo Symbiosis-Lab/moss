@@ -874,7 +874,7 @@ mod dry_run_tests {
         /// page and a record of a publish that served it at `legacy/`. The hosting
         /// server says the key owns the site, which has never published.
         async fn new(lost_page: bool) -> Self {
-            Self::answered_by(lost_page, StandIn::json(200, r#"{"generation_id":null,"deployed_at":null}"#).await)
+            Self::answered_by(lost_page, StandIn::json(200, r#"{"generation_id":null,"deployed_at":null,"files":{}}"#).await)
         }
 
         fn answered_by(lost_page: bool, seta: StandIn) -> Self {
@@ -1299,7 +1299,7 @@ mod dry_run_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_server_serving_an_older_build_is_not_reported_as_nothing_to_upload() {
         // Deployed before this folder's record was published.
-        let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"older","deployed_at":1789030800}"#).await);
+        let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"older","deployed_at":1789030800,"files":{}}"#).await);
         let site = fx.dir.path().join("_site");
         std::fs::create_dir_all(&site).unwrap();
         std::fs::write(site.join("index.html"), "<p>hi</p>").unwrap();
@@ -1501,13 +1501,55 @@ mod dry_run_tests {
         assert!(unreached_reason(&dry).contains("boom"), "{dry:?}");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prebuilt_names_live_service_and_members_files_before_any_write() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let seta = StandIn::new(200, &[("content-type", "application/json")], |_, path| {
+            if path.ends_with("/manifest") {
+                r#"{"files":{".moss-email/welcome.en.json":"a",".moss-lists/news.json":"b","_gated/index.html":"c","old.html":"d"}}"#.into()
+            } else {
+                r#"{"generation_id":"live","deployed_at":1789030800}"#.into()
+            }
+        }).await;
+        let fx = Fixture::answered_by(false, seta);
+        let dry = prebuilt_dry_run(&fx).await;
+        let refusal = dry.refusal.unwrap();
+        assert!(refusal.text.contains(".moss-email/welcome.en.json, .moss-lists/news.json, _gated/index.html"));
+        assert!(!refusal.text.contains("old.html"));
+
+        let route = DeployRoute::Prebuilt { dir: fx.dir.path().join("_site") };
+        let flags = DeployFlags { accept_removals: true, overwrite_newer: true, ..DeployFlags::default() };
+        let error = fx.run_on(&route, flags).await.err().expect("a prebuilt publish cannot remove these files");
+        assert_eq!(error, refusal.text);
+        assert!(fx.requests().iter().all(|r| r.starts_with("GET ")));
+    }
+
+    /// An unread list of live files is not a removal: the dry run says the
+    /// check is not complete, and the publish sends nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prebuilt_whose_live_files_cannot_be_read_neither_passes_nor_publishes() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let seta = StandIn::new(200, &[("content-type", "application/json")], |_, path| {
+            if path.ends_with("/manifest") { "boom".into() } else { r#"{"generation_id":"live","deployed_at":1789030800}"#.into() }
+        }).await;
+        let fx = Fixture::answered_by(false, seta);
+        let dry = prebuilt_dry_run(&fx).await;
+        unreached_reason(&dry);
+
+        let route = DeployRoute::Prebuilt { dir: fx.dir.path().join("_site") };
+        let flags = DeployFlags { overwrite_newer: true, ..DeployFlags::default() };
+        assert!(fx.run_on(&route, flags).await.is_err());
+        assert!(fx.requests().iter().all(|r| r.starts_with("GET ")));
+    }
+
     /// A prebuilt folder is described from the files on disk, not refused.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_dry_run_of_a_prebuilt_folder_describes_it_and_uploads_nothing() {
         let fx = Fixture::new(true).await;
         let dry = prebuilt_dry_run(&fx).await;
         assert!(dry.prebuilt && dry.refusal.is_some(), "{dry:?}");
-        assert_eq!(fx.requests(), [GENERATION], "one read, no upload");
+        assert_eq!(dry.owner, answered(crate::deploy::dry_run::SiteAccess::Authorized));
+        assert_eq!(fx.requests(), [GENERATION, "GET /api/sites/dry-test/manifest"], "two reads, no upload");
     }
 
     /// The plugin route reads the same gate: refused without the flag, and
@@ -1710,7 +1752,7 @@ mod email_wiring_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_unchanged_deploy_is_one_request() {
+    async fn an_unchanged_prebuilt_deploy_is_one_read_and_one_open() {
         let seta = Seta::start(1, "verified").await;
         let folder = Folder::new(&seta);
         std::fs::write(folder.dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"my-site\"\n").unwrap();
@@ -1721,7 +1763,11 @@ mod email_wiring_tests {
 
         assert!(result.is_ok(), "{result:?}");
         let log: Vec<String> = seta.log.lock().unwrap().iter().map(|(line, _)| line.clone()).collect();
-        assert_eq!(log, ["POST /api/sites/my-site/deploys"], "an already-live generation is answered by its open alone");
+        assert_eq!(
+            log,
+            ["GET /api/sites/my-site/manifest", "POST /api/sites/my-site/deploys"],
+            "after the check for files only the host holds, the open alone answers an already-live generation"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

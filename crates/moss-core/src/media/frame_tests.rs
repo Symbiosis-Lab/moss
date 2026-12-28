@@ -62,6 +62,7 @@ fn every_frame_view_vector_is_what_the_position_answers() {
         let note = &r["note"];
         assert!((framed.x - want[0].as_f64().unwrap()).abs() < 1e-9, "{note}: x was {}", framed.x);
         assert!((framed.y - want[1].as_f64().unwrap()).abs() < 1e-9, "{note}: y was {}", framed.y);
+        assert_eq!(framed.cut, r["cut"].as_bool().unwrap(), "{note}: cut");
     }
 }
 
@@ -101,4 +102,15 @@ fn an_area_is_written_as_its_centre_and_only_under_cover() {
     assert_eq!(parse_media_attrs("cover focus:10%,20%,30%,40%").to_inline_style().as_deref(), Some("object-fit:cover;--moss-at:25% 40%"));
     assert_eq!(parse_media_attrs("whole focus:10%,20%,30%,40%").to_inline_style().as_deref(), Some("object-fit:contain"));
     assert_eq!(parse_media_attrs("focus:20%,62%").to_inline_style().as_deref(), Some("object-position:20% 62%"));
+}
+
+#[test]
+fn frame_area_answers_each_ratio_in_order() {
+    let area = Area::new(35, 30, 30, 40).unwrap();
+    let portrait = 658.0 / 900.0;
+    let framed = frame_area(area, portrait, &[FrameKind::HeroDesktop.ratio(portrait), 1.0, portrait]);
+    assert_eq!(framed.len(), 3);
+    assert!(framed[0].cut, "a portrait's area is cut by the wide hero");
+    assert!(!framed[1].cut, "the square keeps 73% of the width and all of the height");
+    assert_eq!((framed[2].x, framed[2].y, framed[2].cut), (50.0, 50.0, false), "its own shape shows it whole");
 }

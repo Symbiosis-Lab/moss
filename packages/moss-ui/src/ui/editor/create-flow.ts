@@ -140,26 +140,16 @@ interface CreateSession {
 export interface CreateFlowTree {
   createAnchor: { path: string; isDir: boolean } | null;
   refreshAndRender(): Promise<void>;
-  revealNewFile(filePath: string): void;
   startCreate(folderPath: string, type: 'file' | 'folder', opts?: { templateId?: string }): Promise<void>;
 }
 
-/**
- * The one owner of the reveal-then-open sequence every "a new entry now exists
- * at `rel`" flow needs: rebuild tree rows from disk, re-anchor the breadcrumb +
- * select the new row (revealNewFile, NOT highlight — see its doc comment), then
- * await the same open action the file-tree inline create enters. Completion
- * means the editor has opened the file, rather than an event merely dispatched. Shared by `newPage`, the create-home
- * flow in editor-main, and template instantiation — previously independent
- * copies of this exact three-call sequence.
- */
+/** Refresh and anchor without expanding folders. Only a successful open selects the new file. */
 export async function revealAndOpenNewEntry(
-  tree: Pick<CreateFlowTree, 'refreshAndRender' | 'revealNewFile'> | null | undefined,
+  tree: Pick<CreateFlowTree, 'refreshAndRender'> | null | undefined,
   rel: string,
   open: (relativePath: string) => Promise<void>,
 ): Promise<void> {
   await tree?.refreshAndRender();
-  tree?.revealNewFile(rel);
   await open(rel);
 }
 
@@ -287,8 +277,7 @@ export class CreateFlow {
 
   // ── Destination ──────────────────────────────────────────────────────────
 
-  /** The create destination derived from the tree's breadcrumb anchor.
-   *  `activePath` is frozen display state — read via the anchor, never written. */
+  /** The folder a new page goes in, from the tree's `createAnchor`. */
   private currentTarget(): { dir: string; dirName: string } {
     const anchor = this.deps.fileTree()?.createAnchor ?? null;
     const dir = anchor ? resolveCreateTarget(anchor.path, anchor.isDir) : PROJECT_ROOT_REL;

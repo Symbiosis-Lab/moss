@@ -201,6 +201,7 @@ fn fetch_with_validated_redirects(
 /// client, so a refusal anywhere reaches one report.
 #[derive(Clone, Debug)]
 pub(crate) struct Client {
+    pub(crate) cancel: tokio_util::sync::CancellationToken,
     user_agent: String,
     own: Option<OwnSite>,
     refused: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
@@ -277,11 +278,15 @@ impl Client {
             }
             Some(OwnSite { host: u.host_str()?.to_string(), port: site_port(u.port()), addrs })
         });
-        Self { user_agent: super::service::default_user_agent(), own, refused: Default::default() }
+        Self { user_agent: super::service::default_user_agent(), own, refused: Default::default(), cancel: Default::default() }
     }
 
     pub(crate) fn no_own_site() -> Self {
         Self::new(None)
+    }
+
+    pub(crate) fn check_cancelled(&self) -> Result<(), String> {
+        if self.cancel.is_cancelled() { Err("Import cancelled.".into()) } else { Ok(()) }
     }
 
     pub(crate) fn user_agent(&self) -> &str {
@@ -679,6 +684,7 @@ fn call_with_retry_n(
             let delay = retry_after.take().unwrap_or_else(|| BACKOFF_BASE * 2u32.pow(attempt - 1));
             std::thread::sleep(delay);
         }
+        client.check_cancelled().map_err(FetchError::message)?;
         // Proxy-aware like every other moss HTTP client (system::proxy):
         // a direct connect times out on hosts only reachable via proxy.
         let agent = agent_for(agent_builder(url, timeout), client);
@@ -1045,6 +1051,8 @@ async fn download_to(
             .then(|| image::guess_format(&bytes).ok()).flatten().map(|format| format.to_mime_type());
         let filename = name(&url_clone, &assets_dir, sniffed.unwrap_or(&content_type));
 
+        // The blocking HTTP read can finish after its caller has stopped the import.
+        client.check_cancelled().map_err(FetchError::message)?;
         // Made with its first file: an import with no media leaves no empty folder.
         fs::create_dir_all(&assets_dir)
             .map_err(|e| FetchError::message(format!("Failed to create assets directory: {e}")))?;

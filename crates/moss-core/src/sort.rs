@@ -249,26 +249,34 @@ pub fn order_match_name<'a>(is_folder: bool, source_path: Option<&'a str>, url_p
 /// as undated. A direct child is a page or a subfolder's home one level
 /// below the folder; the root's home (`index.html`) holds the top level.
 pub fn direct_children_sorts<D: SortableDoc>(docs: &[D]) -> Vec<(usize, ResolvedSort, Vec<&D>)> {
-    let is_home = |url: &str| url == "index.html" || url.ends_with("/index.html");
+    // A pretty address makes every page a folder home, so comparing each home
+    // with each doc would cost the square of the site's size.
+    let mut by_folder: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    for (i, d) in docs.iter().enumerate() {
+        let url = d.url_path();
+        for (folder, below) in std::iter::once(("", url)).chain(url.match_indices('/').filter_map(|(slash, _)| url.split_at_checked(slash + 1))) {
+            let name = below.trim_end_matches("/index.html").trim_end_matches('/');
+            if !name.is_empty() && !name.contains('/') {
+                by_folder.entry(folder).or_default().push(i);
+            }
+        }
+    }
     docs.iter()
         .enumerate()
-        .filter(|(_, d)| is_home(d.url_path()))
-        .map(|(fi, folder)| {
-            let prefix = folder.url_path().trim_end_matches("index.html");
-            let children: Vec<&D> = docs
-                .iter()
-                .enumerate()
-                .filter(|&(i, d)| {
-                    i != fi
-                        && d.url_path().strip_prefix(prefix).is_some_and(|rem| {
-                            let name = rem.trim_end_matches("/index.html").trim_end_matches('/');
-                            !name.is_empty() && !name.contains('/')
-                        })
-                })
-                .map(|(_, d)| d)
+        .filter_map(|(fi, folder)| {
+            let url = folder.url_path();
+            if url != "index.html" && !url.ends_with("/index.html") {
+                return None;
+            }
+            let children: Vec<&D> = by_folder
+                .get(url.trim_end_matches("index.html"))
+                .into_iter()
+                .flatten()
+                .filter(|&&i| i != fi)
+                .map(|&i| &docs[i])
                 .collect();
             let (resolved, undated) = resolve_folder_sort_with_undated(folder, &children);
-            (fi, resolved, undated)
+            Some((fi, resolved, undated))
         })
         .collect()
 }
@@ -1029,5 +1037,49 @@ mod cmp_labels_tests {
     #[test]
     fn han_is_not_yet_collated_by_stroke_count() {
         assert_eq!(cmp_labels("丘", "于"), Ordering::Less);
+    }
+}
+
+#[cfg(test)]
+mod direct_children_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A doc that counts how often its address is asked for.
+    struct Counted<'a> { url: String, date: Option<&'static str>, asked: &'a Cell<usize> }
+    impl SortableDoc for Counted<'_> {
+        fn url_path(&self) -> &str { self.asked.set(self.asked.get() + 1); &self.url }
+        fn date(&self) -> Option<&str> { self.date }
+        fn order(&self) -> Option<i32> { None }
+        fn declared_sort(&self) -> Option<&SortField> { None }
+        fn clean_stem(&self) -> &str { &self.url }
+    }
+
+    #[test]
+    fn finding_every_folders_children_grows_with_the_site_not_its_square() {
+        let asked = Cell::new(0);
+        let docs: Vec<_> = (0..500).map(|i| Counted { url: format!("notes/page-{i}/index.html"), date: None, asked: &asked }).collect();
+        assert_eq!(direct_children_sorts(&docs).len(), docs.len());
+        assert!(asked.get() <= docs.len() * 10, "{} looks at {} pages", asked.get(), docs.len());
+    }
+
+    /// Only undated children are reported beside dated ones, so one dated child
+    /// per folder makes the rest of its children visible.
+    #[test]
+    fn a_folders_children_are_the_pages_and_homes_one_level_below() {
+        let asked = Cell::new(0);
+        let doc = |url: &str, date| Counted { url: url.into(), date, asked: &asked };
+        let docs = [
+            doc("index.html", None), doc("a/index.html", None), doc("top.html", Some("2025-01-01")),
+            doc("a/dated.html", Some("2025-01-01")), doc("a/flat.html", None), doc("a/sub/index.html", None),
+            doc("a/sub/deep.html", None), doc("ab/index.html", None), doc("文/index.html", None), doc("文/頁/index.html", None),
+        ];
+        let undated = |home: &str| -> Vec<&str> {
+            let (_, _, undated) = direct_children_sorts(&docs).into_iter().find(|(i, ..)| docs[*i].url_path() == home).unwrap();
+            undated.into_iter().map(|d| d.url.as_str()).collect()
+        };
+        assert_eq!(undated("index.html"), ["a/index.html", "ab/index.html", "文/index.html"]);
+        assert_eq!(undated("a/index.html"), ["a/flat.html", "a/sub/index.html"]);
+        assert_eq!(undated("a/sub/index.html"), [""; 0]);
     }
 }

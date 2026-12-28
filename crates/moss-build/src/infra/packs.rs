@@ -7,9 +7,8 @@
 //! cache. Every read is checked against the sha256 compiled in here; a file
 //! that fails the check is an error, never used.
 //!
-//! Until releases attach the pack files, the lookup ends in a copy compiled
-//! into the binary, so a binary installed without them still works. That copy
-//! and its `include_bytes!` go in the same change that ships the files.
+//! The Mac bundle ships one copy in Resources for both architectures.
+//! Standalone binaries retain an embedded fallback.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -23,6 +22,7 @@ pub enum Pack {
     InterBold,
     Hls,
     IcuSegmenter,
+    KatexFonts,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
@@ -32,9 +32,10 @@ static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
 static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
 static HLS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/js/video/hls.js.br"));
 static ICU_SEGMENTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icu/segmenter.postcard.br"));
+static KATEX_FONTS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/katex/katex-fonts.tar.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 6] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter];
+    pub const ALL: [Pack; 7] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter, Pack::KatexFonts];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -44,6 +45,7 @@ impl Pack {
             Pack::InterBold => "inter-bold",
             Pack::Hls => "hls",
             Pack::IcuSegmenter => "icu-segmenter",
+            Pack::KatexFonts => "katex-fonts",
         }
     }
 
@@ -55,6 +57,7 @@ impl Pack {
             Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
             Pack::Hls => "streaming videos",
             Pack::IcuSegmenter => "word breaks for Chinese and Japanese search",
+            Pack::KatexFonts => "equations",
         }
     }
 
@@ -67,6 +70,7 @@ impl Pack {
             Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
             Pack::Hls => "9e755dafd66a88393e3fab6dcdb4f929c0a98dff7737bb2ab103c5ead14f30d9",
             Pack::IcuSegmenter => "62229095ba7af2b8a8cd748f2169d2ab38903e9d1a0efe68eb669cdeedf33fa4",
+            Pack::KatexFonts => "97fb4e79ed84239c300f63f106cb06c59adbd5ceec0624492790d2ae128e6f17",
         }
     }
 
@@ -84,10 +88,12 @@ impl Pack {
             Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
             Pack::Hls => "src/assets/js/video/hls.js.br",
             Pack::IcuSegmenter => "data/icu/segmenter.postcard.br",
+            Pack::KatexFonts => "data/katex/katex-fonts.tar.br",
         }
     }
 
-    fn embedded(self) -> &'static [u8] {
+    /// The desktop bundler stages these exact bytes before signing.
+    pub fn embedded(self) -> &'static [u8] {
         match self {
             Pack::PlaceMap => PLACE_MAP,
             Pack::Pele => PELE,
@@ -95,6 +101,7 @@ impl Pack {
             Pack::InterBold => INTER_BOLD,
             Pack::Hls => HLS,
             Pack::IcuSegmenter => ICU_SEGMENTER,
+            Pack::KatexFonts => KATEX_FONTS,
         }
     }
 }
@@ -136,7 +143,8 @@ pub fn get(pack: Pack) -> Result<&'static [u8], PackError> {
     if let Some(bytes) = cell.get() {
         return Ok(bytes);
     }
-    let bytes = load(pack, &candidates(pack), true)?;
+    let embedded = !cfg!(target_os = "macos") || option_env!("MOSS_MAC_PACK_DIR").is_none();
+    let bytes = load(pack, &candidates(pack, std::env::current_exe().ok()), embedded)?;
     Ok(cell.get_or_init(|| bytes))
 }
 
@@ -157,12 +165,15 @@ fn pack_dir() -> Option<PathBuf> {
 }
 
 /// The files that may hold the pack, in the order they are tried.
-fn candidates(pack: Pack) -> Vec<PathBuf> {
+/// `exe` is the path moss was started by.
+fn candidates(pack: Pack, exe: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = pack_dir() {
         dirs.push(dir);
     }
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    // macOS reports a linked moss by the link's path; the packs sit beside the binary.
+    let exe = exe.map(|exe| exe.canonicalize().unwrap_or(exe));
+    if let Some(exe_dir) = exe.and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // The CLI's `share/moss/packs`; a macOS app's `Contents/Resources`; beside the executable on Windows.
         dirs.push(exe_dir.join("../share/moss/packs"));
         dirs.push(exe_dir.join("../Resources/packs"));
@@ -230,6 +241,26 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_moss_finds_the_packs_beside_the_binary() {
+        for (binary, packs) in [("Contents/MacOS/moss", "Contents/Resources/packs"), ("bin/moss", "share/moss/packs")] {
+            let install = tempfile::tempdir().unwrap();
+            let (exe, pack) = (install.path().join(binary), install.path().join(packs).join(Pack::PlaceMap.file_name()));
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(pack.parent().unwrap()).unwrap();
+            std::fs::write(&exe, b"").unwrap();
+            std::fs::write(&pack, Pack::PlaceMap.embedded()).unwrap();
+            let elsewhere = tempfile::tempdir().unwrap();
+            let link = elsewhere.path().join("moss");
+            std::os::unix::fs::symlink(&exe, &link).unwrap();
+
+            let real = Some(pack.canonicalize().unwrap());
+            let files = candidates(Pack::PlaceMap, Some(link));
+            assert!(files.iter().any(|file| file.canonicalize().ok() == real), "{binary}: {files:?}");
+        }
+    }
+
     /// `get` keeps its result per process, so this runs in a child with `MOSS_PACK_DIR` set.
     #[test]
     fn a_damaged_pack_is_read_again_once_replaced() {
@@ -281,7 +312,7 @@ mod tests {
 
     #[test]
     fn every_candidate_is_named_for_the_pack_and_a_debug_build_ends_in_the_source_tree() {
-        let files = candidates(Pack::PlaceMap);
+        let files = candidates(Pack::PlaceMap, std::env::current_exe().ok());
         assert!(files.iter().all(|f| f.ends_with(Pack::PlaceMap.file_name()) || f.ends_with(Pack::PlaceMap.source())));
         assert!(files.last().unwrap().ends_with(Pack::PlaceMap.source()));
     }

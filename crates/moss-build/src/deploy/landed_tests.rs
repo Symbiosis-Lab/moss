@@ -708,7 +708,7 @@ async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndi
     // The hook becomes cancellable a moment after the send reports it started.
     let sent = tokio::time::timeout(wait, async move {
         while !send.is_finished() {
-            manager.cancel_copy("first", true);
+            manager.cancel_copy("first");
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         send.await.unwrap()
@@ -811,7 +811,7 @@ async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
     land(root, &sealed).await;
     // What moss's own publish records: the site's id, and the build it shipped under that site.
     crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
-    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id()).unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id(), "https://blog.mosspub.page").unwrap();
     // The rail reads the build's own map, which the build beside that publish wrote.
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
@@ -840,7 +840,7 @@ async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
     land(root, &published).await;
     crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
     let draft = seal_posts(root, &[("a", "aaaa0001", "B", "Words.")]);
-    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id(), "https://blog.mosspub.page").unwrap();
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
     built.save_linked(&root.join(".moss")).unwrap();
@@ -1066,4 +1066,45 @@ async fn a_page_in_a_guest_folder_is_never_written_and_keeps_its_uid_in_the_reco
     assert_eq!(read(vault.path(), "gifts/a.md"), "A gift\n");
     assert!(read(vault.path(), "posts/b.md").contains("bbccddee"));
     assert!(record.sources.contains_key("gifts/a.md"));
+}
+
+// ── The pages a Live verdict still owes a check ─────────────────────────
+
+/// An edited page is owed a check, stays owed when a later publish changes
+/// only another page, and is settled once that publish was found live.
+#[tokio::test]
+async fn an_edited_page_stays_owed_until_a_publish_is_confirmed() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join(".moss")).unwrap();
+    std::fs::write(tmp.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"site-1\"\n").unwrap();
+    let mp = MossPaths::new(tmp.path());
+    let history = crate::deploy::history::HistoryStore::at(tmp.path().join("history"));
+    let publish = |about: &'static [u8], post: &'static [u8]| {
+        let sealed = sealed(&[("about.md", "about/index.html", "a", about), ("post.md", "post/index.html", "p", post)]);
+        let (mp, history) = (&mp, &history);
+        async move {
+            record_what_is_live(mp, &sealed, TARGET, history).await;
+            published_record::load_for(mp, Some(TARGET)).unwrap()
+        }
+    };
+    let confirm = |record: &PublishedSnapshot| {
+        let mut config = crate::build::site_config::get_domain_config(&tmp.path().to_string_lossy()).unwrap();
+        config.last_verified_generation = Some(record.live_generation_id());
+        crate::vault::deployment_state::save_domain_config(&tmp.path().to_string_lossy(), &config).unwrap();
+    };
+    let owed = || -> Vec<String> {
+        crate::deploy::public_pages::unconfirmed_pages(tmp.path(), "site-1").into_iter().map(|p| p.address).collect()
+    };
+
+    let first = publish(b"about 1", b"post 1").await;
+    assert_eq!(owed(), ["/about/", "/post/"], "nothing to compare a first publish with");
+    confirm(&first);
+    assert!(owed().is_empty());
+
+    publish(b"about 2", b"post 1").await;
+    assert_eq!(owed(), ["/about/"]);
+    let last = publish(b"about 2", b"post 2").await;
+    assert_eq!(owed(), ["/about/", "/post/"], "the unconfirmed edit is not forgotten");
+    confirm(&last);
+    assert!(owed().is_empty());
 }

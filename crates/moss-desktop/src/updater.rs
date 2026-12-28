@@ -47,7 +47,7 @@ pub mod site_requirement;
 pub mod spool;
 pub use network_failure::{classify_network_failure, NetworkFailureClass};
 use line::{line_changed, note_check};
-use proxy::apply_system_proxy;
+use proxy::{apply_system_proxy, updater_endpoint};
 use progress::{percent_of, ProgressThrottle};
 use spool::{invalidate_stale_installer, spool_dir, spool_installer, SpooledInstaller};
 
@@ -367,6 +367,10 @@ async fn run_check(
     app: &tauri::AppHandle,
     path: &str,
 ) -> Result<Option<tauri_plugin_updater::Update>, NetworkFailureClass> {
+    if updater_endpoint(app).is_none() {
+        log::info!("[Update] {path} update check skipped: this build takes no updates");
+        return Ok(None);
+    }
     log::info!("[Update] {path} update check starting...");
     let result = match build_updater(app) {
         Err(e) => {

@@ -11,7 +11,7 @@
  * nav island on every morph (nav-submenu / contents-ruler tests).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMorph } from "../../bridge/__tests__/apply-morph";
+import { mergePage } from "../../bridge/scripted/morph-merge";
 import { initSidenotes } from "../sidenotes";
 import { initSelectionActions } from "../selection-actions";
 
@@ -87,7 +87,7 @@ function fresh(html: string, script: Script): Record<string, number> {
 
 /** Morph to `html` and dispatch what the bridge dispatches. */
 function morph(html: string): void {
-  applyMorph(html);
+  mergePage(new DOMParser().parseFromString(html, "text/html"));
   document.dispatchEvent(new CustomEvent("moss-morph-patched"));
 }
 

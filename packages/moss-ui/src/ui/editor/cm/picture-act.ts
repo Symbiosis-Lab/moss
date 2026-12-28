@@ -9,7 +9,7 @@ import { ViewPlugin, type EditorView } from '@codemirror/view';
 import { extractImageTargets, type ImageTarget } from '@symbiosis-lab/moss-syntax/cm6';
 import type { Bus } from '../../host';
 import { EDITOR_PICTURE_ACT, type PictureAct, type PictureActRequest } from '../session/editor-position';
-import { focusDotEffect } from './focus-point';
+import { openEmbedPopover } from './embed/popover/embed-popover';
 import { isCaptionSegment } from './image-position';
 
 export interface PictureActOptions {
@@ -17,7 +17,7 @@ export interface PictureActOptions {
   /** Replace…, as the reference card does it. */
   replace(view: EditorView, picture: ImageTarget): Promise<void>;
   /** Show the file a reference resolves to in the file list. */
-  reveal(reference: string): Promise<void>;
+  reveal(picture: ImageTarget): Promise<void>;
 }
 
 /** The `picture`th image reference on `line`, in document order. */
@@ -35,7 +35,7 @@ export function pictureOnLine(state: EditorState, line: number, picture: number)
  * document after it) and the caret sits where the words begin, so the width and frame words stay as they were.
  */
 export function descriptionSpan(state: EditorState, picture: ImageTarget): { from: number; to: number; pipe?: number } {
-  const wiki = state.sliceDoc(picture.nodeFrom, picture.nodeFrom + 3) === '![[';
+  const { wiki } = picture;
   const end = picture.nodeTo - (wiki ? 2 : 0);
   const pipe = wiki ? state.sliceDoc(picture.to, end).indexOf('|') : -1;
   if (wiki && pipe < 0) return { from: picture.to + 1, to: picture.to + 1, pipe: picture.to };
@@ -63,8 +63,7 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         void opts.replace(view, picture);
         return;
       case 'focus':
-        // The focus instrument works on a line's first picture (a hero's, on its fence).
-        if (index === 0) view.dispatch({ effects: focusDotEffect.of(line) });
+        openEmbedPopover(view, picture.nodeFrom, 'pinned');
         return;
       case 'description': {
         if (picture.attr) return;
@@ -78,12 +77,14 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         return;
       }
       case 'reveal':
-        void opts.reveal(picture.target);
+        void opts.reveal(picture);
         return;
     }
   };
   return ViewPlugin.define((view) => {
     const off = opts.host.on<{ line: number } & PictureActRequest>(EDITOR_PICTURE_ACT, (p) => run(view, p.line, p.act, p.picture));
-    return { destroy: off };
+    return {
+      destroy: off,
+    };
   });
 }

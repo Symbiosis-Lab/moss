@@ -64,8 +64,9 @@ pub struct HostPorts {
     pub shell: Option<ShellPorts>,
     /// The app-managed serve-dir cell (`SiteDirectoryState.current_dir`), so
     /// the build drives the SAME Arc the preview server reads (C3 /
-    /// regression cce38aa0fc). `None` → the build mints a fresh cell and
-    /// hands it to `launch_server`.
+    /// regression cce38aa0fc). `None` → the build takes the cell the
+    /// folder's live server reads, and mints a fresh one for `launch_server`
+    /// only when no server holds one.
     pub site_dir: Option<crate::moss_paths::ServedCell>,
     /// The tier-2 (typed-bus / SSE) reporter — `crate::events::tier2_reporter`'s
     /// answer, resolved once. Distinct from `PipelineConfig.progress`, which is

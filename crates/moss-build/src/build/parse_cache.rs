@@ -73,17 +73,14 @@
 //! hash only for the file's full stat record, so a same-size edit in the same
 //! second as the last one is not mistaken for no edit.
 //!
-//! # What this deliberately does NOT track
+//! # Build-wide inputs
 //!
-//! Loop A also reads per-build inputs that are not any markdown file's bytes
-//! and that no page records: `dir_overrides` (folder `url:` overrides),
-//! `external_url_map`, `event_level_image_lookup` (image dimensions), the asset
-//! snapshot, and site-level flags. The first group is folded into a single
-//! build-level [`ParseSession::begin`] fingerprint — a mismatch disables the
-//! cache for the WHOLE build (full Loop A, cache refreshed for next time),
-//! never a partial reuse.
+//! The parse fingerprint includes URL overrides, site settings and the scan's
+//! image and video metadata. A picture can move between the source walk and
+//! the scan. A cached page must agree with the scan that supplies dimensions,
+//! colours and placeholders to this build.
 //!
-//! Asset-derived inputs are covered by a coarser rule instead: the cache is
+//! For edits known before the scan the cache is also
 //! gated on `SiteConfig::incremental.parse_cache`, resolved by
 //! `ChangeProof::allows_parse_cache_reuse`, which requires every changed
 //! path in the batch to be markdown OR on a **parse-irrelevant allowlist**
@@ -91,10 +88,11 @@
 //! `PARSE_IRRELEVANT_EXTENSIONS` in `build.rs`). An image edit therefore still
 //! disables the parse cache for that entire build rather than for the pages
 //! that happen to reference it — moss has no per-page asset-dependency
-//! tracking, and inventing one is a larger job than this stage. So does a
-//! `.moss/config.toml` edit, and so does any extension nobody has proved
-//! parse-irrelevant: unrecognised means ineligible, which is the
-//! "over-approximate, never under-approximate" choice.
+//! tracking. So does any extension nobody has proved parse-irrelevant:
+//! unrecognised means ineligible, which is the "over-approximate, never
+//! under-approximate" choice. A `.moss/config.toml` edit keeps the cache: the
+//! `[site]` values a parse reads are in [`inputs_fingerprint`], and a derived
+//! fragment is re-asked per page.
 //!
 //! The allowlist exists because it was measured. On a real 217-file site a
 //! `footer.md` edit spent 94ms in the markdown phase and a
@@ -237,6 +235,15 @@ pub(crate) enum Read {
     /// could be that home: in a folder without an index the first file by name
     /// is elected, and no other page's parse depends on which one it is.
     Home { folder: String, answer: Option<String> },
+    /// A plugin-derived fragment the page embeds, by the hash of what it read.
+    /// The derived text moves with the plugin's version and its options in
+    /// `config.toml`, none of which are the source file's bytes.
+    Derived { path: String, fragment: String, answer_hash: String },
+}
+
+/// What a page reads of `fragment` derived from `path`, as recorded and as re-asked.
+fn derived_fragment(derived: Option<&crate::system::derive::site::DerivedSite>, path: &str, fragment: &str) -> moss_core::resolve::embeds::derived::DerivedFragment {
+    derived.map_or(moss_core::resolve::embeds::derived::DerivedFragment::Pending, |d| d.read(path, fragment))
 }
 
 impl Read {
@@ -252,6 +259,9 @@ impl Read {
             Self::Url { source, answer } => answers.page_map.get(source) == answer.as_ref(),
             Self::FolderLang { folder, answer } => answers.folder_languages.get(folder) == answer.as_ref(),
             Self::Home { folder, answer } => answers.home_of(folder) == answer.as_deref(),
+            Self::Derived { path, fragment, answer_hash } => {
+                crate::build::facade::debug_hash(&derived_fragment(answers.derived, path, fragment)) == *answer_hash
+            }
         }
     }
 }
@@ -262,6 +272,7 @@ pub struct Answers<'a> {
     pub page_map: &'a HashMap<String, String>,
     pub folder_languages: &'a HashMap<String, crate::i18n::Language>,
     pub home_winners: &'a std::collections::HashSet<String>,
+    pub derived: Option<&'a crate::system::derive::site::DerivedSite>,
 }
 
 impl Answers<'_> {
@@ -712,6 +723,20 @@ impl ParseSession {
         self.note_reads(relative_path, reads);
     }
 
+    /// Read `fragment` derived from `path` for `relative_path`'s parse, and record what it read.
+    pub(crate) fn read_derived(
+        &self,
+        relative_path: &str,
+        derived: Option<&crate::system::derive::site::DerivedSite>,
+        path: &str,
+        fragment: &str,
+    ) -> moss_core::resolve::embeds::derived::DerivedFragment {
+        let state = derived_fragment(derived, path, fragment);
+        let answer_hash = crate::build::facade::debug_hash(&state);
+        self.note_reads(relative_path, [Read::Derived { path: path.to_owned(), fragment: fragment.to_owned(), answer_hash }]);
+        state
+    }
+
     fn note_reads(&self, relative_path: &str, reads: impl IntoIterator<Item = Read>) {
         if let Ok(mut all) = self.reads.lock() {
             let page = all.entry(relative_path.to_owned()).or_default();
@@ -951,9 +976,7 @@ pub fn site_scalars<'a>(
 /// NOT included, deliberately: the file list, the content graph built from it,
 /// `page_map` and the folder homes elected from them. A page records the questions it asked of them with their
 /// answers ([`Read`]), so a file added, removed or renamed reparses only the
-/// pages whose answers it moved. Nor the asset/media inputs
-/// (`event_level_image_lookup`, the asset snapshot) — see the module docs for
-/// why those are handled by the whole-build markdown-only gate instead.
+/// pages whose answers it moved.
 ///
 /// SEE ALSO — there are TWO whole-build bypasses, not one, and they are
 /// computed by entirely separate code paths. This one is PRE-parse and input-
@@ -1172,7 +1195,7 @@ mod tests {
         static PAGES: std::sync::LazyLock<HashMap<String, String>> = std::sync::LazyLock::new(HashMap::new);
         static LANGS: std::sync::LazyLock<HashMap<String, crate::i18n::Language>> = std::sync::LazyLock::new(HashMap::new);
         static HOMES: std::sync::LazyLock<std::collections::HashSet<String>> = std::sync::LazyLock::new(Default::default);
-        Answers { graph: &GRAPH, page_map: &PAGES, folder_languages: &LANGS, home_winners: &HOMES }
+        Answers { graph: &GRAPH, page_map: &PAGES, folder_languages: &LANGS, home_winners: &HOMES, derived: None }
     }
 
     fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
@@ -1255,7 +1278,7 @@ mod tests {
             files.iter().map(|f| (f.to_string(), f.replace(".md", "/index.html"))).collect();
         let langs = HashMap::new();
         let homes = std::collections::HashSet::new();
-        let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir, &dir.join("hash-index.json"), true, "fp".to_string());
         let mut reparsed = Vec::new();
         for page in files {
@@ -1334,7 +1357,7 @@ mod tests {
         let langs = HashMap::new();
         let homes = std::collections::HashSet::new();
         let before = map(&[("a.md", "a/index.html"), ("b.md", "b/index.html")]);
-        let answers = Answers { graph: &graph, page_map: &before, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &before, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
         session.recording("a.md", &answers, || graph.resolve_path("b", "a.md"));
         session.recording("b.md", &answers, || ());
@@ -1344,7 +1367,7 @@ mod tests {
 
         // `b` declares `url: elsewhere`: same files, a different URL for it.
         let after = map(&[("a.md", "a/index.html"), ("b.md", "elsewhere/index.html")]);
-        let answers = Answers { graph: &graph, page_map: &after, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &after, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
         assert!(session.lookup("a.md", &answers).is_none(), "a's link to b must point at b's new URL");
         session.finish(&docs);
@@ -1364,7 +1387,7 @@ mod tests {
         let (page_map, langs) = (HashMap::new(), HashMap::new());
         let build = |winner: &str, pages: &[&str]| {
             let homes = std::collections::HashSet::from([winner.to_owned()]);
-            let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes };
+            let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes, derived: None };
             let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
             let reparsed: Vec<&str> = pages.iter().copied().filter(|p| session.lookup(p, &answers).is_none()).collect();
             for page in &reparsed {

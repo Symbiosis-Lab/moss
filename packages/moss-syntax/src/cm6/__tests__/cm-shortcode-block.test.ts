@@ -266,12 +266,11 @@ describe('fence token highlighting (caret-invariant)', () => {
     expect(has(marks, 'cm-sc-delim', innerClose, innerClose + 4)).toBe(true);
   });
 
-  test('nameless `:::{.tagline}` block: colons and braces muted, no name mark', () => {
+  test('nameless `:::{.tagline}` block: colons and attributes muted, no name mark', () => {
     const doc = ':::{.tagline}\nbody\n:::\n';
     const { marks } = inspectDecorations(stateAt(doc, doc.indexOf('body')));
     expect(has(marks, 'cm-sc-delim', 0, 3)).toBe(true);  // :::
-    expect(has(marks, 'cm-sc-delim', 3, 4)).toBe(true);  // {
-    expect(has(marks, 'cm-sc-delim', 12, 13)).toBe(true); // }
+    expect(has(marks, 'cm-sc-delim', 3, 13)).toBe(true); // {.tagline}, muted whole
     expect(marks.some((m) => m.cls === 'cm-sc-name')).toBe(false);
   });
 

@@ -68,6 +68,11 @@ export function lampTooltip(channelName: string, lamp: ChannelLampState, origin?
   return hint ? t("pubmgr.lamp.tooltip", { name: channelName, state, hint: t(hint) }) : t("pubmgr.lamp.tooltip_short", { name: channelName, state });
 }
 
+/** A copy that failed says why, as the summary does, and asks nothing: a click only makes it ready. */
+export function failedTooltip(channelName: string, words: string): string {
+  return words.includes(channelName) ? words : t("pubmgr.lamp.tooltip_short", { name: channelName, state: words });
+}
+
 const ORIGIN_KEYS = {
   folder: { state: "pubmgr.lamp.from_folder", hint: "pubmgr.lamp.hint_skip" },
   post: { state: "pubmgr.lamp.set_on_post", hint: "pubmgr.lamp.hint_remove" },

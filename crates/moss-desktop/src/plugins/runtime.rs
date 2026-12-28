@@ -428,14 +428,12 @@ pub async fn browser_chrome_action(app: tauri::AppHandle, action: String) -> Res
     }
 }
 
-/// Whether the browser panel holds the slot. A shell that started after the
-/// panel opened never saw its `ActionPanelOpened`, so it asks before opening
-/// the editor by itself.
+/// The browser panel occupying the slot, even before its webview is added.
 #[tauri::command]
 #[specta::specta]
-pub fn browser_panel_open(app: tauri::AppHandle) -> bool {
-    use tauri::Manager;
-    app.get_webview(crate::plugins::commands::BROWSER_PANEL_LABEL).is_some()
+pub fn browser_panel_open(app: tauri::AppHandle, webview: tauri::Webview) -> Option<browser::BrowserSnapshot> {
+    crate::system::window_controller::require_app_shell(webview.label(), "reading browser panel state").ok()?;
+    browser::open_snapshot(&app)
 }
 
 /// Retry a failed login page load: the host reloads the browser-panel webview
@@ -480,8 +478,7 @@ pub async fn close_signed_in_panel(app: tauri::AppHandle, panel: u64) -> Result<
 /// Run the TCP reachability probe and emit `LoginBrowserFailed` with the
 /// resulting classification.
 ///
-/// Called by the shell when blank-DOM detection fires (init-script emitted
-/// `login-browser-dom-empty` event) or when the navigation timeout fires.
+/// Called by the shell when no login document has arrived within its time limit.
 /// Runs the probe on the current tokio executor — never on the UI thread.
 #[tauri::command]
 #[specta::specta]
@@ -489,8 +486,11 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
     use crate::plugins::login_probe::{classify, run_login_probe};
     use crate::events::MossEvent;
 
-    log::info!("[login-probe] Starting reachability probe (blank/timeout detected)");
-    let results = run_login_probe().await;
+    log::info!("[login-probe] Starting reachability probe (no document arrived in time)");
+    let Some((attempt, url)) = browser::login_probe_target() else {
+        return Ok(());
+    };
+    let results = run_login_probe(&url).await;
     log::info!(
         "[login-probe] controls: {}/{}, target: {:?}",
         results.control1_ok,
@@ -499,26 +499,17 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
     );
     let reason = classify(&results);
     log::info!("[login-probe] classified as: {:?}", reason);
-    if let Some(url) = browser::panel_url().and_then(|u| url::Url::parse(&u).ok()) {
-        browser::log_sign_in_failure(&url, &format!("{reason:?}"));
-    }
-
-    // The panel hides before the shell learns of the failure, so no reveal can
-    // show the page over the failure view.
-    let blank = matches!(reason, crate::plugins::login_probe::LoginFailureReason::LoadedBlank);
-    if !browser::fail_browser_panel(&app, blank) {
-        return Ok(());
-    }
-
-    // Emit to the shell ("main" webview) only — NOT broadcast.
-    use tauri::Emitter;
-    let event = MossEvent::LoginBrowserFailed { reason };
-    let json = serde_json::to_value(&event)
-        .map_err(|e| format!("Failed to serialize LoginBrowserFailed: {}", e))?;
-    app.emit_to("main", crate::events::MOSS_EVENT_CHANNEL, json)
-        .map_err(|e| format!("Failed to emit LoginBrowserFailed: {}", e))?;
-
-    Ok(())
+    let on_main = app.clone();
+    app.run_on_main_thread(move || {
+        let failure = format!("{reason:?}");
+        if browser::fail_browser_panel(&on_main, attempt) {
+            crate::events::emit_moss_event_to(&on_main, "main", MossEvent::LoginBrowserFailed {
+                reason,
+                host: url.host_str().unwrap_or_default().to_string(),
+            });
+            browser::log_sign_in_failure(&url, &failure);
+        }
+    }).map_err(|e| e.to_string())
 }
 
 /// Close the slot's CURRENT occupant. A live

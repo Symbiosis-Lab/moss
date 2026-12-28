@@ -4,9 +4,7 @@
 
 import { Facet } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { renderShortcodeAttrValue } from '@symbiosis-lab/moss-syntax';
 import { embedFor, type RefFor } from '../cm-drop';
-import { baseName } from '../path-domain';
 import type { MediaPickKind } from '../cm-shortcode-catalog';
 
 export type { MediaPickKind };
@@ -51,25 +49,15 @@ function blockPlace(view: EditorView): { at: number; lead: string } {
   return line.text.trim() === '' ? { at: caret, lead: '' } : { at: line.to, lead: '\n' };
 }
 
-/** Hero block from the picker. Plain dispatch (not a CM6 snippet — snippet
- * syntax has no escape for `${…}` in filenames); "Title" is selected
- * manually so typing replaces it immediately.
- *
- * One file keeps the `image=` attribute form, rendered by the shared
- * `renderShortcodeAttrValue` (the attr grammar's bareword set is ASCII-only,
- * so real picked names carrying spaces or CJK come back quoted, with `"` and
- * `\` escaped as `read_quoted` in `attrs.rs` expects).
- * Several files use the body-lines grammar — consecutive leading media
- * lines are the hero's crossfading slides (videos become ambient loops). */
-export function insertHeroAtCaret(view: EditorView, names: string[], embeds: string[]): void {
-  if (names.length === 0) return;
+/** Hero block from the picker: the picked files' embed lines open the body, so
+ * a hero's picture is written like any other picture. Several files are the
+ * hero's crossfading slides (videos become ambient loops). Plain dispatch (not
+ * a CM6 snippet, whose syntax has no escape for `${…}` in filenames); "Title"
+ * is selected so typing replaces it immediately. */
+export function insertHeroAtCaret(view: EditorView, embeds: string[]): void {
+  if (embeds.length === 0) return;
   const { at, lead } = blockPlace(view);
-  let prefix: string;
-  if (names.length === 1) {
-    prefix = `:::hero {image=${renderShortcodeAttrValue(names[0])}}\n# `;
-  } else {
-    prefix = `:::hero\n${embeds.join('\n')}\n# `;
-  }
+  const prefix = `:::hero\n${embeds.join('\n')}\n# `;
   const text = `${lead}${prefix}Title\nSubtitle\n:::`;
   const start = at + lead.length + prefix.length;
   view.dispatch({
@@ -83,15 +71,13 @@ export function insertHeroAtCaret(view: EditorView, names: string[], embeds: str
 export async function pickAndInsert(view: EditorView, kind: MediaPickKind, hooks: MediaHooks): Promise<void> {
   const paths = await hooks.pickMedia(kind);
   if (!paths || paths.length === 0) return;
-  // Every media line is the standard form, written as the path from the page.
-  const names = paths.map(baseName);
   const embeds = await mediaEmbeds(kind === 'media' ? paths.slice(0, 1) : paths, hooks.refFor);
   // The editor may have been remounted while the native dialog was open
   // (e.g. a CLI-routed folder switch): dispatching into a destroyed view is
   // a silent no-op, so bail before inserting against the wrong document.
   if (!view.dom.isConnected) return;
   if (kind === 'hero') {
-    insertHeroAtCaret(view, names, embeds);
+    insertHeroAtCaret(view, embeds);
   } else {
     const { at, lead } = blockPlace(view);
     const text = lead + (kind === 'media' ? embeds[0] : buildGalleryInsert(embeds));

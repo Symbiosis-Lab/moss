@@ -20,7 +20,7 @@ use super::app_host::SharedAppHost;
 
 /// Per-Context registry of JS listeners: event name -> [(id, handler)], stored as
 /// Persistent<Function> (runtime-rooted, '_js-FREE) so the hub outlives the listen
-/// job's async_with! closure and is restored in the later deliver job. NO 'js param.
+/// job's async_with closure and is restored in the later deliver job. NO 'js param.
 #[derive(Default)]
 pub struct EventHub {
     /// `pub(crate)` so engine teardown can `.clear()` these `Persistent` handles
@@ -192,7 +192,7 @@ pub fn install_event<'js>(
 }
 
 /// Host -> engine event delivery: invoke every registered listener for `name`
-/// with `{ payload }`. Called inside an async_with! closure on the engine thread.
+/// with `{ payload }`. Called inside an async_with closure on the engine thread.
 //
 // Consumed by the host-side delivery path (engine `Job::DeliverEvent`) + the
 // acceptance gate.
@@ -237,7 +237,7 @@ pub fn deliver(ctx: &Ctx<'_>, hub: &Rc<RefCell<EventHub>>, plugin: &str, name: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn listen_then_deliver_fires_handler() {
@@ -246,7 +246,7 @@ mod tests {
             .run_until(async {
                 let rt = AsyncRuntime::new().unwrap();
                 let ctx = AsyncContext::full(&rt).await.unwrap();
-                async_with!(ctx => |ctx| {
+                ctx.with(|ctx| {
                     let hub: Rc<RefCell<EventHub>> = Rc::new(RefCell::new(EventHub::default()));
                     ctx.globals().set("__seen", false).unwrap();
                     let handler: Function = ctx.eval("(e) => { globalThis.__seen = e.payload.reason === 'user'; }").unwrap();
@@ -265,7 +265,7 @@ mod tests {
         local.run_until(async {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
-            async_with!(ctx => |ctx| {
+            ctx.with(|ctx| {
                 let hub: Rc<RefCell<EventHub>> = Rc::new(RefCell::new(EventHub::default()));
                 ctx.globals().set("__hits", 0).unwrap();
                 let handler: Function = ctx.eval("() => { globalThis.__hits += 1; }").unwrap();
@@ -285,7 +285,7 @@ mod tests {
         local.run_until(async {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
-            async_with!(ctx => |ctx| {
+            ctx.with(|ctx| {
                 let hub: Rc<RefCell<EventHub>> = Rc::new(RefCell::new(EventHub::default()));
                 ctx.globals().set("__second", false).unwrap();
                 let bad: Function = ctx.eval("() => { throw new Error('listener boom'); }").unwrap();

@@ -358,6 +358,8 @@
 .moss-composer__to-leftout:not(:empty)::before { content: "· "; color: var(--moss-color-muted); }
 
 .moss-composer__recap-more { color: var(--moss-color-muted); }
+.moss-composer__recap-duration { margin: 0; color: var(--moss-color-muted); }
+.moss-composer__recap-duration:empty { display: none; }
 
 /* Dark-mode caret — the inline SVG uses a hardcoded fill='%23888'. */
 [data-theme="dark"] .moss-composer__to-pill {
@@ -509,7 +511,7 @@
  * of `.cm-line`, which is where the reading inset lives. Without an inset of its
  * own the note starts at the pane's left edge and runs its full width, i.e.
  * outside the column of the text it is explaining. `margin-inline` puts it back
- * in the column, mirroring `.cm-lp-image-row`; the vertical gap is
+ * in the column, like `.cm-line`; the vertical gap is
  * `padding-block`, never margin (CM6's height map — see the header of
  * cm-block-embeds.css).
  */

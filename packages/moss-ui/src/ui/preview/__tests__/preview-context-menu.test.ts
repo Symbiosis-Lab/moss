@@ -222,6 +222,18 @@ describe('buildPreviewCtxEntries', () => {
     expect(d.openTarget).toHaveBeenCalledWith(null);
   });
 
+  it('passes the clicked paragraph only to Edit paragraph', () => {
+    const openTarget = vi.fn();
+    const paragraph = { block: 'red red', offset: 0, text: '' };
+    const target = { kind: 'body-line', element: 'p', line: 6, endLine: 7 };
+    const heading = { kind: 'body-line', element: 'h2', line: 4 };
+    const entries = buildPreviewCtxEntries(ctx({ targets: [target, heading], paragraph }), deps({ openTarget }));
+    item(entries, 'Edit paragraph').action(click);
+    expect(openTarget).toHaveBeenCalledWith({ ...target, span: { ...paragraph, endLine: 7 } });
+    item(entries, 'Edit heading').action(click);
+    expect(openTarget).toHaveBeenLastCalledWith(heading);
+  });
+
   it('groups the edit rows by what they change: words, style, order and nav, the page\'s settings; nearest first inside each', () => {
     const entries = buildPreviewCtxEntries(
       ctx({
@@ -277,7 +289,7 @@ describe('buildPreviewCtxEntries', () => {
     expect(item(entries, 'Nav settings').detail).toBe('About.md');
     expect(item(entries, 'Edit About page').detail).toBe('About.md');
     item(entries, 'Nav settings').action(click);
-    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'tree', reveal: 'About.md' });
+    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' });
     item(entries, 'Edit About page').action(click);
     expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'page', path: 'About.md' });
   });
@@ -350,9 +362,9 @@ describe('a right-click on a picture', () => {
 
   it.each([
     ['a body picture', { targets: [{ ...p(7), element: 'figure.moss-image' }] }, ['Replace picture…', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
-    ['a picture a grid crops', { targets: gridCell }, ['Replace picture…', 'Set focus point', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
+    ['a picture a grid crops', { targets: gridCell }, ['Replace picture…', 'Frame picture', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
     ['a gallery picture', { targets: [p(9, 'div.moss-gallery-item')] }, ['Replace picture…', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
-    ['a hero', { targets: [hero] }, ['Replace picture…', 'Set focus point', 'Show in file list', '---', 'Edit this page', ...tail]],
+    ['a hero', { targets: [hero] }, ['Replace picture…', 'Frame picture', 'Show in file list', '---', 'Edit this page', ...tail]],
     ["a listing card's cover", { targets: [{ kind: 'page', path: 'notes/first.md' }] }, ['Edit first page', ...tail]],
     ["a picture in another file's text shown on the page", { targets: [{ ...p(4), path: 'footer.md' }] }, ['Edit paragraph', '---', 'Edit footer page', ...tail]],
     ['a folder cover from the front matter', { targets: [{ kind: 'frontmatter', field: 'cover', element: 'div.moss-collection-cover' }] }, ['Edit cover', ...tail]],
@@ -374,8 +386,8 @@ describe('a right-click on a picture', () => {
     }
     item(entries, 'Edit this page').action(click);
     expect(d.openTarget).toHaveBeenLastCalledWith(p(9, 'div.moss-gallery-item'));
-    item(menu({ targets: [hero] }, d), 'Set focus point').action(click);
-    expect(d.openTarget).toHaveBeenLastCalledWith({ ...hero, act: { act: 'focus', picture: 0 } });
+    item(menu({ targets: gridCell }, d), 'Frame picture').action(click);
+    expect(d.openTarget).toHaveBeenLastCalledWith({ ...gridCell[0], act: { act: 'focus', picture: 0 } });
   });
 
   it("a grid's Grid row is only for its own area", () => {

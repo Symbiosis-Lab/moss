@@ -306,6 +306,7 @@ pub async fn build_folder(
         // setup panel and tab dot pick up where they left off. No-op when
         // nothing is persisted or a runtime is already live.
         crate::domain::setup_commands::resume_setup_on_open(&app, &folder_path);
+        crate::vault::ghost_browser::resume_readers(&app, &session);
     }
 
     // Store channel in state for reuse by file watcher rebuilds

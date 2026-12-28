@@ -208,8 +208,9 @@ export function bindPreviewInstruments(
     idle = setTimeout(() => { idle = null; void refresh(); }, SCROLL_IDLE_MS);
   };
   /**
-   * The picture the editor last asked to measure. The editor asks once per caret move and shows no dot until
-   * answered, so a page that replaces the one asked (a rebuild's reload) is measured again when its bridge arrives.
+   * The picture the editor last asked to measure. The editor asks once, when the picture's popover opens, and
+   * listens until it closes, so a rebuild measures again: once it has patched the page, or once the page that
+   * replaced it has its bridge.
    */
   let frameAt: { path: string; line: number } | null = null;
   async function answerFrame(): Promise<void> {
@@ -220,7 +221,7 @@ export function bindPreviewInstruments(
   }
   const onMessage = (e: MessageEvent) => {
     const type = (e.data as { type?: unknown } | null)?.type;
-    if (type === 'moss-navigation') void answerFrame();
+    if (type === 'moss-navigation' || type === 'moss-morph-applied') void answerFrame();
     if (wordsAt && (type === 'moss-scroll-position' || type === 'moss-navigation')) quiet();
   };
   window.addEventListener('message', onMessage);

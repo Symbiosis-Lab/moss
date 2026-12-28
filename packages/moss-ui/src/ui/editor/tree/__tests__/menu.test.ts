@@ -265,6 +265,53 @@ describe('file-tree context menu — N-aware', () => {
 
   // ── "Delete N items" confirm flow ─────────────────────────────────────────
 
+  test.each(['refused', 'late', 'retry', 'switched'])('a stopped batch reconciles only the moved row (%s)', async mode => {
+    await fileTree.mount(container, PROJECT_ROOT, false);
+    fileTree.highlight(mode === 'refused' ? 'posts/beta.md' : 'posts/alpha.md');
+    enterDirMode(fileTree);
+    const navigate = vi.fn();
+    container.addEventListener('editor:folder-navigate', navigate);
+    const alpha = findLeaf(container, 'alpha.md')!;
+    const beta = findLeaf(container, 'beta.md')!;
+    alpha.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    beta.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    vi.advanceTimersByTime(SETTLE_MS);
+    rightClick(alpha);
+    mockDeleteEntries.mockResolvedValueOnce({ status: 'error', error: 'beta.md refused' });
+    const listing = { status: 'ok', data: dir(PROJECT_ROOT, [
+      file(`${PROJECT_ROOT}/index.md`, { is_home: true }),
+      dir(`${PROJECT_ROOT}/posts`, [file(`${PROJECT_ROOT}/posts/beta.md`)]),
+    ]) };
+    let finish!: (tree: typeof listing) => void;
+    mockListTree.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    findMenuItem('Delete 2 items')!.click();
+    answerDelete('trash');
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    if (mode !== 'refused') {
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(registry.pathOf(registry.activeEntryId)).toBe('posts/alpha.md');
+    }
+    if (mode === 'switched') fileTree.highlight('posts/beta.md', { forceAnchor: true });
+    if (mode === 'retry') {
+      mockListTree.mockResolvedValueOnce(listing);
+      await vi.advanceTimersByTimeAsync(2001);
+    }
+    finish(mode === 'retry' ? { status: 'ok', data: defaultTree() } : listing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registry.getByPath('posts/alpha.md')).toBeNull();
+    expect(registry.getByPath('posts/beta.md')).not.toBeNull();
+    if (mode === 'refused' || mode === 'switched') {
+      expect(navigate).not.toHaveBeenCalled();
+      expect(registry.pathOf(registry.activeEntryId)).toBe('posts/beta.md');
+      expect(findLeaf(container, 'alpha.md')).toBeNull();
+      expect(findLeaf(container, 'beta.md')).not.toBeNull();
+    } else {
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(container.querySelector<HTMLElement>('.seg.bc-current')?.dataset.path).toBe('posts');
+    }
+  });
+
   test('"Delete N items" calls deleteEntries once the modal is answered', async () => {
     mockDeleteEntries.mockResolvedValue({ status: 'ok', data: 2 });
 
@@ -1259,7 +1306,8 @@ describe('context menu actions on the vault operations', () => {
     clickMenuItem('Delete');
 
     await vi.waitFor(() => expect(deleteModal()).not.toBeNull());
-    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Deleting this breaks 1 link');
+    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Move "assets" to Trash?');
+    expect(deleteModal()!.querySelector('.moss-modal-body')?.textContent).toBe('Deleting this breaks 1 link');
     expect(mockDeleteEntries).not.toHaveBeenCalled();
     answerDelete('cancel');
   });

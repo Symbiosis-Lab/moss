@@ -127,6 +127,9 @@ body .probe-wrap .probe-pending.probe-pending {
 // Comments on, so the build emits the comments feature sheet in
 // `@layer plugins`; the user's `.comment-author` rule is in `@layer themes` and
 // must win. Served by playwright/comments-cascade.config.ts.
+//
+// One installed plugin, with a block and a listing style, covers the other case:
+// its sheet is in no layer.
 export const COMMENTS_CASCADE_GATE: ScratchSiteSpec = {
   name: "comments-cascade-gate",
   files: {
@@ -149,6 +152,40 @@ date: 2026-01-01
 
 Hello world.
 `,
+    "panel.md": `---
+title: Panel
+---
+
+:::panel
+# Panel
+:::
+`,
+    "board/index.md": `---
+title: Board
+children_style: board
+---
+`,
+    "board/entry.md": `---
+title: Entry
+---
+
+An entry.
+`,
+    ".moss/plugins/demo/manifest.json": JSON.stringify({
+      name: "demo",
+      version: "1.0.0",
+      entry: "main.js",
+      contributes: {
+        blocks: { panel: { element: "demo-panel", stylesheet: "view.css" } },
+        listing_styles: { board: { label: "Board", description: "Cards" } },
+      },
+    }),
+    ".moss/plugins/demo/main.js": `var DemoPlugin = (() => ({ async listing() { return {
+  html: '<div class="demo-board"><h1>Board</h1></div>',
+  head: [{ stylesheet: "demo/board.css" }],
+  files: [{ path: "demo/board.css", text: ".demo-board h1 { font-size: 60px; letter-spacing: 1px; }" }],
+}; } }))();`,
+    ".moss/plugins/demo/view.css": "demo-panel h1 { font-size: 60px; letter-spacing: 1px; }",
     ".moss/config.toml": `schema_version = 5
 
 [site]
@@ -165,6 +202,15 @@ deploy_method = "moss"
 `,
     ".moss/theme/style.css": `.comment-author {
   color: rgb(0, 128, 0);
+}
+
+h1 {
+  font-size: 85px;
+}
+
+demo-panel h1,
+.demo-board h1 {
+  letter-spacing: 3px !important;
 }
 `,
   },
@@ -647,6 +693,33 @@ search = true
 floating_nav = true
 `,
     ".moss/theme/style.css": null,
+  },
+};
+
+// The same site in four languages, so the toggle holds three links side by
+// side: each link's hit area has a neighbour that is also a link.
+export const HEADER_HIT_AREAS_MULTILINGUAL_GATE: ScratchSiteSpec = {
+  name: "header-hit-areas-multilingual-gate",
+  files: {
+    ...HEADER_HIT_AREAS_GATE.files,
+    "index.zh-hant.md": `---
+title: 頭部命中區域
+uid: "hha00107"
+---
+
+# 頭部命中區域
+
+用於頭部命中區域渲染門測試的測試站點。
+`,
+    "index.de.md": `---
+title: Klickflächen der Kopfzeile
+uid: "hha00108"
+---
+
+# Klickflächen der Kopfzeile
+
+Eine Testseite für die Klickflächen der Kopfzeile.
+`,
   },
 };
 
@@ -4552,6 +4625,84 @@ title = "Places"
 lat = 35.0116
 lng = 135.7681
 precision = "city"
+`,
+  },
+};
+
+// A site name of long words beside a toggle of four languages: on a phone the
+// room the toggles leave is narrower than the name's longest word.
+const LONG_WORD_NAME_FILES = {
+    "index.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00401"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.de.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00402"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hans.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00403"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hant.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00404"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "Essays.md": `---
+title: Essays
+uid: "nso00405"
+nav: true
+---
+
+# Essays
+`,
+    "Photographs.md": `---
+title: Photographs
+uid: "nso00406"
+nav: true
+---
+
+# Photographs
+`,
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+search = true
+`,
+};
+
+export const LONG_WORD_NAME_GATE: ScratchSiteSpec = {
+  name: "long-word-name-gate",
+  files: { ...LONG_WORD_NAME_FILES, ".moss/theme/style.css": null },
+};
+
+// A stylesheet of its own takes the masthead off the float and onto the measured split.
+export const LONG_WORD_NAME_THEMED_GATE: ScratchSiteSpec = {
+  name: "long-word-name-themed-gate",
+  files: {
+    ...LONG_WORD_NAME_FILES,
+    ".moss/theme/style.css": `.site-name { font: 800 22px/1.1 Helvetica, Arial, sans-serif; }
 `,
   },
 };

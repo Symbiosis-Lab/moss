@@ -770,6 +770,8 @@ interface CopyOutcome {
    * A read that failed, or is not available on this host, is `success: false` instead.
    */
   signed_out?: boolean;
+  /** `copy_account` only: nobody is signed in, and a stored credential, such as an access token, sends the copies without a session. */
+  no_session?: boolean;
   refused?: {
     cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown";
     message?: string;

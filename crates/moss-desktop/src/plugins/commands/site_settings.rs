@@ -10,8 +10,9 @@
 //! `site_action`, shared with `moss plugin action`; the broker with grants
 //! replaces it.
 
-use crate::state::AppState;
+use crate::state::{AppState, Session};
 use crate::system::window_controller::require_app_shell;
+use moss_build::plugins::contributions::live_settings;
 use moss_build::plugins::contributions::site_action::{self, declared, manifest_of};
 use tauri::State;
 
@@ -70,6 +71,23 @@ pub async fn add_plugin_site_entry(
     let id = moss_build::vault::config::add_plugin_entry(&project_path, &plugin, declared(&manifest)?, &path, &name, entry)?;
     super::super::plugin_install::rebuild_after_config_write(&app, &project_path).await?;
     Ok(id)
+}
+
+/// Where the plugin's `live` settings stand at its service, after sending what
+/// is unsent; `keep` is the person's answer to a conflict. `None` for a plugin
+/// with none, or a folder that has set none.
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_live_settings(
+    webview: tauri::Webview,
+    state: State<'_, AppState>,
+    plugin: String,
+    keep: Option<live_settings::Keep>,
+) -> Result<Option<live_settings::LiveStatus>, String> {
+    require_app_shell(webview.label(), "a plugin's service call")?;
+    let session = Session::resolve(None, crate::system::folder_session::registry().current()).map_err(|e| e.to_string())?;
+    let folder = &session.0.folder;
+    live_settings::status(&folder.to_string_lossy(), &plugin, keep, |_| state.resolve_identity_for(folder)).await
 }
 
 /// Make the action's call to its service. The answer's `url` comes back only

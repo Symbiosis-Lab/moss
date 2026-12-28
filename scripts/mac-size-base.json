@@ -1,0 +1,21 @@
+{
+  "commit": "12c1d283640665d64b3dbc6c7d4ff9ded8218891",
+  "profile": "release-optimized",
+  "dmg_sha256": "a8b172b5819c0d35d4dd83e8805cbc22b4168f17db4a1f8ca9f92b86f1013a96",
+  "bytes": {
+    "universal.dmg": 89051155,
+    "universal.app": 182684547,
+    "arm64.executable": 86184912,
+    "arm64.code": 55103124,
+    "arm64.constants": 21351564,
+    "arm64.search_wasm": 4060244,
+    "arm64.update": 42656159,
+    "x86_64.executable": 96316080,
+    "x86_64.code": 67557987,
+    "x86_64.constants": 21275908,
+    "x86_64.search_wasm": 4060244,
+    "x86_64.update": 46452046,
+    "shared.packs": 0
+  },
+  "linked_symbols": {}
+}

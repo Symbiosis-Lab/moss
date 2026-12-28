@@ -73,7 +73,7 @@ pub fn run(args: &[String]) -> i32 {
             // The typed address is the person's own site; a --list file's lines are not.
             own_site: (parsed.url.as_deref() == Some(url.as_str()) && is_remote_url(url)).then(|| url.clone()),
             table: parsed.table.clone(),
-            cancel: Default::default(),
+            ..Default::default()
         }, &print_progress)).map(|result| {
             for line in result.report { eprintln!("  ↳ {line}"); }
             if let Some(handoff) = result.subscribers {

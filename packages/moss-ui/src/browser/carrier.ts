@@ -91,7 +91,8 @@ export function on<T>(name: string, handler: (payload: T) => void): Promise<() =
   });
 }
 
-function dispatch(name: string, payload: unknown): void {
+/** One handler that throws stops neither the others nor the stream. */
+function dispatch(name: string, payload?: unknown): void {
   // Copied first: a handler may unsubscribe itself.
   for (const h of [...(handlers.get(name) ?? [])]) {
     try {
@@ -109,6 +110,7 @@ function dispatch(name: string, payload: unknown): void {
  */
 async function hold(controller: AbortController): Promise<void> {
   let backoffMs = 250;
+  let opened = false;
   while (!controller.signal.aborted) {
     try {
       const res = await fetch('/__moss/events', {
@@ -118,6 +120,9 @@ async function hold(controller: AbortController): Promise<void> {
       });
       if (!res.ok || !res.body) throw new Error(`moss event stream refused (${res.status})`);
       backoffMs = 250;
+      // What the engine sent while the stream was down is lost; it says the same of a tab that fell behind.
+      if (opened) dispatch('events-missed');
+      opened = true;
       await readFrames(res.body.getReader());
     } catch (e) {
       if (controller.signal.aborted) return;

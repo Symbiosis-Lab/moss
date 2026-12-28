@@ -312,7 +312,7 @@ describe('DeploymentSection — site-scoped re-verify on the Host caption', () =
     });
 
     const captions = root.querySelector('[data-slot="host-captions"]');
-    expect(captions?.textContent).toContain("Couldn't reach seta");
+    expect(captions?.textContent).toContain("Couldn't reach moss");
     const retry = root.querySelector<HTMLButtonElement>('[data-action="retry-reconcile"]');
     expect(retry).not.toBeNull();
     expect(retry!.disabled).toBe(true);

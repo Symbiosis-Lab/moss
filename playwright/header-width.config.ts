@@ -1,7 +1,5 @@
 /**
- * Playwright config for the header-width gate: the header stands in one
- * place, at one width, on every kind of page.
- *
+ * Check the masthead against the reading column.
  * Site: tests/e2e/helpers/header-width-site.ts
  * Run via: bash scripts/render-gates.sh header-width
  */

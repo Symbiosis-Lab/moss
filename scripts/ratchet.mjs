@@ -225,7 +225,7 @@ function rel(root, p) {
 }
 
 /** Recursively list files under dirAbs (pruning PRUNE_DIRS), returning absolute paths. */
-function walkFiles(dirAbs, out = []) {
+export function walkFiles(dirAbs, out = []) {
   let entries;
   try { entries = fs.readdirSync(dirAbs, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
@@ -530,7 +530,7 @@ const DATA_TABLE_MAX_FNS = 5;
 const DATA_TABLE_MAX_BRANCHES_PER_100 = 2;
 
 /** Production code-line count for one row-(a)-eligible file, `.rs` or `.ts` alike. */
-function countProdLinesFor(fileAbs) {
+export function countProdLinesFor(fileAbs) {
   return analyzeFile(fileAbs).codeLines;
 }
 
@@ -608,7 +608,7 @@ function rustProdRoots(root) {
 // UI) — rows (a) and (b) scan these so an
 // extraction into packages/ can never become the way around a file-size or
 // dir-child budget.
-function packagesSrcRoots(root) {
+export function packagesSrcRoots(root) {
   const roots = [];
   for (const top of ['packages', 'plugins']) {
     const dir = path.join(root, top);
@@ -636,14 +636,14 @@ function prodTsUnder(dir) {
 }
 
 /** Rust under `dirs`, with `_tests.rs` siblings and `tests/` dirs left out. */
-function prodRustUnder(dirs) {
+export function prodRustUnder(dirs) {
   return dirs.flatMap((d) => walkFiles(d)).filter(
     (f) => f.endsWith('.rs') && !isRustTestSibling(f) && !f.split(path.sep).includes('tests'),
   );
 }
 
 /** `text` with every `#[cfg(test)]` item blanked, line count kept. */
-function stripRustCfgTest(text) {
+export function stripRustCfgTest(text) {
   const lines = text.split('\n');
   for (const [from, to] of rustCfgTestRanges(lines)) for (let k = from; k <= to; k++) lines[k] = '';
   return lines.join('\n');

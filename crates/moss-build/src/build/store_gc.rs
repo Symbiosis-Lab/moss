@@ -54,6 +54,8 @@ use std::path::{Path, PathBuf};
 
 use super::cache;
 
+mod spare;
+
 /// Generation directories retained by default.
 ///
 /// **2 is the floor, not the default.** One generation is impossible: the
@@ -296,7 +298,7 @@ impl GenerationWriteLock {
     ///
     /// The base's lock must be free and its lock file one this call made, so
     /// no copy of it is running or was cut off or drifted, and it must still be the directory `base` recorded, not one
-    /// another process removed and copied again under the same id. Its lock is
+    /// another process removed and made again under the same id. Its lock is
     /// taken without waiting and held across the check and the clone, so no GC
     /// removes it meanwhile. Returns whether `gen_dir` now holds the clone; a
     /// failed clone may leave part of one, which [`prune_to_manifest`] and a
@@ -420,6 +422,11 @@ impl WholeGeneration {
         &self.id
     }
 
+    /// The manifest entry `rel_path` was finished as.
+    pub(crate) fn entry_of(&self, rel_path: &str) -> Option<&str> {
+        self.files.get(rel_path).map(|finished| finished.entry.as_str())
+    }
+
     /// Where the record of generation `id` is kept, beside it.
     pub fn record_path(generations_dir: &Path, id: &str) -> PathBuf {
         generations_dir.join(format!(".{id}.whole.json"))
@@ -441,10 +448,12 @@ impl WholeGeneration {
     /// The record [`WholeGeneration::save`] kept for generation `id`. Missing,
     /// unreadable or of another version reads as none: the copy is then full.
     pub fn load(generations_dir: &Path, id: &str) -> Option<Self> {
-        let bytes = std::fs::read(Self::record_path(generations_dir, id)).ok()?;
-        serde_json::from_slice::<Self>(&bytes)
-            .ok()
-            .filter(|whole| whole.version == WHOLE_RECORD_VERSION && whole.id == id)
+        Self::read(&Self::record_path(generations_dir, id)).filter(|whole| whole.id == id)
+    }
+
+    fn read(path: &Path) -> Option<Self> {
+        let whole = serde_json::from_slice::<Self>(&std::fs::read(path).ok()?).ok()?;
+        (whole.version == WHOLE_RECORD_VERSION).then_some(whole)
     }
 
     /// Whether `path`, the seeded copy of `rel_path`, still holds `entry`'s
@@ -470,7 +479,8 @@ impl WholeGeneration {
 }
 
 /// A directory's device and inode: a directory removed and made again under
-/// the same name has a different one.
+/// the same name has a different one, unless it was made from the spare. The
+/// sizes and mtimes a record keeps cover that case.
 #[derive(PartialEq, serde::Serialize, serde::Deserialize)]
 struct DirIdentity {
     device: u64,
@@ -580,6 +590,9 @@ pub fn list_generations(generations_dir: &Path) -> Vec<String> {
 /// finished or predates the lock, and gets ordinary retention; treating it
 /// as abandoned could delete a copy an older moss binary is still running.
 ///
+/// One removed generation is kept for the next promotion to be made from (see
+/// `spare`).
+///
 /// Errors are logged but non-fatal: the caller logs them as warnings so a GC
 /// failure never invalidates a build that already succeeded.
 ///
@@ -605,11 +618,6 @@ pub fn gc_old_generations(
 
     // Sort newest first.
     entries.sort_by(|a, b| b.0.cmp(&a.0));
-
-    let gone = gone_dir(generations_dir);
-    // Back-pressure: while a sweep is still emptying `gone`, removal happens
-    // in place, so at most one generation ever waits for the sweep.
-    let mut may_rename = std::fs::read_dir(&gone).map_or(true, |mut d| d.next().is_none());
 
     let mut removed: Vec<String> = Vec::new();
     for (idx, (_, path)) in entries.iter().enumerate() {
@@ -649,9 +657,13 @@ pub fn gc_old_generations(
                 hook(path);
             }
         });
-        match take_out(path, &gone, may_rename) {
-            Ok(renamed) => {
-                may_rename &= !renamed;
+        let taken = if spare::keep(generations_dir, name, path, &lock) {
+            Ok(" (kept as the spare)")
+        } else {
+            take_out(generations_dir, path).map(|renamed| if renamed { "" } else { " (in place)" })
+        };
+        match taken {
+            Ok(how) => {
                 for receipt in [
                     crate::build::manifest::preview_originals::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::receipt_path(generations_dir, name),
@@ -664,7 +676,7 @@ pub fn gc_old_generations(
                     let _ = std::fs::remove_file(receipt);
                 }
                 lock.finish();
-                removed.push(if renamed { name.to_string() } else { format!("{name} (in place)") });
+                removed.push(format!("{name}{how}"));
             }
             // Dropped without finishing: the lock file stays, so the next GC
             // retries this half-removed directory as abandoned.
@@ -686,18 +698,59 @@ pub(crate) fn gone_dir(generations_dir: &Path) -> PathBuf {
     generations_dir.with_file_name("generations-gone")
 }
 
+/// Whether a whole generation beside `generations_dir` shares its bytes with
+/// the one it was cloned from, so keeping one more costs little disk.
+fn clones_trees(generations_dir: &Path) -> bool {
+    crate::build::io_utils::CLONES_DIRS && supports_cow(generations_dir)
+}
+
+/// Whether one more tree may wait for the sweep. Two may where trees are
+/// clones: a site-wide change leaves three that no later build can use, one of
+/// them the spare for a while, and a one-shot build exits before its sweep is
+/// done. Elsewhere each costs its full size, so one may. An error where the
+/// place they wait in is not a folder that can be listed: nothing moves there.
+fn has_room(generations_dir: &Path) -> std::io::Result<bool> {
+    room_in(&gone_dir(generations_dir), || clones_trees(generations_dir))
+}
+
+fn room_in(gone: &Path, clones: impl FnOnce() -> bool) -> std::io::Result<bool> {
+    match gone.symlink_metadata() {
+        Ok(meta) if !meta.is_dir() => Err(std::io::Error::other("the place for it is not a folder")),
+        Ok(_) => Ok(match std::fs::read_dir(gone)?.take(2).count() {
+            0 => true,
+            1 => clones(),
+            _ => false,
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+/// Where [`move_out`] put a tree, and whether there was room for it to wait.
+struct Moved {
+    to: PathBuf,
+    room: bool,
+}
+
+/// Move the tree at `path`, which nothing names, to where the sweep removes it.
+fn move_out(generations_dir: &Path, path: &Path) -> std::io::Result<Moved> {
+    let room = has_room(generations_dir)?;
+    let gone = gone_dir(generations_dir);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("generation");
+    let to = gone.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()));
+    crate::build::io_utils::create_output_dir_all(&gone)?;
+    // allow:unlink an old or abandoned generation that is neither current,
+    // pinned by a deploy, nor being indexed, or the spare
+    std::fs::rename(path, &to)?;
+    Ok(Moved { to, room })
+}
+
 /// Take a doomed generation out of `generations/`, under its write lock:
-/// renamed into `gone` when `rename` allows, else removed in place, as also
+/// renamed for the sweep while there is room, else removed in place, as also
 /// when the rename fails (an open handle on Windows). Whether it was renamed.
-fn take_out(path: &Path, gone: &Path, rename: bool) -> std::io::Result<bool> {
-    if rename {
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("generation");
-        let to = gone.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()));
-        // allow:unlink an old or abandoned generation that is neither current,
-        // pinned by a deploy, nor being indexed, moved out under its write lock
-        if crate::build::io_utils::create_output_dir_all(gone).and_then(|()| std::fs::rename(path, &to)).is_ok() {
-            return Ok(true);
-        }
+fn take_out(generations_dir: &Path, path: &Path) -> std::io::Result<bool> {
+    if has_room(generations_dir).unwrap_or(false) && move_out(generations_dir, path).is_ok() {
+        return Ok(true);
     }
     // allow:unlink the same generation, removed in place
     crate::build::io_utils::remove_output_dir_all(path).map(|()| false)
@@ -712,7 +765,13 @@ const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 /// remover may work on the same tree at once, so a path already gone counts
 /// as removed. Never follows a symlink.
 pub(crate) fn remove_tree_paced(root: &Path) -> std::io::Result<()> {
-    remove_paced(root, &mut 0)
+    match root.symlink_metadata() {
+        // allow:unlink only the retired store link outside staging, never its target
+        Ok(meta) if meta.is_symlink() => crate::build::io_utils::remove_output_dir_all(root),
+        Ok(_) => remove_paced(root, &mut 0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn remove_paced(dir: &Path, removed: &mut usize) -> std::io::Result<()> {
@@ -785,6 +844,7 @@ pub fn record_store_size(build_dir: &Path) {
         let held = WholeGeneration::load(&generations, &id).map_or(0, |whole| whole.bytes());
         bytes += if id == current.trim() { 2 * held } else { held };
     }
+    bytes += spare::bytes(&generations);
     if let Err(e) = crate::infra::atomic_write::write_json_atomic(&build_dir.join(STORE_SIZE), &StoreSize { bytes }) {
         log::info!("store size not recorded: {e}");
     }
@@ -805,6 +865,7 @@ pub fn trim_to_current(build_dir: &Path, last_deployed: Option<&str>) -> std::io
     let roots = gc_roots(current.trim(), &HashSet::new(), last_deployed);
     let generations = build_dir.join("generations");
     gc_old_generations(&generations, &marker, &roots, 0)?;
+    spare::discard(&generations);
     // A trim runs because the store is over budget or the disk is short, so
     // what it took out is gone before it returns.
     remove_tree_paced(&gone_dir(&generations))?;
@@ -1005,5 +1066,5 @@ fn probe_cow(_dir: &Path) -> Option<bool> {
 }
 
 #[cfg(test)]
-#[path = "store_gc_tests.rs"]
+#[path = "store_gc/store_gc_tests.rs"]
 mod tests;

@@ -172,3 +172,17 @@ test('a tab waiting for the sign-in link shows the members-only page once the li
   await expect(linked.getByText(SIGNED_IN_WORDS)).toBeVisible();
   await expect(page.getByText(SIGNED_IN_WORDS)).toBeVisible();
 });
+
+test('a signed-in reader not on the list is told so and can sign in with another email', async ({ page, context }) => {
+  await context.addCookies([HINT]);
+  await serve(context, 200);
+  await page.goto(ORIGIN + '/apply/', { waitUntil: 'load' });
+  await expect(page.getByText('The email you signed in with isn’t on the list. Sign in with another.')).toBeVisible();
+  await expect(page.getByText('Only people on the list can read this. Sign in with your email.')).toBeHidden();
+  const form = page.locator('form[data-door="list"]');
+  await expect(form.getByText('Subscribed')).toBeHidden();
+  await expect(form.locator('input[type="email"]')).toBeVisible();
+  await form.locator('input[type="email"]').fill('other@example.org');
+  await form.getByRole('button').click();
+  await expect(form.getByText('Check your email.')).toBeVisible();
+});

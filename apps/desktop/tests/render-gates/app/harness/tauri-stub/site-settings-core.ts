@@ -6,16 +6,20 @@
  * `__mossChannelsHeld`, so a gate can watch the page while the answer is on its way.
  * A site secret's state is `__mossSecret`; a set waits on `__mossSecretHeld` when
  * the spec holds it, and `__mossSecretRefusal` or `__mossSecretStatusFails`, as a
- * Tauri command does, rejects with a plain string.
+ * Tauri command does, rejects with a plain string. `__mossLive` is what the service says of the settings it
+ * applies as they are saved, and `__mossLiveAsked` each choice sent to it.
  */
 type SecretState = { connected: boolean; host: string | null; read_at: number | null; error: string | null };
-type Store = { __mossSecret?: SecretState; __mossSecretHeld?: Promise<void>; __mossSecretRefusal?: string; __mossSecretStatusFails?: string; __mossSecretSets?: (string | null)[]; __mossConfig?: Record<string, unknown>; __mossIcon?: string; __mossAccountFails?: boolean; __mossFinishLogin?: (name?: string, fail?: boolean) => void; __mossSiteAdds?: unknown[]; __mossSiteValues?: unknown; __mossSiteWrites?: unknown[]; __mossChannels?: unknown[]; __mossChannelsHeld?: Promise<void> };
+type Store = { __mossLive?: unknown; __mossLiveAsked?: unknown[]; __mossSecret?: SecretState; __mossSecretHeld?: Promise<void>; __mossSecretRefusal?: string; __mossSecretStatusFails?: string; __mossSecretSets?: (string | null)[]; __mossConfig?: Record<string, unknown>; __mossIcon?: string; __mossAccountFails?: boolean; __mossFinishLogin?: (name?: string, fail?: boolean) => void; __mossSiteAdds?: unknown[]; __mossSiteValues?: unknown; __mossSiteWrites?: unknown[]; __mossChannels?: unknown[]; __mossChannelsHeld?: Promise<void> };
 
 export async function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   const g = globalThis as Store;
   if (cmd === 'read_plugin_site_settings') return structuredClone(g.__mossSiteValues ?? {});
   if (cmd === 'save_plugin_site_settings') {
     (g.__mossSiteWrites ??= []).push(...((args?.changes as unknown[]) ?? []));
+    // A top-level value lands in the file, as the command writes it, for the page to read again.
+    for (const [path, value] of (args?.changes as [string[], unknown][]) ?? [])
+      if (path.length === 1) g.__mossSiteValues = { ...(g.__mossSiteValues as object), [path[0]!]: value };
     return null;
   }
   if (cmd === 'add_plugin_site_entry') {
@@ -26,6 +30,10 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
   if (cmd === 'get_available_channels') {
     await g.__mossChannelsHeld;
     return structuredClone(g.__mossChannels ?? []);
+  }
+  if (cmd === 'plugin_live_settings') {
+    (g.__mossLiveAsked ??= []).push(args?.keep ?? null);
+    return structuredClone(g.__mossLive ?? { state: 'live' });
   }
   if (cmd === 'plugin_site_secret_status') {
     if (g.__mossSecretStatusFails) throw g.__mossSecretStatusFails;
