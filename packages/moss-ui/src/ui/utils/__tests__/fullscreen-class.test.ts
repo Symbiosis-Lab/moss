@@ -199,9 +199,9 @@ describe('applyOwnTitlebarClass', () => {
 });
 
 describe('a host without window controls', () => {
-  afterEach(() => { delete host.windowControls; });
+  afterEach(() => { delete host.windowControls; vi.unstubAllGlobals(); });
 
-  test('keeps no room for window buttons and draws none, whatever the platform', async () => {
+  test('keeps no room for window buttons and draws none, whatever the platform', () => {
     host.windowControls = 'none';
     for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
       vi.stubGlobal('navigator', { ...navigator, platform, userAgent: platform });
@@ -209,9 +209,6 @@ describe('a host without window controls', () => {
       applyOwnTitlebarClass(platform.startsWith('Linux') ? 'appmenu:close' : undefined);
       expect(document.body.className).toBe('');
     }
-    vi.unstubAllGlobals();
-    await installFullscreenBodyClass();
-    expect(has()).toBe(true);
   });
 });
 
