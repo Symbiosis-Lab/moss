@@ -2,15 +2,15 @@
 title: Themes
 url: themes
 uid: bb01030e
-order: 24
+order: 1
 description: "How the site looks, kept apart from your words."
 translationKey: docs-design
 builds_on: ["[[How moss works]]", "[[Page blocks]]"]
-goes_on_to: ["[[Starter folders]]"]
+goes_on_to: ["[[How moss works]]"]
 cover: false
 ---
 
-A theme lets you change the colours, fonts and layout of the whole site without editing each page. [[Starter folders]] include a theme.
+A theme lets you change the colours, fonts and layout of the whole site without editing each page. [[How moss works#Open a folder|Starter folders]] include a theme.
 
 ## Change a colour or a font
 
@@ -34,4 +34,6 @@ For a new site, choose the **Vertical** starter folder.
 
 Edit `.moss/theme/style.css` or [[Build with an AI agent|ask an agent]]. You can style one page, the whole site or just dark mode.
 
-[[Theme reference|CSS example]] · [[When moss changes]]
+[[Theme reference|CSS example]]
+
+[[Plugins]] · [[Templates]]

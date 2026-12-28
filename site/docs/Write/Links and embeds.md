@@ -32,8 +32,6 @@ Give a paragraph a name to link to it or show it on another page. End it with a 
 - `- Tuesday 9–5 ^tuesday` names one item of a list.
 - `^hours` on a line of its own, right after a list, a quote, a callout or a table, names all of it.
 
-Don't give a paragraph the same name as a heading on its page.
-
 ## Show a picture or file
 
 On an empty line, press **+** in the margin and choose **Picture or file**: a picture, video or sound ([[Media and files]]). Drag in a PDF, or a spreadsheet saved as CSV or TSV, which becomes a table. To type it yourself: <code class="whole">!&#91;&#91;harbour.jpg]]</code>.

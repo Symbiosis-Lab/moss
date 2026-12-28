@@ -45,4 +45,4 @@ endpoint = "https://forms.example/f"
 
 A form named `enquiry` posts to `https://forms.example/f/enquiry`. Set `enabled = false` to turn off forms.
 
-[[AI and search engines]] · [[Data files]] · [[Command line]]
+[[Search on your site#AI and search engines|AI and search engines]] · [[Data files]] · [[Command line]]

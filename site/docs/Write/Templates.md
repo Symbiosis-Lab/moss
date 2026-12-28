@@ -5,7 +5,7 @@ uid: "7d1c40ae"
 order: 11
 description: "Start the same kind of page from one you saved."
 translationKey: docs-templates
-builds_on: ["[[Page properties]]"]
+builds_on: ["[[The editor]]"]
 cover: false
 ---
 

@@ -2,11 +2,11 @@
 title: The editor
 url: editor
 uid: c91e6a42
-order: 5
+order: 1
 description: "Type in plain text and use the bottom toolbar to format your words."
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Page properties]]"]
+goes_on_to: ["[[Hosting]]"]
 cover: false
 ---
 
@@ -44,7 +44,9 @@ Reuse a page with a [[Templates|template]].
 
 Renaming the page updates its links. Use **Title** to change only the title readers see.
 
-The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one.
+Click a property above the page to change it. Press **+** to add one, or right-click it and choose **Remove setting**.
+
+Set **Date** to order posts or **Draft** to keep a page private. To add a property of your own, press **+**, type its name and choose **New setting**. See [[Page properties reference|all page properties]].
 
 ## Versions
 

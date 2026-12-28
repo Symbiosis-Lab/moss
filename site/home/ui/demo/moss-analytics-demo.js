@@ -1,5 +1,5 @@
 // `<moss-analytics-demo>`: the "analytics" surface (surfaces/analytics.js) on DemoFrameElement.
-import { DemoFrameElement } from './demo-frame.js';
+import { DemoFrameElement } from './demo-frame.js?v=steps3';
 import * as analyticsSurface from './surfaces/analytics.js';
 
 class MossAnalyticsDemo extends DemoFrameElement {

@@ -2,10 +2,10 @@
 title: Folders and pages
 url: folders
 uid: d37e0621
-order: 2
+order: 3
 description: "How files and folders become pages, sections and navigation."
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Page properties]]", "[[Links and embeds]]"]
+goes_on_to: ["[[The editor]]", "[[Links and embeds]]"]
 translationKey: docs-structure
 cover: false
 ---
@@ -66,6 +66,6 @@ To add a page from deeper in, press **+** at the end of its properties, choose *
 - Turn off **Listed** to hide a page from lists and the RSS feed. Anyone with the link can still read it.
 - To choose who can read a page, see [[Members-only pages]].
 
-See [[Page properties]] for other settings.
+See [[The editor#Title and settings|Page properties]] for other settings.
 
 [[Working together]] · [[Sites in several languages]] · [[Folders and addresses]]

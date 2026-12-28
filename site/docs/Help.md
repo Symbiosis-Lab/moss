@@ -15,7 +15,7 @@ For a problem with moss, include what you did, what happened, your moss version 
 
 [Report a problem with moss](https://github.com/Symbiosis-Lab/moss/issues/new/choose) or [report a plugin problem](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml).
 
-On a Mac, choose **moss › Send Logs…**. Note the LOG number before it disappears and include it in your report.
+On a Mac, choose **moss › Send Logs…**. Include the LOG number in your report.
 
 ## Ask for something
 

@@ -18,6 +18,10 @@ Turn on search and [[Hosting|publish]]. A magnifying glass appears on every page
 
 To add a text link, use `#search`, as in `[Search the archive](#search)`.
 
-Search skips pages with **Search engines** off in [[Page properties]] and the private parts of [[Members-only pages]]. Site-wide [[AI and search engines|search engine settings]] don’t affect it.
+Search skips pages with **Search engines** off in [[The editor#Title and settings|Page properties]] and the private parts of [[Members-only pages]]. Site-wide [[Search on your site#AI and search engines|search engine settings]] don’t affect it.
 
-Details: [[Configuration]]
+## AI and search engines
+
+Under **Settings › Search & AI**, choose whether search engines may list your pages and whether AI services may cite them or use them for training. Publish to apply your choices.
+
+By default, moss allows indexing and citations and asks services to skip training. Some crawlers ignore these requests. For private text, use [[Members-only pages]].

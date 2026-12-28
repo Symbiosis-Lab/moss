@@ -2,7 +2,7 @@
 title: Media and files
 url: media
 uid: bac82b8f
-order: 10
+order: 2
 description: "Pictures, video, audio, notebooks and web apps on your pages."
 translationKey: docs-media
 builds_on: ["[[Links and embeds]]"]
@@ -54,7 +54,7 @@ The cover is the picture or video that stands for the page in lists and link pre
 
 To choose the picture people see when they share your site, put `cover.jpg` or `cover.png` beside your home page. A folder can have its own `cover.jpg` for the pages inside it.
 
-For one page, set its **Cover**, or write `cover: photo.jpg` in its [[Page properties|properties]].
+For one page, set its **Cover**, or write `cover: photo.jpg` in its [[The editor#Title and settings|properties]].
 
 Use a landscape picture, 1200 × 630, JPG or PNG. It doesn't show on the page.
 

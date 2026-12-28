@@ -28,13 +28,16 @@ moss-analytics-demo {
   border: 0;
 }
 
-/* The pointer (docs/reference/docs-demo.md, "The pointer"): a small dot, positioned by driver.js's
-   glide (transform on .moss-demo__pointer itself). Sized to be found at a glance in a ~600px
-   editor — the first build was easy to miss — without ever covering the control it presses: the
-   dot's own footprint never grows, and even the ring's ~2.4x press expansion stays well inside a
-   typical click target. Its press — the dip and the ring(s) — lives on children so driver.js can
-   animate the dot's scale and a ring's scale/opacity without fighting over .moss-demo__pointer's
-   own transform, which the glide alone owns. */
+.moss-demo__hint:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2rem;
+  margin-bottom: .5rem;
+  font: 500 .9375rem/1.4 var(--moss-font-body, system-ui);
+  color: var(--moss-color-text);
+}
+.moss-demo__hint svg { width: 17px; height: 20px; }
 .moss-demo__pointer {
   position: absolute;
   top: 0;
@@ -42,6 +45,7 @@ moss-analytics-demo {
   width: 18px;
   height: 18px;
   pointer-events: none;
+  z-index: 5;
 }
 
 .moss-demo__pointer[data-key]::after {
@@ -58,45 +62,42 @@ moss-analytics-demo {
   font: 600 16px/1.3 var(--moss-font-body);
 }
 
-.moss-demo__pointer-dot {
-  position: absolute;
-  inset: 0;
-  border: 2px solid var(--moss-color-bg);
-  border-radius: 50%;
-  background: var(--moss-color-accent);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+/* Keep the arrow outlined when it crosses a pane with a different background. */
+.moss-demo__arrow {
+  fill: var(--moss-color-accent);
+  stroke: var(--moss-color-bg);
 }
-
-/* One ring, expanding and fading on every press (driver.js) — left click and a right click's own
-   first ring share this one look, same colour as the dot, so only the treatments below need to
-   touch anything at all. */
+/* The arrow tip and ripple share the center of the driver's 18px box. */
+.moss-demo__pointer > .moss-demo__arrow {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  transform-origin: 2px 2px;
+  filter: drop-shadow(0 1px 2px #0005);
+}
 .moss-demo__pointer-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--moss-color-accent);
+  border: 2px solid var(--moss-color-accent);
   opacity: 0;
 }
-
-/* Right-click (docs/reference/docs-demo.md, "The pointer"): a right-click must teach the reader to
-   right-click, and colour can't carry that (needs a legend, fails colour-blind readers, and the
-   site's accent green already means Stop), so it is marked by SHAPE: for the press and the hold
-   that follows, the solid dot becomes a hollow dotted circle, slightly larger so its dots read as
-   dots. Hollow, it covers nothing, so the "dot never grows" rule still holds in spirit.
-   driver.js only records which button pressed (`data-button`); border-style and background
-   switch discretely between keyframes, which is the intent. */
-.moss-demo__pointer[data-button="right"] .moss-demo__pointer-dot {
-  animation: moss-demo-hollow 1400ms linear;
+.moss-demo__right { display: none; }
+.moss-demo__pointer[data-button="right"]::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 3px dotted var(--moss-color-accent);
+  filter: drop-shadow(0 0 1px var(--moss-color-bg));
 }
-@keyframes moss-demo-hollow {
-  0%, 85% {
-    inset: -5px;
-    background: transparent;
-    border: 3px dotted var(--moss-color-accent);
-    box-shadow: none;
-    filter: drop-shadow(0 0 1px var(--moss-color-bg));
-  }
-  100% { inset: 0; }
+.moss-demo__pointer[data-button="right"] .moss-demo__right {
+  display: block;
+  position: absolute;
+  top: -7px;
+  right: 30px;
+  color: var(--moss-color-accent);
+  filter: drop-shadow(0 0 2px var(--moss-color-bg));
 }
 
 @media (max-width: 600px) {

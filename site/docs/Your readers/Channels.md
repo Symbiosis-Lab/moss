@@ -26,26 +26,24 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 <li data-state="preview"><img src="/assets/providers/matters.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/matters">Matters</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/mastodon.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/mastodon">Mastodon</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/bluesky.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/bluesky">Bluesky</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">T</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/threads">Threads</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">L</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/linkedin">LinkedIn</a><span class="state">In preview</span></li>
+<li data-state="preview"><img class="on-light" src="/assets/providers/threads.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/threads-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/threads">Threads</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/linkedin.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/linkedin">LinkedIn</a><span class="state">In preview</span></li>
 <li data-state="preview"><img class="on-light" src="/assets/providers/x.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/x-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/xcom">X</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">S</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/substack">Substack</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/substack.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/substack">Substack</a><span class="state">In preview</span></li>
 </ul>
 
 ### On the way
 
 <ul class="providers">
-<li data-state="building"><span class="mark" aria-hidden="true">D</span><span>Douban</span><span class="state">Being built</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">W</span><span>WeChat Official Account</span><span class="state">Being built</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">R</span><span>RedNote</span><span class="state">Being built</span></li>
+<li data-state="building"><img src="/assets/providers/douban.svg" alt="" width="20" height="20"><span>Douban</span><span class="state">Being built</span></li>
+<li data-state="building"><img src="/assets/providers/wechat.svg" alt="" width="20" height="20"><span>WeChat Official Account</span><span class="state">Being built</span></li>
+<li data-state="building"><img src="/assets/providers/rednote.svg" alt="" width="20" height="20"><span>RedNote</span><span class="state">Being built</span></li>
 </ul>
 <!-- /providers -->
 
 [Request a channel](https://www.symbiosis-lab.org/services/help/).
 
-Turn on [[Preview features]] to see channels in preview.
-
-For edits and deletions, see each plugin’s README above.
+Turn on [[Plugins#Preview features|Preview features]] to see channels in preview.
 
 ## Choose where a post goes
 

@@ -1,6 +1,6 @@
 ---
 title: Data and privacy
-order: 5
+order: 6
 description: "Your visits and subscribers are copied into your folder, and open without moss."
 series: true
 uid: 7c454bc0

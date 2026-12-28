@@ -5,7 +5,7 @@ uid: "c4a81e37"
 order: 12
 description: "Concerts, talks, exhibitions: pages that say when and where."
 translationKey: docs-events
-builds_on: ["[[Page properties]]"]
+builds_on: ["[[The editor]]"]
 goes_on_to: ["[[Links and embeds]]"]
 cover: false
 ---

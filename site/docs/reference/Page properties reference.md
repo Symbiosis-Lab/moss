@@ -5,7 +5,7 @@ uid: 83bb3585
 order: 1
 description: "Common page fields and event dates."
 translationKey: docs-reference-page-settings
-builds_on: ["[[Page properties]]"]
+builds_on: ["[[The editor]]"]
 ---
 
 Page properties let you choose a title, address and cover, or keep a page unpublished. This draft stays off the live site until you remove `draft: true` or set it to `false`.
@@ -48,4 +48,4 @@ A page with `start:` is an event. `date:` stays the day you posted it.
 
 Write the time as the clock reads where it happens (`14:00`, no offset), and name the zone in `timezone:`. moss warns when `end` comes before `start`.
 
-See [[Page properties]] for the editor controls. Run `moss describe --json` for all fields.
+See [[The editor#Title and settings|Page properties]] for the editor controls. Run `moss describe --json` for all fields.

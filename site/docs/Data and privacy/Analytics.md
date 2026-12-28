@@ -10,7 +10,7 @@ builds_on:
 goes_on_to: ["[[Privacy]]"]
 ---
 
-See which pages people visit and where they come from. After publishing with moss, reopen your folder.
+After you publish with moss, see which pages people visit and where they come from.
 
 In moss
 : Settings (the gear) › Analytics

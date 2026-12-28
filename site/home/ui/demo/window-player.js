@@ -1,4 +1,4 @@
-import { createDriver } from './driver.js';
+import { createDriver } from './driver.js?v=steps3';
 import { play } from './player.js';
 import { findTarget, findControl } from './surfaces/window.js';
 

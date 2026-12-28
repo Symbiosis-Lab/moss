@@ -7,7 +7,7 @@ order: 19
 description: "Pages for your subscribers."
 builds_on:
   - "[[Subscribers]]"
-  - "[[Page properties]]"
+  - "[[The editor]]"
 ---
 
 On [[Hosting|moss hosting]], you can reserve a page for signed-in [[Subscribers|subscribers]]. Everyone else sees a preview.

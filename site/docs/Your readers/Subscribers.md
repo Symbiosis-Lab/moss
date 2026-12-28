@@ -52,20 +52,20 @@ Your list stays in your folder when you change services.
 
 <!-- providers:newsletter -->
 <ul class="providers">
-<li data-state="ready"><span class="mark" aria-hidden="true">m</span><a href="https://www.symbiosis-lab.org/services/newsletter/">moss hosting</a><span class="state">Ready</span></li>
+<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="https://www.symbiosis-lab.org/services/newsletter/">moss hosting</a><span class="state">Ready</span></li>
 <li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid">SendGrid</a><span class="state">In preview</span></li>
 </ul>
 
 ### On the way
 
 <ul class="providers">
-<li data-state="planned"><span class="mark" aria-hidden="true">B</span><span>Buttondown</span><span class="state">Planned</span></li>
+<li data-state="planned"><img src="/assets/providers/buttondown.svg" alt="" width="20" height="20"><span>Buttondown</span><span class="state">Planned</span></li>
 </ul>
 <!-- /providers -->
 
 [Request a service](https://www.symbiosis-lab.org/services/help/).
 
-Press the gear and open **Subscribers** › **Newsletter service**. Turn on [[Preview features]] to see services in preview.
+Press the gear and open **Subscribers** › **Newsletter service**. Turn on [[Plugins#Preview features|Preview features]] to see services in preview.
 
 ## Take your list with you
 

@@ -1,7 +1,8 @@
-import { string } from './strings.js';
-import './moss-demo-marker.js';
-import { pointerMarkup, resolveChain } from './demo-frame.js';
-import { waitForWindow, runScene } from './window-player.js';
+import { string } from './strings.js?v=steps3';
+import './moss-demo-marker.js?v=steps3';
+import { setTheme } from './surfaces/editor.js';
+import { demoHint, pageTheme, pointerMarkup, resolveChain } from './demo-frame.js?v=steps3';
+import { waitForWindow, runScene } from './window-player.js?v=steps3';
 
 const labels = {
   en: {
@@ -70,7 +71,14 @@ export function mountWindow(marker) {
   });
   figure.insertAdjacentHTML('beforeend', pointerMarkup);
   const pointer = figure.querySelector('.moss-demo__pointer');
+  const hint = demoHint(figure, 'typeHere');
   let frame, controller;
+  function syncTheme() {
+    if (frame?.contentDocument?.documentElement) setTheme(frame.contentDocument, pageTheme());
+  }
+  new MutationObserver(syncTheme).observe(document.documentElement, {
+    attributes: true, attributeFilter: ['data-theme'],
+  });
   const resume = 'moss-play:' + location.pathname;
 
   function button(label, action) {
@@ -92,6 +100,7 @@ export function mountWindow(marker) {
   }
 
   function state(phase) {
+    hint(phase);
     figure.dataset.phase = phase;
     document.dispatchEvent(new CustomEvent('moss-demo-state', { detail: { name, phase } }));
   }
@@ -104,7 +113,8 @@ export function mountWindow(marker) {
   }
 
   function layout(saved) {
-    const hidden = phone.matches || narrow;
+    const hidden = phone.matches || narrow || !isSecureContext;
+    figure.previousElementSibling.hidden = hidden;
     for (const trigger of triggers) trigger.hidden = hidden;
     figure.toggleAttribute('data-phone', phone.matches);
     figure.toggleAttribute('data-narrow', narrow);
@@ -147,6 +157,7 @@ export function mountWindow(marker) {
       frame.src = url.href;
       picture.after(frame);
       const ready = await waitForWindow(frame, signal);
+      syncTheme();
       if (!play) return state('ready');
       for (const step of await resolveChain(name)) {
         signal.throwIfAborted();

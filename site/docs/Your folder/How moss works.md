@@ -19,7 +19,9 @@ On a Mac, right-click your folder in Finder and choose **Preview Website**. On W
 
 <!-- capture (b): live launcher, Open folder. -->
 
-[[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
+Open an empty folder and choose **Start writing**. Your first page is the home page. To begin with example pages, choose **Starter folder** instead.
+
+Already have a site? [[Bringing a site in|Import it]].
 
 ## The preview
 
@@ -55,12 +57,6 @@ Drag the divider to the left edge to close the editor. Changes stay local until 
 
 A dot marks a channel for the next **Publish**. A check means it’s up to date.
 
-## What's in the folder
+Press [[Hosting|Publish]] and choose an address. When you make changes, press **Publish** again.
 
-- A file is a page, and a folder is a section of the site ([[Folders and pages]]).
-- You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
-- Save a page as a template to start new pages from it ([[Templates]]).
-- Pictures, films and other files go in the folder too ([[Media and files]]).
-- [[Themes]] control the layout and appearance of your pages.
-
-Details: [[Folders and addresses]]
+[[Folders and pages]] · [[The editor]]

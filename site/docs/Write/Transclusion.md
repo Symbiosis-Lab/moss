@@ -47,5 +47,3 @@ To embed a file without giving it a public address, choose **+ › Partial › �
 ## It isn't just text
 
 `![[events.csv]]` shows a table. A picture or PDF gets its own viewer, and a Jupyter notebook can run in the reader's browser. See [[Media and files]] for what moss can show. If moss doesn't know how to draw a file, it shows a link to the file instead.
-
-A plugin can turn another file type into named pieces you can reuse. If it provides a fragment called `summary` from `program.xml`, write `![[program.xml#summary]]` to show that fragment. See [[Plugin reference#Derivations]] for how plugins provide them.

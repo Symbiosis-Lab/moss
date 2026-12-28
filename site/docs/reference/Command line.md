@@ -23,6 +23,6 @@ For options, add `--help` to a command, as in `moss build --help`.
 
 ## When moss changes
 
-Review the changes `moss migrate` prints before running `moss migrate --apply`. moss saves a version before editing your files. Run `moss migrate --list` to find retired names in your theme. Update them by hand.
+Review the changes `moss migrate` prints before running `moss migrate --apply`. moss saves a version before editing your files. Run `moss migrate --list` to find retired names in your theme.
 
 [[Hosting]] · [[Your records]] · [[Build with an AI agent]] · [Reference](/docs/reference/)

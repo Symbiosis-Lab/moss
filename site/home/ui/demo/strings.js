@@ -3,6 +3,10 @@
 
 const STRINGS = {
   en: {
+    country: 'Try clicking a country.',
+    fileMenu: 'Try right-clicking the file name.',
+    typeHere: 'Try typing in the editor.',
+    takeOver: 'Click inside to take over.',
     play: 'Play',
     stop: 'Stop',
     frame: 'Interactive moss editor demonstration',
@@ -18,6 +22,10 @@ const STRINGS = {
     refusedOpenExternal: 'Opening links needs the moss app',
   },
   'zh-hant': {
+    country: '試著點選一個國家。',
+    fileMenu: '試著在檔名上按右鍵。',
+    typeHere: '試著在編輯器裡打字。',
+    takeOver: '點一下，就能自己操作。',
     play: '播放',
     stop: '停止',
     frame: '青苔編輯器互動示範',
@@ -33,6 +41,10 @@ const STRINGS = {
     refusedOpenExternal: '打開連結需要青苔應用',
   },
   'zh-hans': {
+    country: '试着点一个国家。',
+    fileMenu: '试着右键点击文件名。',
+    typeHere: '试着在编辑器里打字。',
+    takeOver: '点一下，就能自己操作。',
     play: '播放',
     stop: '停止',
     frame: '青苔编辑器交互演示',

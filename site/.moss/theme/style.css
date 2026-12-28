@@ -108,6 +108,14 @@ footer.container .footer-github { position: relative; display: inline-flex; alig
 footer.container .footer-github::before { content: ""; width: 1em; height: 1em; opacity: .72; background: currentColor; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
 footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
 
+@media (min-width: 1050px) {
+  body[data-path*="/docs/"] .moss-breadcrumb-menu:has(ul ul) > ul {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
 @media (min-width: 900px) and (pointer: fine) {
   body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu a { padding-block: 5px; }
 }
@@ -275,12 +283,12 @@ body[data-path$="/docs/"] {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2rem clamp(1.25rem, 2.5vw, 2.25rem);
     margin-block: 3rem;
+    border-block-start: var(--docs-rule);
     & .docs-start-step {
       display: grid;
       grid-row: span 3;
       grid-template-rows: subgrid;
       row-gap: .625rem;
-      border-block-start: var(--docs-rule);
       padding-block-start: 1rem;
       font-size: 1.0625rem;
       line-height: 1.45;
@@ -316,7 +324,8 @@ body[data-path$="/docs/"] {
     & .docs-start-step li a { min-block-size: 44px; }
   }
   @media (max-width: 980px) {
-    & .docs-start-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .docs-start-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-start: 0; }
+    & .docs-start-step { border-block-start: var(--docs-rule); }
   }
   @media (max-width: 540px) {
     & .docs-start-steps {
@@ -327,37 +336,53 @@ body[data-path$="/docs/"] {
     }
   }
 
-  /* The downloads. script.js puts the reader's own system first and filled, and marks the other systems' notes away. */
-  & .moss-buttons { gap: .75rem; margin-block: 1.75rem 0; }
+  --download-width: min(100%, 31rem);
+  & .moss-buttons {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: var(--download-width); gap: .75rem; margin-block: 1.75rem 0;
+    &:has([data-role="primary"]) { grid-template-columns: 1.75fr 1fr 1fr; }
+  }
   & .moss-btn {
-    display: inline-flex; align-items: center; gap: .5em; padding-inline: 1.125rem; font-size: var(--docs-note-size);
+    display: inline-flex; align-items: center; justify-content: center; gap: .5em;
+    min-height: 44px; padding-inline: .25rem; font-size: var(--docs-note-size);
     &::before { content: ""; inline-size: 1.05em; block-size: 1.05em; background: currentColor; mask: var(--docs-logo) center / contain no-repeat; }
     &[href$=".dmg"] { --docs-logo: url("/assets/platforms/apple.svg"); }
     &[href$=".exe"] { --docs-logo: url("/assets/platforms/windows.svg"); }
     &[href$=".deb"] { --docs-logo: url("/assets/platforms/linux.svg"); }
     &:active { opacity: .7; }
   }
-  @media (max-width: 480px) {
-    & .moss-btn { flex: 1; justify-content: center; }
-    & .moss-btn[data-role="primary"] { flex-basis: 100%; }
+  @media (max-width: 32rem) {
+    & .moss-buttons:has([data-platform]) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
+    & .moss-btn { font-size: .875rem; gap: .3em; }
+    & .moss-buttons:not(:has([data-platform])) { grid-template-columns: 1fr 1fr; }
+    & .moss-btn:not([data-platform])[data-role="primary"] { grid-column: 1 / -1; }
   }
-  & article > p:has(~ .docs-start-steps) { max-inline-size: 34rem; margin-block: .75rem 0; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); line-height: 1.5; &:has(+ p > code) { margin-block-start: 1.5rem; } & code { font-size: 1em; } }
-  /* This native copyable line is a prompt to read and paste, not a command. */
+  @media (max-width: 22rem) {
+    & .moss-btn::before { display: none; }
+  }
+  & article > p:has(~ .docs-start-steps) {
+    width: var(--download-width); margin-block: .75rem 0; color: var(--moss-color-muted);
+    font: var(--docs-small-size)/1.5 var(--moss-font-body);
+    &:has(+ .moss-code-line) { margin-block-start: 1.25rem; }
+  }
   & article > .moss-code-line:has(~ .docs-start-steps) {
-    background: var(--moss-color-surface); border-color: var(--moss-border-light);
-    & > code { font-family: var(--moss-font-body); color: var(--moss-color-text); }
-  }
-  & p[data-away] { display: none; }
-
-  @media (min-width: 900px) {
-    /* A grid only so the download notes can share one row below. */
-    & article { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-    & article > * { grid-column: 1 / -1; }
-    /* Pointing at another button shows its note, so the notes share one row and nothing moves. */
-    @media (hover: hover) {
-      & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
-      & p[data-away] { display: block; visibility: hidden; }
+    min-height: 44px; background: transparent; border: 1px solid var(--moss-border-medium, #d1cdc4); border-radius: 4px;
+    padding-block: 3px; padding-inline-end: 3px;
+    & > code { font: inherit; color: var(--moss-color-text); }
+    & > .moss-copy {
+      min-block-size: 36px; padding-inline: .75rem; border-radius: 3px;
+      color: var(--moss-color-accent); background: var(--moss-color-surface);
+      font-size: .8125rem; box-shadow: inset 0 0 0 1px var(--moss-border-light);
+      &:is(:hover, :focus-visible, [data-copied]) { background: var(--moss-color-accent); color: var(--moss-color-bg); }
     }
+  }
+  & article { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  & article > * { grid-column: 1 / -1; }
+  & p[data-away] { display: none; }
+  /* Both hints size the same track, even when the selected system has no note. */
+  @media (hover: hover) {
+    & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
+    & p[data-away] { display: block; visibility: hidden; }
   }
 }
 

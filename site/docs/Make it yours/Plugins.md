@@ -16,9 +16,13 @@ To send posts to a social network when you publish, install its plugin. Plugins 
 In moss
 : Settings (the gear) › + Install plugin
 
-Choose a host, network, newsletter service or tool. To try unfinished plugins, turn on [[Preview features]].
+Choose a host, network, newsletter service or tool.
 
 To write a plugin, start with a [[Plugin reference#A minimal plugin|manifest and a JavaScript file]] or [[Build with an AI agent|ask an agent]].
+
+## Preview features
+
+To see plugins still in testing, turn on **Preview features** in **Settings › App Settings**.
 
 ## A folder from someone else
 

@@ -10,7 +10,7 @@ goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
 cover: false
 ---
 
-Markdown keeps formatting in a plain text file. [[The editor]] adds symbols for headings, lists and links as you write. You can edit the same file in [[Other editors|another editor]].
+Markdown keeps formatting in a plain text file. [[The editor]] adds symbols for headings, lists and links as you write. You can edit the same file in [[Markdown#Write in Obsidian|another editor]].
 
 ```markdown
 ## A heading
@@ -30,7 +30,7 @@ A blank line starts a new paragraph. The [Markdown Guide](https://www.markdowngu
 - `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]). To reuse text from another page instead, see [[Transclusion]].
 - `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
 - **Code Block** and **Math Block** are in the list that **+** opens on an empty line, and **Inline Math** puts a formula in a sentence. A code block marked `mermaid` becomes a diagram.
-- A few lines at the top of the file hold the [[Page properties]].
+- A few lines at the top of the file hold the [[The editor#Title and settings|Page properties]].
 
 ## Footnotes
 
@@ -42,6 +42,10 @@ Footnotes appear in the margin. On narrow screens, tap the number to read the no
 
 ## Write in Obsidian
 
-[[Other editors#Write in Obsidian|Open your vault in moss]].
+Open the same folder in moss and Obsidian. Each time you save a note, moss updates the preview. Open a subfolder to publish just its notes.
 
-Details: [[Writing syntax]]
+<!-- row:obsidian -->
+<ul class="providers">
+<li data-state="building"><img src="/assets/providers/obsidian.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">moss for Obsidian</a><span class="state">Being built</span></li>
+</ul>
+<!-- /row -->

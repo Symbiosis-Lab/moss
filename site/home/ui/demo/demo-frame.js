@@ -12,24 +12,44 @@
 // module directly, which is what lets a second surface (a `<moss-preview-demo>`, say) reuse this
 // base with zero changes to this file — only a new surfaces/*.js and a new custom element.
 import { playChain } from './player.js';
-import { createDriver } from './driver.js';
-import { string } from './strings.js';
+import { createDriver } from './driver.js?v=steps3';
+import { string } from './strings.js?v=steps3';
 
 const MODULE_BASE = new URL('.', import.meta.url);
 
 if (!document.querySelector('link[data-moss-demo]')) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = new URL('demo.css', MODULE_BASE).href;
+  link.href = new URL('demo.css?v=steps3', MODULE_BASE).href;
   link.dataset.mossDemo = '';
   document.head.appendChild(link);
 }
 
+const arrow = `<svg class="moss-demo__arrow" aria-hidden="true" viewBox="-2 -2 30 34" width="30" height="34">
+  <path d="M0 0 24 13 14 15 20 26 14 29 8 18 2 25Z" stroke-width="2" stroke-linejoin="round"/>
+</svg>`;
+const lang = document.documentElement.lang.toLowerCase();
 export const pointerMarkup = `<div class="moss-demo__pointer" hidden aria-hidden="true">
-          <span class="moss-demo__pointer-ring"></span>
-          <span class="moss-demo__pointer-glyph"></span>
-          <span class="moss-demo__pointer-dot"></span>
-        </div>`;
+  <span class="moss-demo__pointer-ring"></span>
+  ${arrow}
+  <svg class="moss-demo__right" viewBox="0 0 24 32" width="24" height="32" stroke="currentColor" stroke-width="2">
+    <rect x="2" y="2" width="20" height="28" rx="9" fill="var(--moss-color-bg)"/>
+    <path d="M12 2h1a9 9 0 0 1 9 9v3H12Z" fill="currentColor"/>
+    <path d="M2 14h10"/>
+  </svg>
+</div>`;
+
+export function demoHint(before, action) {
+  const hint = document.createElement('div');
+  hint.className = 'moss-demo__hint';
+  hint.innerHTML = arrow + '<span></span>';
+  before.before(hint);
+  return phase => {
+    hint.style.visibility = ['loading', 'error'].includes(phase) ? 'hidden' : 'visible';
+    const key = phase === 'playing' ? 'takeOver' : action;
+    hint.lastChild.textContent = string(lang, key);
+  };
+}
 
 const sceneCache = new Map();
 
@@ -77,7 +97,7 @@ export async function resolveChain(name) {
 /** The page's own effective theme (docs/reference/docs-demo.md, "Fitting the page"). This site's toggle
  * (theme.ts) always sets `data-theme` pre-paint and never changes it on its own — see
  * crates/moss-build/src/js-src/site/theme.ts — so the attribute is the only source. */
-function pageTheme() {
+export function pageTheme() {
   return document.documentElement.dataset.theme || 'light';
 }
 
@@ -91,6 +111,13 @@ function announce(name, phase) {
  * `get surface()`, the adapter module (site/home/ui/demo/surfaces/*.js) — and inherits everything else:
  * lifecycle, loading, pace, and the "reader outranks the script" rules in docs/reference/docs-demo.md. */
 export class DemoFrameElement extends HTMLElement {
+  set phase(value) {
+    this.dataset.phase = value;
+    if (value !== 'playing' && this.pointerEl) this.pointerEl.hidden = true;
+    this.hint?.(value);
+  }
+  get phase() { return this.dataset.phase; }
+
   connectedCallback() {
     this.locale = (document.documentElement.lang || 'en').toLowerCase();
     this.reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -107,6 +134,8 @@ export class DemoFrameElement extends HTMLElement {
 
     this.frame = this.querySelector('.moss-demo__frame');
     this.frameWrap = this.querySelector('.moss-demo__frame-wrap');
+    this.hint = demoHint(this.frameWrap, this.matches('moss-analytics-demo') ? 'country' : 'fileMenu');
+    this.hint('loading');
     this.pointerEl = this.querySelector('.moss-demo__pointer');
 
     this.driver = createDriver({
@@ -138,6 +167,7 @@ export class DemoFrameElement extends HTMLElement {
     // load (see startScene).
     this.defaultLoad = new AbortController();
     this.loadFrame(this.defaultLoad.signal)
+      .then(() => { if (!this.load) this.phase = 'done'; })
       .catch((error) => {
         if (!this.defaultLoad.signal.aborted) console.error('moss-demo: could not load the interface', error);
       });

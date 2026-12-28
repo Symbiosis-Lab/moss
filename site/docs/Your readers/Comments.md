@@ -18,7 +18,7 @@ Readers can comment on a post without an account. Comments appear immediately.
 In moss
 : Settings (the gear) › Site › Comments
 
-Use [[Hosting|moss hosting]] or [[Configuration#Comments|your own comment server]]. To disable comments on one page, turn off **Comments** in [[Page properties]].
+Use [[Hosting|moss hosting]] or [[Configuration#Comments|your own comment server]]. To disable comments on one page, turn off **Comments** in [[The editor#Title and settings|Page properties]].
 
 Readers give a name, email and optional website. Only the email stays private. moss emails you about new comments and readers about replies.
 

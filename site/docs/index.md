@@ -6,6 +6,7 @@ order: 0
 description: "Open a folder in moss, write, press Publish, and your readers can follow by email or on the networks they're on."
 translationKey: docs-start
 children: false
+children_limit: 5
 ---
 
 ::::buttons
@@ -22,56 +23,87 @@ Or paste this into your AI agent.
 
 `Design a website with moss: mosspub.com/start.md`
 
+<div class="docs-film">
+<video width="1920" height="1280" controls muted playsinline preload="none" aria-label="Publish a website, newsletter and social posts from one folder with moss" poster="/assets/guides/moss-journey-3x2.webp" src="/assets/guides/moss-journey-3x2.mp4"><a href="/assets/guides/moss-journey-3x2.mp4">Watch the one-minute moss demo</a></video>
+<button hidden type="button" aria-label="Play the one-minute moss demo"><span aria-hidden="true">▶　0:59</span></button>
+</div>
+<style>
+.docs-film { position: relative; margin-block-start: 1.75rem; border-radius: .625rem; overflow: hidden; background: #f2f1e9; }
+.docs-film video { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: contain; margin: 0; }
+.docs-film button { position: absolute; inset: 0; width: 100%; border: 0; background: transparent; cursor: pointer; }
+.docs-film button[hidden] { display: none; }
+.docs-film button span { position: absolute; right: 3%; bottom: 5%; font: 500 .8125rem system-ui; color: white; background: #20382a; border-radius: 2rem; padding: .45rem .875rem; }
+.docs-film button:hover span { background: #101e15; }
+.docs-film button:focus-visible { outline: 3px solid #345; outline-offset: -5px; }
+@media (min-width: 1000px) {
+  body[data-path="/docs/"] main > article:has(> .docs-film) { grid-template-columns: minmax(0, 31rem) minmax(0, 1fr); column-gap: 2.75rem; }
+  body[data-path="/docs/"] article:has(> .docs-film) > :is(h1, .moss-buttons, p):has(~ .docs-film) { grid-column: 1; }
+  body[data-path="/docs/"] article > .docs-film { grid-column: 2; grid-row: 1 / span 5; margin-block-start: calc(clamp(1.5rem, 5vw, 4rem) + 5px); }
+}
+</style>
+<script>
+(() => {
+  const film = document.querySelector('.docs-film video');
+  const play = film.nextElementSibling;
+  film.controls = false;
+  play.hidden = false;
+  play.addEventListener('click', () => {
+    play.hidden = true;
+    film.controls = true;
+    film.focus();
+    film.play().catch(() => { film.controls = true; });
+  });
+  film.addEventListener('ended', () => {
+    film.controls = false;
+    film.load();
+    play.hidden = false;
+  });
+})();
+</script>
+
 :::: {.docs-start-steps}
 ::: {.docs-start-step}
 ### 1 Make a folder
 
-[[Start from scratch|Open an empty folder]] in moss.
+[[Bringing a site in|Import from an existing site]], [[How moss works#Open a folder|start from a starter folder]], or [[How moss works#Open a folder|simply start writing]].
 
 - [[How moss works]]
-- [[Starter folders]]
-- [[Bringing a site in]]
 - [[Folders and pages]]
 :::
 
 ::: {.docs-start-step}
 ### 2 Write
 
-[[The editor|Write beside the preview]].
+Write in [[Markdown]], or [[The editor#Write|plain text]], with [[Markdown#Write in Obsidian|any editor]]. [[Page blocks#Add a block|Insert sections]] with <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
 
-- [[Markdown]]
-- [[Links and embeds]]
+- [[The editor]]
 - [[Media and files]]
-- [[Page blocks]]
 :::
 
 ::: {.docs-start-step}
 ### 3 Publish
 
-Press [[Hosting|Publish]] and choose an address.
+Press [[Hosting#Put your site online|Publish]], sign in by email, and choose a name for your site. Get [[Address|your own domain]] if you want one.
 
+- [[Hosting]]
 - [[Address]]
-- [[Search on your site]]
-- [[AI and search engines]]
 :::
 
 ::: {.docs-start-step}
 ### 4 Audiences
 
-Send a [[Subscribers|newsletter]] or [[Channels|post to social networks]].
+Turn on [[Subscribers]] for email newsletters, and add [[Channels]] to send posts to the networks you’re on.
 
-- [[Comments]]
-- [[Forms]]
-- [[Analytics]]
+- [[Subscribers]]
+- [[Channels]]
 :::
 
 ::: {.docs-start-step}
 ### 5 Customize
 
-[[Build with an AI agent]] or edit the files yourself.
+[[Themes|Change how your site looks]].
 
 - [[Themes]]
-- [[Plugins]]
-- [[Templates]]
+- [[Build with an AI agent]]
 :::
 ::::

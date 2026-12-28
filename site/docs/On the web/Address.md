@@ -12,8 +12,6 @@ cover: false
 
 A domain such as `yourname.com` keeps your address the same when you change [[Hosting|hosts]].
 
-[[Hosting|Publish]] once before adding a domain. On another host, set up the domain there.
-
 ## Buy a domain
 
 Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, type the name you want in **Domain**, pick one and fill in the form.
@@ -29,5 +27,3 @@ moss shows two records. Sign in where you bought the domain, open its DNS settin
 Remove only conflicting A, AAAA or CNAME records for `@` and `www`. Keep all other records. Your email may need them.
 
 DNS changes can take a day. Your moss address works while **Domain** says **Connecting**. When it says **Live**, test the new address.
-
-Details: [[Configuration]], [[Command line]]

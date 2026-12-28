@@ -214,11 +214,6 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     feedback.hover(frame.contentDocument.elementFromPoint(x, y));
   }
 
-  function hidePointer() {
-    feedback?.clear();
-    pointerEl.hidden = true;
-  }
-
   // The pointer's last animated-to position, in frameWrap-local px — parsed back out of its own
   // inline transform (glideTo's `from`) rather than tracked as separate state, so there is exactly
   // one place (the transform) that can disagree with itself. Used only to scale travel duration by
@@ -236,7 +231,13 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
   async function glideTo(el, signal, move) {
     // Un-hide before measuring the target (pointerTargetXY's own comment): reading
     // pointerEl.offsetWidth while still `hidden` (display:none) would read 0.
-    pointerEl.hidden = false;
+    delete pointerEl.dataset.button;
+    if (pointerEl.hidden) {
+      pointerEl.hidden = false;
+      const cx = (frameWrap.clientWidth - pointerEl.offsetWidth) / 2;
+      const cy = (frameWrap.clientHeight - pointerEl.offsetHeight) / 2;
+      pointerEl.style.transform = `translate(${cx}px, ${cy}px)`;
+    }
     const { x, y } = pointerTargetXY(el);
     const from = currentPointerXY();
     const distance = Math.hypot(x - from.x, y - from.y);
@@ -273,56 +274,14 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     return sleep(dwellMs(button), signal);
   }
 
-  // The dip/ring Animation objects the last press() call created (Web Animations API, from
-  // dot.animate()/ring.animate() below) — tracked explicitly so a back-to-back press can cancel
-  // exactly those two rather than querying `element.getAnimations()`, which returns EVERY
-  // animation affecting the element, including the declarative CSS `moss-demo-hollow` keyframe a
-  // right-click's own `data-button="right"` mutation (below) just triggered on the same `dot`.
-  // Calling `.cancel()` on that CSSAnimation object the instant it starts is what silently killed
-  // the hollow look entirely (confirmed with an instrumented `getAnimations()`/MutationObserver
-  // probe in both engines: the hollow keyframe reports `playState: "running"` one synchronous
-  // call after `data-button` is set, then never renders a single hollow frame afterwards) — not
-  // "too early", but never at all, which is what an owner watching for it reports as "too early"
-  // (no hollow at the press they expected, so the next thing they see — the solid dot already
-  // mid-glide toward the NEXT target — reads as the look never having arrived on time). Tracking
-  // our own two animations here fixes that without weakening the "a still-running previous press
-  // is cancelled first" guarantee the comment below still describes.
-  let activeDip = null;
-  let activeGlow = null;
-
-  /** Presses the pointer (docs/reference/docs-demo.md, "The pointer"): records which button on the
-   * pointer element itself (`data-button="left"|"right"`) — demo.css keys every visual treatment,
-   * including a right-click's hollow dotted dot, off that attribute alone. The attribute is cleared and reflowed before
-   * being reapplied so that CSS keyframe restarts
-   * even when back-to-back presses use the same button, which a bare reassignment to an unchanged
-   * attribute value would not trigger. Restarts the dot's dip (never a grow, only ~88% and back)
-   * and the ring's expand-and-fade via the Web Animations API; a still-running previous press is
-   * cancelled first so back-to-back presses each get a full animation instead of blending into
-   * one. Resolves once the dip completes (PACE.pressDipMs) — the ring keeps fading in the
-   * background through the hold that follows (docs/reference/docs-demo.md, "Pace": "during the hold"),
-   * so this does not block on it. An abort cancels both animations early rather than leaving them
-   * running past the load that started them. */
+  let activeDip, activeGlow;
   function press(button, signal) {
-    // The right-click look is a CSS keyframe keyed off
-    // `[data-button="right"]` and only restarts on a genuine attribute mutation — reassigning the
-    // SAME value again is a no-op the browser doesn't restyle for. Only that one case (two
-    // right-clicks back to back) needs the clear-and-reflow trick; every other press already
-    // mutates the attribute on its own (including left, which no CSS animation keys off at all),
-    // so this stays a single DOM mutation per press there — load-bearing for
-    // checkVersionsAfterChainAndPointer's own press count in check-docs-demo.mjs, which counts
-    // one MutationObserver record per press.
-    if (button === 'right' && pointerEl.dataset.button === 'right') {
-      pointerEl.removeAttribute('data-button');
-      void pointerEl.offsetWidth;
-    }
     pointerEl.dataset.button = button;
-    const dot = pointerEl.querySelector('.moss-demo__pointer-dot');
+    const arrow = pointerEl.querySelector('.moss-demo__arrow');
     const ring = pointerEl.querySelector('.moss-demo__pointer-ring');
-    // Cancel only the WAAPI animations THIS module created for the previous press — never
-    // `dot.getAnimations()` (see the comment on activeDip/activeGlow above).
     activeDip?.cancel();
     activeGlow?.cancel();
-    const dip = dot.animate(
+    const dip = arrow.animate(
       [{ transform: 'scale(1)' }, { transform: `scale(${PRESS_DIP_SCALE})`, offset: 0.35 }, { transform: 'scale(1)' }],
       { duration: PACE.pressDipMs, easing: 'ease-out' },
     );
@@ -443,23 +402,23 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     // still be moving it into its final position (waitForRectStable's own comment) — settle
     // before glideTo takes its one-time reading of where to send the pointer.
     await waitForRectStable(el, signal);
-    if (signal?.aborted) { hidePointer(); return false; }
+    if (signal?.aborted) return false;
     const arrived = await glideTo(el, signal);
-    if (!arrived) { hidePointer(); return false; }
+    if (!arrived) return false;
     if (feedback) hover();
-    if (!(await dwell(button, signal))) { hidePointer(); return false; }
+    if (!(await dwell(button, signal))) return false;
     // Menu actions fire on mousedown and can remove the row immediately.
     const previewPress = dispatch && feedback?.down(PACE.pressDipMs);
     if (presses === 1 && !previewPress) dispatch?.(el);
     for (let i = 0; i < presses; i++) {
       const pressed = await press(button, signal);
-      if (!pressed) { hidePointer(); return false; }
-      if (i < presses - 1 && !(await sleep(PACE.dblclickGapMs, signal))) { hidePointer(); return false; }
+      if (!pressed) return false;
+      if (i < presses - 1 && !(await sleep(PACE.dblclickGapMs, signal))) return false;
     }
     if (previewPress) feedback.up();
     if (presses > 1 || previewPress) dispatch?.(el);
     const held = await hold(reveals, signal);
-    hidePointer();
+    feedback?.clear();
     return held;
   }
 
@@ -596,7 +555,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
         return instant || hold(reveals, signal);
       } finally {
         if (!dropped) send(mouse ? 'up' : 'cancel', start);
-        hidePointer();
+        feedback?.clear();
       }
     },
     async drag(from, to, { signal, reveals } = {}) {
@@ -621,7 +580,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
         return await play();
       } finally {
         if (started) dispatchDrag('dragend', source, data);
-        hidePointer();
+        feedback?.clear();
       }
     },
     async dragInstant(from, to, { signal } = {}) {

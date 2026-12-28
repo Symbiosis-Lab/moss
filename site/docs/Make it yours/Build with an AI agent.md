@@ -2,7 +2,7 @@
 title: Build with an AI agent
 url: agents
 uid: 98565f4a
-order: 23
+order: 2
 description: "Let an agent work on your site files, then preview the changes in moss."
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]
@@ -19,6 +19,6 @@ The agent installs moss if needed. Open the same folder in moss to preview its e
 
 ## Before a big change
 
-Right-click the site name in the editor and choose **Versions… › +**. To undo the changes, open **Versions…** and restore the saved version. If the agent added your first theme, ask it to remove the theme too.
+Right-click the site name in the editor and choose **Versions… › +**. To undo the changes, open **Versions…** and restore the saved version.
 
 [[Themes]] · [[Plugins]] · [[Templates]] · [[Command line]]
