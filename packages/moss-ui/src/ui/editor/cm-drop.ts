@@ -125,10 +125,12 @@ export function dropExtension(opts: DropOptions): Extension {
     drop(event, view) {
       const types = event.dataTransfer?.types ?? [];
 
-      // OS file drops are handled by the Tauri onDragDropEvent path and are
-      // unreachable in practice under dragDropEnabled:true. Return false as a
-      // safety net to avoid double-handling if that ever changes.
-      if (types.includes('Files')) return false;
+      // The app takes OS file drops before they reach the page. In a browser they do
+      // reach it, and CodeMirror's own handler would write the file's bytes into the text.
+      if (types.includes('Files')) {
+        event.preventDefault();
+        return true;
+      }
 
       // Not our payload — let CM6 handle it (e.g. text drag).
       if (!types.includes('application/x-moss-entries')) return false;

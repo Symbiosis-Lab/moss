@@ -741,6 +741,23 @@ describe('file-tree context menu — N-aware', () => {
     expect(seen).toEqual([{ scope: 'site', path: '', isRoot: true }]);
   });
 
+  test("the host's own rows are in the open folder's menu and in no other", async () => {
+    const run = vi.fn();
+    host.folderMenuRows = () => [{ id: 'archive', label: 'Archive', run }];
+    try {
+      await fileTree.mount(container, PROJECT_ROOT, false);
+      fileTree.highlight(`${PROJECT_ROOT}/index.md`);
+      enterDirMode(fileTree);
+      rightClick(container.querySelector<HTMLElement>('.nav-body .seg[data-path="posts"]')!);
+      expect(findMenuItem('Archive')).toBeFalsy();
+      rightClick(container.querySelector<HTMLElement>('.seg[data-path=""]')!);
+      findMenuItem('Archive')!.click();
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      delete host.folderMenuRows;
+    }
+  });
+
   test('N>1 folder right-click shows batch folder menu (Move N, Delete N, Copy paths)', async () => {
     await fileTree.mount(container, PROJECT_ROOT, false);
     // Need two separate directories selected — use posts/ folder + index.md

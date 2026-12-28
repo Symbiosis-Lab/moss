@@ -1,0 +1,4 @@
+[terms.places]
+type = "place"
+fields = ["location"]
+title = "Places"

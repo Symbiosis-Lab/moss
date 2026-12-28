@@ -52,7 +52,7 @@ export async function installFullscreenBodyClass(): Promise<void> {
   // all — the 76px reserve is pure dead inset that misaligns the breadcrumb
   // spine off the 16px chrome spine. Same state as fullscreen, permanently.
   const win = host.window;
-  if (!win) {
+  if (!win || host.windowControls === 'none') {
     sync(true);
     return;
   }
@@ -91,12 +91,17 @@ export function __resetFullscreenClassForTest(): void {
  * styles them, and `controls-trailing` holds only when some sit trailing.
  *
  * `isMacPlatform()` (kbd-label.ts) answers the own-titlebar half for
- * keyboard-shortcut labels too. Call once at boot in every window: the
+ * keyboard-shortcut labels too. A host without window controls gets none of
+ * them, on every platform. Call once at boot in every window: the
  * launcher, the app shell and the editor.
  */
 export function applyOwnTitlebarClass(
   layout: string | undefined = window.__MOSS_BUTTON_LAYOUT__,
 ): void {
+  if (host.windowControls === 'none') {
+    document.body.classList.remove('own-titlebar', 'controls-trailing', 'platform-linux');
+    return;
+  }
   // Only the Linux host names a layout, so its presence is what says Linux.
   const linux = layout !== undefined;
   const placed = linux ? placeWindowButtons(layout) : undefined;

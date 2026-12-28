@@ -21,6 +21,7 @@ export function browserHost(bus: Bus): UiHost {
   return {
     engine: { call: carrier.call, on: carrier.on },
     bus,
+    windowControls: 'none',
     // The UI origin mounts the folder's sources here.
     sourceAssetBase: '/__moss/source',
     openExternal: openInTab,

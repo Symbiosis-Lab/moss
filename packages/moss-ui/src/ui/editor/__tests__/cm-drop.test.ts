@@ -5,11 +5,7 @@
  *   (a) Dropping `application/x-moss-entries` inserts an embed per entry at
  *       the position returned by `posAtCoords`, in the form the engine
  *       answers; `![[name]]` where the backend refuses the file.
- *   (b) A drop event whose dataTransfer types include `Files` returns false
- *       and does not insert anything (OS drop handled by Tauri path).
- *
- * DataTransfer shim copied from file-tree-multiselect.test.ts:79-92 (jsdom
- * lacks a real DataTransfer implementation).
+ *   (b) A browser file drop is consumed before CodeMirror can insert file contents.
  */
 
 import { describe, test, expect, vi } from 'vitest';
@@ -106,27 +102,24 @@ describe('cm-drop — internal tree→editor drop', () => {
     view.destroy();
   });
 
-  test('a Files-typed drop returns false and does not insert', () => {
-    const resolve = vi.fn(() => ['should-not-appear.png']);
+  test('a dropped file is consumed before its text reaches the document', () => {
+    const resolve = vi.fn(() => []);
     const view = makeView('original doc', resolve);
-
-    vi.spyOn(view, 'posAtCoords').mockReturnValue(0);
-
     const dt = new DataTransfer();
-    // Add 'Files' type to simulate an OS file drop.
-    // Cast through unknown because DOM lib types DataTransfer.types as readonly string[],
-    // but our DataTransferPolyfill defines it as mutable string[].
-    (dt as unknown as { types: string[] }).types.push('Files');
-
+    Object.assign(dt, { types: ['Files'], files: [new File(['file contents'], 'note.txt', { type: 'text/plain' })] });
     const ev = makeDropEvent(dt);
-    view.contentDOM.dispatchEvent(ev);
-
-    // Document must be unchanged
-    expect(view.state.doc.toString()).toBe('original doc');
-    // resolveEntries should never have been called
-    expect(resolve).not.toHaveBeenCalled();
-
-    view.destroy();
+    // CodeMirror also cancels the event, but starts an asynchronous file read.
+    const read = vi.spyOn(FileReader.prototype, 'readAsText');
+    try {
+      view.contentDOM.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(view.state.doc.toString()).toBe('original doc');
+      expect(read).not.toHaveBeenCalled();
+      expect(resolve).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      view.destroy();
+    }
   });
 
   test('unknown drop type (plain text drag) is ignored', () => {

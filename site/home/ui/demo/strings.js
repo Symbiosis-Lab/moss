@@ -14,7 +14,7 @@ const STRINGS = {
     refusedPublish: 'Publishing needs the moss app',
     refusedSend: 'Sending needs the moss app',
     refusedSignIn: 'Signing in needs the moss app',
-    refusedDialog: 'Choosing files needs the moss app',
+    refusedDialog: 'Add files in the moss desktop app',
     refusedOpenExternal: 'Opening links needs the moss app',
   },
   'zh-hant': {
@@ -29,7 +29,7 @@ const STRINGS = {
     refusedPublish: '發佈需要青苔應用',
     refusedSend: '傳送需要青苔應用',
     refusedSignIn: '登入需要青苔應用',
-    refusedDialog: '選擇檔案需要青苔應用',
+    refusedDialog: '請在青苔桌面版加入檔案',
     refusedOpenExternal: '打開連結需要青苔應用',
   },
   'zh-hans': {
@@ -44,7 +44,7 @@ const STRINGS = {
     refusedPublish: '发布需要青苔应用',
     refusedSend: '发送需要青苔应用',
     refusedSignIn: '登录需要青苔应用',
-    refusedDialog: '选择文件需要青苔应用',
+    refusedDialog: '请在青苔桌面版添加文件',
     refusedOpenExternal: '打开链接需要青苔应用',
   },
 };

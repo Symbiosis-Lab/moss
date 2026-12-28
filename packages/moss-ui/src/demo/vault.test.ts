@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { EngineResult } from '@symbiosis-lab/moss-ui';
+import type { EngineResult, TreeNode } from '@symbiosis-lab/moss-ui';
 import { parseFlatFrontmatter, Vault } from './vault';
 
 const POST = '/site/posts/first.md';
@@ -83,14 +83,57 @@ describe("the demo's folder", () => {
     expect(body).toContain('hello');
   });
 
-  test("a folder with no page answers its address with the home file that would be its page", () => {
-    v.createFolder('/site', 'Poems');
-    const bare = v.pageSource('/poems/');
-    expect(bare.source_path).toBeNull();
-    expect(bare.takeover?.files).toEqual([{ dir: '/site/Poems', name: 'Poems', frontmatter: {} }]);
+  test("a folder's home is its index page before a page named as the folder, and the root takes no other page", () => {
+    const homes = (folder: Vault) => {
+      const at = (node: TreeNode): string[] => [...(node.is_home ? [node.path] : []), ...(node.children ?? []).flatMap(at)];
+      return at(data(folder.listTree()));
+    };
+    expect(homes(v)).toEqual(['/site/posts/first.md']);
+    v.seedFile('about.md', {}, '');
+    expect(homes(v)).toEqual(['/site/posts/first.md']);
+    v.seedFile('index.md', {}, '');
+    v.seedFile('posts/posts.md', {}, '');
+    v.seedFile('posts/readme.md', {}, '');
+    expect(homes(v).sort()).toEqual(['/site/index.md', '/site/posts/readme.md']);
+    expect(v.position('/site/index.md')).toBe('home');
+    expect(v.urlOf('/site/index.md')).toBe('/');
+  });
 
+  test('an outside link resolves to its own address', () => {
+    expect(v.resolveReference('https://example.com/a', false).kind).toEqual({ kind: 'external', data: { url: 'https://example.com/a' } });
+  });
+
+  test("a page named as its folder is its home however the name is cased or spaced", () => {
+    v.seedFile('Old Roses/aaa.md', {}, '');
+    v.seedFile('Old Roses/old-roses.md', {}, '');
+    expect(v.position('/site/Old Roses/old-roses.md')).toBe('folder');
+    expect(data(v.pageDestination('/site/Old Roses/old-roses.md')).becomes_folder).toBe(false);
+  });
+
+  test("the site's home shows no heading over its text; a folder's own page does, unless its text has one", () => {
+    expect(v.headingState('/site/index.md', { title: 'Garden' })).toMatchObject({ visible: false, text: 'Garden' });
+    expect(v.headingState('/site/posts/posts.md', {}).visible).toBe(true);
+    v.seedFile('posts/posts.md', {}, 'Intro\n\n# Posts\n');
+    expect(v.headingState('/site/posts/posts.md', {}).visible).toBe(false);
+    expect(v.headingState('/site/posts/start.md', { home: true }).visible).toBe(false);
+    expect(v.headingState(POST, { title: 'First' })).toMatchObject({ visible: true, text: 'First' });
+  });
+
+  test("the tree lists a folder in the site's order: home, then newest first, then by title", () => {
+    for (const [path, frontmatter] of [['pages.md', { title: 'All Pages' }], ['about.md', { title: 'About' }], ['index.md', {}], ['posts/later.md', { date: '2021-01-01' }], ['posts/posts.md', {}]] as const) v.seedFile(path, frontmatter, '');
+    const root = data(v.listTree());
+    expect(root.children!.map((c) => c.name)).toEqual(['index.md', 'about.md', 'pages.md', 'posts']);
+    expect(root.children![3].children!.map((c) => c.name)).toEqual(['posts.md', 'later.md', 'first.md']);
+  });
+
+  test.each(['Poems', 'Poems.draft', 'Poems.2'])('a home page keeps the whole folder name %s', (name) => {
+    const dir = data(v.createFolder('/site', name));
+    const url = v.urlOf(dir);
+    const bare = v.pageSource(url);
+    expect(bare.source_path).toBeNull();
+    expect(bare.takeover?.files).toEqual([{ dir, name: `${name}.md`, frontmatter: { home: true } }]);
     data(v.createFiles(bare.takeover!.files));
-    expect(v.pageSource('/poems/').source_path).toBe('/site/Poems/Poems.md');
+    expect(v.pageSource(url).source_path).toBe(`${dir}/${name}.md`);
   });
 
   test('restoring a version brings its text back and keeps the present text as a version', () => {

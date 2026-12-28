@@ -2,7 +2,8 @@
 // answers here with canned data; anything that would send, publish, sign in or open a dialog is
 // refused here with its kind, so the note can say what the press needs. A command in neither
 // list still refuses, as `in-app`.
-import { answer, refuse, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import { type RefusalKind } from '../../../../packages/moss-ui/src/demo/refuse';
+import { answer, refuse } from '../../tests/render-gates/app/harness/tauri-stub/core';
 
 export const REFUSED: Record<string, RefusalKind> = {
   deploy_site: 'publish',

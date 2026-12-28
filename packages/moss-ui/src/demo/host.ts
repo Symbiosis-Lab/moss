@@ -3,7 +3,8 @@
  * on a folder in memory. It opens the project for `?lang=`, in that language,
  * or with `?seed=parent` the folder the framing page holds in `__mossSeed`.
  */
-import { fillHost, inPageBus } from '../ui/host';
+import type { MossEvent } from '@symbiosis-lab/moss-ui';
+import { fillHost, inPageBus, type Bus } from '../ui/host';
 import { demoComments } from './comments';
 import { demoTransport } from './engine';
 import { folderOf, openProject, seedFrom } from './fixtures';
@@ -26,8 +27,10 @@ openAt(defaultOpenRel);
 // the editor says so once a page has loaded. One that moves when it becomes a folder (Create page
 // from `[[`) follows after the command's own change. The preview is told again.
 export const bus = inPageBus();
+export let openPath = '';
 const follow = (path: string) => {
-  openAt(path.replace(/^\/vault\/[^/]+\//, ''));
+  openPath = path.replace(/^\/vault\/[^/]+\//, '');
+  openAt(openPath);
   window.dispatchEvent(new Event('moss-demo-change'));
 };
 bus.on<{ path: string }>('editor:file-ready', ({ path }) => follow(path));
@@ -39,9 +42,16 @@ HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options
 
 // What the docs page's preview pane renders from (site/home/ui/demo/surfaces/window.js): the
 // folder's texts, read again after every command the editor sends.
-(window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { root: vault.root, rootName: vault.rootName, texts: () => vault.texts() };
+const engineEvents = inPageBus();
+Object.assign(window, { __mossDemoFolder: {
+  root: vault.root, rootName: vault.rootName, texts: () => vault.texts(),
+  // A title can resolve as missing while the writer is still typing its new page.
+  sitePromoted(generation_id: string) {
+    engineEvents.emit('moss-event', { kind: 'SitePromoted', payload: { generation_id } } satisfies MossEvent);
+  },
+} });
 const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
-const call = demoTransport(vault, comments);
+const call = demoTransport(vault, comments, seed?.urlOf);
 
 // The editor in the docs' window follows the app: its scroll goes to the window around it, which
 // moves the preview pane the way the app's preview bridge does.
@@ -49,19 +59,26 @@ bus.on('scroll-sync:editor-to-preview', (sync) => {
   if (window.parent !== window) window.parent.postMessage({ mossScrollSync: sync }, location.origin);
 });
 
-// In the docs window (app-window.html) the editor sits in a window with traffic lights, so it keeps
-// their space as the app's does; elsewhere it fills a bare frame, as in a browser tab.
 const inWindow = window.parent !== window && '__docsWindow' in window.parent;
-const docsWindow = {
-  isFullscreen: async () => false,
-  isMaximized: async () => false,
-  minimize() {},
-  toggleMaximize() {},
-  close() {},
-};
+
+// A window that shows and hides the panes itself hears the editor's layout button, and answers it.
+const framing = inWindow ? (window.parent as unknown as { __docsWindow: { bus?: Bus; openExternal?: (url: string) => void } }).__docsWindow : undefined;
+const layoutBus = framing?.bus;
+if (layoutBus) {
+  for (const name of ['editor:request-full-width', 'editor:request-split']) bus.on(name, () => layoutBus.emit(name));
+  // The parent bus outlives a replaced editor. Restore its subscriptions on a history return.
+  const connect = () => {
+    const off = ['editor:load-source', 'editor:full-width-changed'].map(name =>
+      layoutBus.on(name, payload => bus.emit(name, payload)));
+    window.addEventListener('pagehide', () => off.forEach(dispose => dispose()), { once: true });
+  };
+  connect();
+  window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
+}
 
 fillHost({
-  ...(inWindow && { window: docsWindow }),
+  windowControls: 'none',
+  folderMenuRows: () => seed?.menu ?? [],
   engine: {
     call: async (cmd, args) => {
       try {
@@ -70,12 +87,12 @@ fillHost({
         window.dispatchEvent(new Event('moss-demo-change'));
       }
     },
-    on: async () => () => {},
+    on: async (name, handler) => engineEvents.on(name, handler),
   },
   bus,
   comments: comments.moderation,
   sourceAssetBase: '/__moss/source',
-  openExternal: async () => refuse('open_external', 'open-external'),
+  openExternal: async (url) => framing?.openExternal ? framing.openExternal(url) : refuse('open_external', 'open-external'),
   pickFiles: async () => {
     refuse('pick_files', 'dialog');
     return [];

@@ -17,6 +17,8 @@ if (!input) {
   process.exit(2);
 }
 const base = new URL(input);
+// The live shell is built on demand and has no captured page in the sitemap.
+if (!process.env.DEMO_ONLY) await import('../apps/desktop/scripts/docs-app/check-live-window.mjs');
 const playwright = await loadPlaywright();
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -1301,7 +1303,7 @@ const WINDOW_TESTS = {
         return shown && {
           text: shown.textContent,
           inside: r.left >= 0 && r.top >= 0 && r.right <= view.clientWidth && r.bottom <= view.clientHeight,
-          gap: Math.max(r.top - control.bottom, control.top - r.bottom),
+          gap: Math.max(r.top - control.bottom, control.top - r.bottom, r.left - control.right, control.left - r.right),
         };
       });
       const want = string('en', 'refusedPublish');
@@ -1356,7 +1358,7 @@ const WINDOW_TESTS = {
           const shown = shellDoc.querySelector('.docs-window-refusal');
           const c = shellDoc.querySelector(arg).getBoundingClientRect();
           const r = shown?.getBoundingClientRect();
-          return shown && { text: shown.textContent, gap: Math.max(r.top - c.bottom, c.top - r.bottom) };
+          return shown && { text: shown.textContent, gap: Math.max(r.top - c.bottom, c.top - r.bottom, r.left - c.right, c.left - r.right) };
         }, selector);
         assert(seen && seen.text === want && seen.gap <= 12, `[${engine}] pressing ${selector}: ${JSON.stringify(seen)}`);
       }

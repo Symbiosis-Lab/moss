@@ -232,7 +232,11 @@ function snapCloseLeft(): void {
   onSnapClose?.();
 }
 
-export function initializeDivider(): void {
+// A browser shell can paint across both panes. Native panels own their half of the seam.
+let panelInShell = false;
+
+export function initializeDivider(options: { panelInShell?: boolean } = {}): void {
+  panelInShell = !!options.panelInShell;
   window.addEventListener('resize', syncPageFills);
   dividerElement = document.getElementById('moss-webview-divider');
   if (!dividerElement) {
@@ -310,6 +314,7 @@ function isFocusVisible(): boolean {
  *  action panel's frame [0,0,x,h] does NOT move across the tile, so its edge is
  *  a stable home for the resting seam. */
 function syncActionPanelEdge(alpha: number): void {
+  if (panelInShell) return;
   const root = getComputedStyle(document.documentElement);
   let visible: boolean;
   let color: string;
@@ -547,7 +552,7 @@ export function resetDividerPosition(): void {
   lastOpenWidth = DEFAULT_BROWSER_WIDTH;
   panelGrown = true; // DEFAULT_BROWSER_WIDTH >= MOBILE_WIDTH
   lastClampedPosition = DEFAULT_BROWSER_WIDTH;
-  localStorage.removeItem(STORAGE_KEY);
+  if (!panelInShell) localStorage.removeItem(STORAGE_KEY);
 }
 
 // ── Drag handlers ────────────────────────────────────────────────────
@@ -681,52 +686,16 @@ function handleMouseMove(event: DragPoint): void {
   // position of a burst; the coalescer self-paces to the IPC round-trip.
   void updateWebviewSizes(clampedPosition);
 
-  // Bump rendering stays throttled to ~60fps — it is a separate IPC channel
-  // (update_action_panel_bump eval) where rate-limiting is still the point.
+  // Only native panels need IPC throttling. A short browser drag can cross the threshold on its last move.
   const now = Date.now();
-  if (now - lastUpdateTime >= THROTTLE_MS) {
+  if (panelInShell || now - lastUpdateTime >= THROTTLE_MS) {
     lastUpdateTime = now;
 
     // Render the surface tension bump.
     // The bump IS the accent line being pulled — hide the CSS accent line
     // and show the SVG deformation instead.
     if (overshoot > 0) {
-      const svgHeight = window.innerHeight;
-      const intensity = Math.min(1, bumpAmplitude / BUMP_MAX_AMP);
-
-      if (dir === 1) {
-        // Right-drag: preview's left edge curves, editor's accent line disappears.
-        // Consequence bump at preview's right edge signals snap.
-        showBumpSvgs(svgHeight);
-        renderDividerBump(bumpAmplitude, dir, mouseY, BUMP_SIGMA, svgHeight, intensity);
-        renderConsequenceBump(CONSEQUENCE_AMP * intensity, dir, mouseY, BUMP_SIGMA, svgHeight, intensity);
-        void clearActionPanelBump(false);
-      } else {
-        // Left-drag: editor's right edge curves, preview's accent line disappears.
-        // Consequence bump at editor's left edge signals snap.
-        hideBumpSvgs();
-        const pathD = buildBumpPathD(200, svgHeight, mouseY, bumpAmplitude, BUMP_SIGMA, -1);
-        const fillD = buildBumpFillD(200, svgHeight, mouseY, bumpAmplitude, BUMP_SIGMA, -1);
-        const strokeOpacity = 0.3 + intensity * 0.5;
-        const strokeWidth = 1 + intensity * 0.8;
-        // Main bump at right edge + consequence bump at left edge
-        const cAmp = CONSEQUENCE_AMP * intensity;
-        const cPathD = cAmp > 0.5 ? buildBumpPathD(0, svgHeight, mouseY, cAmp, BUMP_SIGMA, 1) : '';
-        const cFillD = cAmp > 0.5 ? buildBumpFillD(0, svgHeight, mouseY, cAmp, BUMP_SIGMA, 1) : '';
-        const cIntensity = Math.min(1, cAmp / CONSEQUENCE_AMP);
-        updateActionPanelBump(
-          pathD, fillD,
-          hexToRgba(accentColor, strokeOpacity),
-          strokeWidth,
-          hexToRgba(accentColor, intensity * 0.12),
-          true,
-          cPathD, cFillD,
-          hexToRgba(accentColor, cIntensity * 0.5),
-          1 + cIntensity * 0.6,
-          hexToRgba(accentColor, cIntensity * 0.08),
-          cAmp > 0.5
-        );
-      }
+      paintBumps(dir, mouseY, window.innerHeight, bumpAmplitude);
     } else {
       hideBumpSvgs();
       void clearActionPanelBump(false);
@@ -755,7 +724,7 @@ function handleMouseUp(): void {
     cleanupBumps();
     if (pageFills) return;
     lastOpenWidth = ended.startPosition;
-    localStorage.setItem(STORAGE_KEY, ended.startPosition.toString());
+    rememberSplit(ended.startPosition);
     return;
   }
 
@@ -793,7 +762,7 @@ function handleMouseUp(): void {
     // Right snap: curve was showing → the panel fills the window. What comes
     // back is the split before the drag; one that started covered has none.
     if (ended.startPosition < containerWidth) {
-      localStorage.setItem(STORAGE_KEY, clampSplit(ended.startPosition, containerWidth).toString());
+      rememberSplit(clampSplit(ended.startPosition, containerWidth));
     }
 
     if (canAnimate) {
@@ -830,6 +799,11 @@ function clampSplit(raw: number, total: number): number {
   return Math.max(MOBILE_WIDTH, Math.min(total - WEBVIEW_GAP - MOBILE_WIDTH, raw));
 }
 
+// Embedded windows retain their own split in memory. Only the native panel reads this key.
+function rememberSplit(position: number): void {
+  if (!panelInShell) localStorage.setItem(STORAGE_KEY, position.toString());
+}
+
 /** The end of a resize gesture (drag release or a key): clamp, record the open
  *  width, commit it as the chosen split and persist it for exit-full-width. */
 function commitSplit(raw: number, total: number): void {
@@ -838,7 +812,7 @@ function commitSplit(raw: number, total: number): void {
   lastClampedPosition = position;
   panelGrown = true;
   void updateWebviewSizes(position, true);
-  localStorage.setItem(STORAGE_KEY, position.toString());
+  rememberSplit(position);
 }
 
 const KEY_STEP = 16;
@@ -916,6 +890,7 @@ async function updateActionPanelBump(
  * the guard as IPC hygiene.
  */
 async function clearActionPanelBump(force: boolean): Promise<void> {
+  if (panelInShell) return;
   if (!force && !lastActionPanelBumpVisible) return;
   lastActionPanelBumpVisible = false;
   try {
@@ -989,7 +964,40 @@ function buildBumpFillD(x0: number, height: number, centerY: number, amplitude: 
   return d;
 }
 
-function showBumpSvgs(height: number): void {
+/** A drag and its decay use the same tension. During a merge the far edge stretches independently. */
+function paintBumps(dir: number, centerY: number, height: number, amp: number, sigma = BUMP_SIGMA, mergeAmp?: number): void {
+  const intensity = Math.min(1, amp / BUMP_MAX_AMP);
+  const far = mergeAmp ?? CONSEQUENCE_AMP * intensity;
+  const strength = Math.min(1, far / CONSEQUENCE_AMP);
+  if (dir === 1 || panelInShell) {
+    showBumpSvgs(height, dir);
+    renderDividerBump(amp, centerY, sigma, height, intensity);
+    renderConsequenceBump(far, centerY, sigma, height, strength);
+    void clearActionPanelBump(false);
+    return;
+  }
+
+  hideBumpSvgs();
+  const merging = mergeAmp !== undefined;
+  void updateActionPanelBump(
+    buildBumpPathD(200, height, centerY, amp, sigma, -1),
+    buildBumpFillD(200, height, centerY, amp, sigma, -1),
+    hexToRgba(accentColor, 0.3 + intensity * 0.5),
+    merging ? 2 + intensity * 1.5 : 1 + intensity * 0.8,
+    hexToRgba(accentColor, intensity * 0.12), true,
+    far > 0.5 ? buildBumpPathD(0, height, centerY, far, sigma, 1) : '',
+    far > 0.5 ? buildBumpFillD(0, height, centerY, far, sigma, 1) : '',
+    hexToRgba(accentColor, strength * 0.5),
+    merging ? 1.5 + strength : 1 + strength * 0.6,
+    hexToRgba(accentColor, strength * 0.08), far > 0.5,
+  );
+}
+
+function showBumpSvgs(height: number, dir: number): void {
+  if (panelInShell) {
+    bumpSvg?.classList.toggle('toward-editor', dir < 0);
+    conseqSvg?.classList.toggle('toward-editor', dir < 0);
+  }
   if (bumpSvg) {
     bumpSvg.style.display = 'block';
     bumpSvg.setAttribute('viewBox', `0 0 300 ${height}`);
@@ -1016,7 +1024,7 @@ function cleanupBumps(): void {
   void clearActionPanelBump(true);
 }
 
-function renderDividerBump(amp: number, _dir: number, centerY: number, sigma: number, height: number, intensity: number): void {
+function renderDividerBump(amp: number, centerY: number, sigma: number, height: number, intensity: number): void {
   if (!bumpPath || !bumpFill) return;
   const lineX = 0;
   bumpPath.setAttribute('d', buildBumpPathD(lineX, height, centerY, amp, sigma, 1));
@@ -1026,7 +1034,7 @@ function renderDividerBump(amp: number, _dir: number, centerY: number, sigma: nu
   bumpFill.setAttribute('fill', hexToRgba(accentColor, intensity * 0.12));
 }
 
-function renderConsequenceBump(amp: number, _dir: number, centerY: number, sigma: number, height: number, intensity: number): void {
+function renderConsequenceBump(amp: number, centerY: number, sigma: number, height: number, intensity: number): void {
   if (!conseqPath || !conseqFill || amp < 0.5) {
     if (conseqPath) conseqPath.setAttribute('d', '');
     if (conseqFill) conseqFill.setAttribute('d', '');
@@ -1070,33 +1078,8 @@ function animateMerge(dir: number, params: MergeParams, onComplete: () => void):
   const endPos = dir === 1 ? containerWidth : 0;
   const gap = dir === 1 ? containerWidth - startPos : startPos;
 
-  // Single-side rendering: right-drag uses preview SVG, left-drag uses action panel.
   function renderFrame(amp: number, sigma: number, conseqAmp: number): void {
-    const intensity = Math.min(1, amp / BUMP_MAX_AMP);
-    if (dir === 1) {
-      showBumpSvgs(svgHeight);
-      renderDividerBump(amp, dir, centerY, sigma, svgHeight, intensity);
-      renderConsequenceBump(conseqAmp, dir, centerY, sigma, svgHeight, Math.min(1, conseqAmp / CONSEQUENCE_AMP));
-    } else {
-      const pathD = buildBumpPathD(200, svgHeight, centerY, amp, sigma, -1);
-      const fillD = buildBumpFillD(200, svgHeight, centerY, amp, sigma, -1);
-      const cAmp = conseqAmp;
-      const cPathD = cAmp > 0.5 ? buildBumpPathD(0, svgHeight, centerY, cAmp, sigma, 1) : '';
-      const cFillD = cAmp > 0.5 ? buildBumpFillD(0, svgHeight, centerY, cAmp, sigma, 1) : '';
-      const cIntensity = Math.min(1, cAmp / CONSEQUENCE_AMP);
-      updateActionPanelBump(
-        pathD, fillD,
-        hexToRgba(accentColor, 0.3 + intensity * 0.5),
-        2 + intensity * 1.5,
-        hexToRgba(accentColor, intensity * 0.12),
-        true,
-        cPathD, cFillD,
-        hexToRgba(accentColor, cIntensity * 0.5),
-        1.5 + cIntensity,
-        hexToRgba(accentColor, cIntensity * 0.08),
-        cAmp > 0.5
-      );
-    }
+    paintBumps(dir, centerY, svgHeight, amp, sigma, conseqAmp);
   }
 
   // The latest sweep send's drain promise — the completion branch chains
@@ -1173,29 +1156,7 @@ function animateBumpDecay(): void {
     const t = Math.min(1, elapsed / DECAY_DURATION);
     const eased = 1 - (1 - t) * (1 - t);
     const amp = startAmp * (1 - eased);
-    const intensity = Math.min(1, amp / BUMP_MAX_AMP);
-
-    if (dir === 1) {
-      showBumpSvgs(svgHeight);
-      renderDividerBump(amp, dir, centerY, BUMP_SIGMA, svgHeight, intensity);
-      renderConsequenceBump(CONSEQUENCE_AMP * intensity, dir, centerY, BUMP_SIGMA, svgHeight, intensity);
-    } else {
-      const pathD = buildBumpPathD(200, svgHeight, centerY, amp, BUMP_SIGMA, -1);
-      const fillD = buildBumpFillD(200, svgHeight, centerY, amp, BUMP_SIGMA, -1);
-      const cAmp = CONSEQUENCE_AMP * intensity;
-      const cPathD = cAmp > 0.5 ? buildBumpPathD(0, svgHeight, centerY, cAmp, BUMP_SIGMA, 1) : '';
-      const cFillD = cAmp > 0.5 ? buildBumpFillD(0, svgHeight, centerY, cAmp, BUMP_SIGMA, 1) : '';
-      const cIntensity = Math.min(1, cAmp / CONSEQUENCE_AMP);
-      updateActionPanelBump(pathD, fillD,
-        hexToRgba(accentColor, 0.3 + intensity * 0.5),
-        1 + intensity * 0.8,
-        hexToRgba(accentColor, intensity * 0.12), true,
-        cPathD, cFillD,
-        hexToRgba(accentColor, cIntensity * 0.5),
-        1 + cIntensity * 0.6,
-        hexToRgba(accentColor, cIntensity * 0.08),
-        cAmp > 0.5);
-    }
+    paintBumps(dir, centerY, svgHeight, amp);
 
     if (t < 1) {
       animationFrame = requestAnimationFrame(tick);
@@ -1285,15 +1246,8 @@ export function animateEditorOpen(targetWidth: number): void {
   morphFallbackTimer = setTimeout(finalize, PROGRAMMATIC_ANIM_FALLBACK_MS);
 
   function renderOpenFrame(amp: number, sigma: number, conseqAmp: number): void {
-    const intensity = Math.min(1, amp / BUMP_MAX_AMP);
-    showBumpSvgs(svgHeight);
-    // Render on the preview side (its left edge IS the divider) so the curve
-    // doesn't depend on the freshly-created panel's bump script being ready.
-    renderDividerBump(amp, 1, centerY, sigma, svgHeight, intensity);
-    renderConsequenceBump(
-      conseqAmp, 1, centerY, sigma, svgHeight,
-      Math.min(1, conseqAmp / CONSEQUENCE_AMP),
-    );
+    // The panel may still be starting, so paint the opening curve on the preview side.
+    paintBumps(1, centerY, svgHeight, amp, sigma, conseqAmp);
   }
 
   function tick(): void {

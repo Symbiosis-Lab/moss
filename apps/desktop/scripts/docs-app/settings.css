@@ -15,18 +15,26 @@
   display: none;
 }
 
-/* Its red light closes it, as the window's close button does. */
+/* A page has no window buttons, so a cross closes it. */
 .docs-app-settings-close {
   position: absolute;
   z-index: 3;
-  inset-block-start: 14px;
-  inset-inline-start: 12px;
-  inline-size: 12px;
-  block-size: 12px;
-  border-radius: 50%;
-  background: #ff5f57;
-  box-shadow: 20px 0 0 #febc2e, 40px 0 0 #28c840;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font: 400 16px/1 var(--moss-font-body, system-ui, sans-serif);
+  color: var(--moss-color-muted);
   cursor: pointer;
+}
+.docs-app-settings-close::before {
+  content: '\00d7';
+}
+.docs-app-settings-close:hover {
+  color: var(--moss-color-text);
 }
 
 @media (max-width: 700px) {
@@ -35,9 +43,4 @@
     inline-size: auto;
     block-size: auto;
   }
-}
-
-/* A refusal can be pressed inside the modal or this window, so its note stands above both. */
-.docs-window-refusal {
-  z-index: var(--z-toast);
 }

@@ -32,7 +32,7 @@ describe('the browser host record', () => {
   });
 
   it('has the engine, the bus, links, file picks and the reference to a picked file, and nothing desktop-only', () => {
-    expect(Object.keys(fill()).sort()).toEqual(['assetRefForPath', 'bus', 'engine', 'openExternal', 'pickFiles', 'sourceAssetBase']);
+    expect(Object.keys(fill()).sort()).toEqual(['assetRefForPath', 'bus', 'engine', 'openExternal', 'pickFiles', 'sourceAssetBase', 'windowControls']);
   });
 
   it("finds the folder's sources behind the session, on its own origin", () => {

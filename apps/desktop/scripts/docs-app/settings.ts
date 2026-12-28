@@ -6,9 +6,10 @@
 import { __fireTauriEvent, listen } from '../../tests/render-gates/app/harness/tauri-stub/event';
 import { answer, invoke, onRefusal } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import { answerPluginSettings } from './answers';
-import { showRefusal } from './refusal';
+import { showRefusal, type Note } from './refusal';
 import { host } from '@symbiosis-lab/moss-ui/ui/host';
 import { setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { applyOwnTitlebarClass, installFullscreenBodyClass } from '@symbiosis-lab/moss-ui/ui/utils/fullscreen-class';
 import { applyStaticStrings } from '@symbiosis-lab/moss-ui/ui/i18n/apply-static-strings';
 import { initTooltips } from '@symbiosis-lab/moss-ui/ui/components/tooltip';
 import { SettingsModal } from '../../app/settings/settings-modal';
@@ -29,7 +30,9 @@ host.engine = {
 };
 answerPluginSettings((on) => __fireTauriEvent('moss-event', { kind: 'PreviewFeatures', payload: { on } }));
 
-document.body.classList.add('own-titlebar');
+host.windowControls = 'none';
+applyOwnTitlebarClass();
+void installFullscreenBodyClass();
 document.body.insertAdjacentHTML('afterbegin', __SHELL_HTML__);
 applyStaticStrings();
 initTooltips();
@@ -74,7 +77,7 @@ for (const selector of ['.moss-publish-button', '#moss-edit-button', '.moss-devi
 
 let pressed: Element | null = null;
 let before: Element | null = null;
-let refusal: HTMLElement | null = null;
+let refusal: Note | null = null;
 const input = (event: Event): void => {
   refusal?.remove();
   refusal = null;
