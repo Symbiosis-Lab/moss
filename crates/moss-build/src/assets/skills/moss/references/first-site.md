@@ -5,15 +5,34 @@ Read `moss guide` first: it holds the rules every task shares.
 A minimal moss site the agent can copy and adapt. Personalize the content;
 keep the file-shape intact.
 
+## Not a site folder
+
+The home folder, Desktop, Documents and a code repository are not site folders. Make a new folder inside, named for the site, say where it is, and go on as for an empty folder (`moss guide first-site "Start from a blank folder"`).
+
+## Already a moss site
+
+The folder holds `.moss/`. Ask what they would like to change, and show the site as it stands at once: `moss build <folder> --serve`, then give them the address it prints as a link. `.moss/AGENTS.md`, if present, holds this site's own notes.
+
+## A website to bring over
+
+Ask for its address if you were not given it. Import it (`moss guide "Converting an existing site into moss"`), say how many pages the import found, and show the preview when it ends. Then ask whether to keep this look or make a new one; for a new one, follow `moss guide "Importing and redesigning a site"`.
+
+## A folder of notes
+
+Show the notes as a site before asking anything, without editing a note: `moss build <folder> --serve`, and say the preview is on their computer only. Then ask which of the folders is for the public. Notes can be private: the site is the folder they name as public, never the whole notes folder, and nothing private is built into a published site. That folder is your site folder from here on.
+
 ## Start from a blank folder
+
+Ask first, in one message: what the site is for and who it is by, and what they have that you can use (an address where their work is, pictures, text, a site they like). Never ask which system, theme, colour, font, host or domain, or anything the folder already answers.
 
 1. Create a folder. Its name becomes the site title — choose it deliberately.
 2. Add `.md` files, named as `moss guide` says and shaped like the example below.
 3. `moss build <folder>` — auto-creates `.moss/` on first run. No init step.
-   No wizard.
-4. `moss preview <folder>` — opens the live preview in moss desktop for you to watch. An agent has no display: use `moss build --serve` instead (`moss guide`, "Build and check").
+   No wizard. After this first build, run `moss agents init` in the folder, so
+   the next agent that opens it finds moss.
+4. `moss preview <folder>` — opens the live preview in moss desktop for you to watch. An agent has no display: use `moss build --serve` instead (`moss guide "Build and check"`).
 5. Decide how the site should look before writing any CSS: `moss guide design`.
-6. For every kind of page the owner will keep adding (an event, a news item, a work), add a template in `.moss/templates/` that names its folder, so a new page lands in the right place and shows in every listing without another file being edited: `moss guide authoring`, Templates.
+6. For every kind of page the owner will keep adding (an event, a news item, a work), add a template in `.moss/templates/` that names its folder, so a new page lands in the right place and shows in every listing without another file being edited: `moss guide authoring "Templates"`.
 
 **Set the site's language.** Write `[site]` / `lang = "de"` in `.moss/config.toml` (or whichever of `en`, `de`, `zh-hans`, `zh-hant` the site is written in) before anything else on a site that is not English. Once set, it holds on every page, however much of another language a page contains; only a page's own `lang:`, a folder index's `lang:`, a language folder (`en/`) or a filename suffix (`about.en.md`) says otherwise. Without `lang`, moss guesses each folder's language from its text, for English and Chinese (Simplified and Traditional) only, so a German site is built as English: `<html lang="en">`, English dates ("Thursday") and English interface strings. `moss list` shows the language each page was built as. Details: `moss guide authoring`, "Multilingual sites".
 
@@ -126,3 +145,7 @@ Body text.
    `children_style:` — moss picks the listing style from the content (summary
    when children have covers or decks, compact dated index otherwise), so set
    it only to override that choice.
+
+## The last message
+
+End by telling the person, in five lines: where the folder is; how to see the site again; how to change it alone (every page is a text file there, and the moss app opens the same folder); how to ask again (open the folder in the agent and say what to change); and what publishing needs from them, a name for the address and their yes. Publish nothing unless they say yes in this conversation.

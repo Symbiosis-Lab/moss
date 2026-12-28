@@ -11,12 +11,10 @@
 
 use std::fmt::Write;
 
-use super::agents::skill_package::{self, guide_sections, GuideSection};
+use super::agents::skill_package::{self, guide_sections, unnumbered, GuideSection};
 use crate::config::site_settings::nearest_known_key;
 
 const TOPIC_WORD_LIMIT: usize = 1_500;
-const FIND_SENTENCES: usize = 3;
-const FIND_SENTENCE_CHARS: usize = 300;
 type Answer = Result<(String, Option<String>), String>;
 
 /// Returns an exit code.
@@ -56,6 +54,7 @@ fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
         topics
             .iter()
             .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+            .ok_or_else(|| format!("unknown guide topic: {name}"))
     };
     let value = |arg: &str| !arg.starts_with('-') && !arg.trim().is_empty();
     match args {
@@ -75,27 +74,26 @@ fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
         }
         ["--find", query] if value(query) => {
             let docs = section_topics(topics);
-            Ok((found_list(find_sections(&docs, query), query), None))
+            Ok((heading_list(find_sections(&docs, query)), None))
         }
         [name, "--find", query] if value(name) && value(query) => {
-            let (name, _) = topic(name).ok_or_else(|| format!("unknown guide topic: {name}"))?;
+            let (name, _) = topic(name)?;
             let mut docs = section_topics(topics);
             docs.retain(|(topic, _)| topic == name);
-            Ok((found_list(find_sections(&docs, query), query), None))
+            Ok((heading_list(find_sections(&docs, query)), None))
         }
-        [name, "--full"] | ["--full", name] if value(name) => topic(name)
-            .map(|(_, text)| (format!("{text}\n"), None))
-            .ok_or_else(|| format!("unknown guide topic: {name}")),
+        [name, "--full"] | ["--full", name] if value(name) => {
+            topic(name).map(|(_, text)| (format!("{text}\n"), None))
+        }
         // Agents reach for `<topic> --list` to see a topic's headings, whatever its length.
         [name, "--list" | "-l"] if value(name) => topic(name)
-            .map(|(_, text)| (heading_list(guide_sections(text).1.iter().map(|s| ("", s))), None))
-            .ok_or_else(|| format!("unknown guide topic: {name}")),
+            .map(|(_, text)| (heading_list(guide_sections(text).1.iter().map(|s| ("", s))), None)),
         [query] if value(query) => match topic(query) {
-            Some((name, text)) => Ok(topic_output(name, text)),
-            None => heading_output(topics, None, query).map(|text| (text, None)),
+            Ok((name, text)) => Ok(topic_output(name, text)),
+            Err(_) => heading_output(topics, None, query).map(|text| (text, None)),
         },
         [name, query] if value(name) && value(query) => {
-            let (name, _) = topic(name).ok_or_else(|| format!("unknown guide topic: {name}"))?;
+            let (name, _) = topic(name)?;
             heading_output(topics, Some(name), query).map(|text| (text, None))
         }
         _ => Err("invalid guide arguments. See `moss guide --help`.".into()),
@@ -135,67 +133,6 @@ fn heading_list<'a>(sections: impl IntoIterator<Item = (&'a str, &'a GuideSectio
     out
 }
 
-/// Each matched heading, followed by the sentences that hold every query word.
-fn found_list(sections: Vec<(&str, &GuideSection<'_>)>, query: &str) -> String {
-    let query = query.to_lowercase();
-    let terms: Vec<_> = words(&query).collect();
-    let mut out = String::new();
-    for (topic, section) in sections {
-        out.push_str(&heading_list([(topic, section)]));
-        let sentences = matching_sentences(section.text, &terms);
-        for sentence in sentences.iter().take(FIND_SENTENCES) {
-            let _ = writeln!(out, "    {}", clip(sentence));
-        }
-        if sentences.len() > FIND_SENTENCES {
-            let _ = writeln!(out, "    ({} more)", sentences.len() - FIND_SENTENCES);
-        }
-    }
-    out
-}
-
-/// Prose sentences containing every term. A paragraph runs from one blank line
-/// (or heading, fence or list marker) to the next, so a hard-wrapped line break
-/// does not end a sentence.
-fn matching_sentences(text: &str, terms: &[&str]) -> Vec<String> {
-    let mut paragraphs = vec![String::new()];
-    let mut fenced = false;
-    for line in text.lines().map(str::trim) {
-        let fence = line.starts_with("```") || line.starts_with("~~~");
-        if fence {
-            fenced = !fenced;
-        }
-        if fence || fenced || line.is_empty() || line.starts_with('#') {
-            paragraphs.push(String::new());
-            continue;
-        }
-        if line.starts_with("- ") || line.starts_with("* ") {
-            paragraphs.push(String::new());
-        }
-        let paragraph = paragraphs.last_mut().expect("never empty");
-        if !paragraph.is_empty() {
-            paragraph.push(' ');
-        }
-        paragraph.push_str(line);
-    }
-    let all_terms = |sentence: &str| {
-        let lower = sentence.to_lowercase();
-        !terms.is_empty() && terms.iter().all(|t| words(&lower).any(|w| w == *t))
-    };
-    paragraphs
-        .iter()
-        .flat_map(|paragraph| paragraph.split_inclusive(". "))
-        .map(str::trim)
-        .filter(|sentence| all_terms(sentence))
-        .map(str::to_string)
-        .collect()
-}
-
-fn clip(sentence: &str) -> String {
-    let mut chars = sentence.chars();
-    let head: String = chars.by_ref().take(FIND_SENTENCE_CHARS).collect();
-    if chars.next().is_some() { format!("{head}...") } else { head }
-}
-
 fn find_sections<'a>(
     docs: &'a [(&str, Vec<GuideSection<'_>>)],
     query: &str,
@@ -228,9 +165,9 @@ fn heading_output(
 ) -> Result<String, String> {
     let docs = section_topics(topics);
     let key = query.to_lowercase();
-    // An exact heading wins; otherwise the start of one ending at a word, so
-    // "From Ghost" opens "From Ghost — an export folder or All data zip" but
-    // "Event" does not open "Events".
+    // An exact heading wins, then one that is exact without its list number;
+    // otherwise the start of one ending at a word, so "From Ghost" opens "From
+    // Ghost — an export folder or All data zip" but "Event" does not open "Events".
     let select = |hit: &dyn Fn(&str) -> bool| {
         let mut matches = Vec::new();
         for (topic, sections) in &docs {
@@ -247,9 +184,14 @@ fn heading_output(
     };
     let mut matches = select(&|name| name == key);
     if matches.is_empty() {
+        matches = select(&|name| unnumbered(name) == key);
+    }
+    if matches.is_empty() {
         matches = select(&|name| {
-            name.strip_prefix(key.as_str())
-                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+            [name, unnumbered(name)].iter().any(|name| {
+                name.strip_prefix(key.as_str())
+                    .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+            })
         });
     }
     match matches.as_slice() {
@@ -286,7 +228,7 @@ fn heading_output(
             }
             Err(with_headings(
                 format!("no guide heading matches {query:?}"),
-                found_list(suggestions, query),
+                heading_list(suggestions),
             ))
         }
         _ => Err(with_headings(
@@ -331,6 +273,18 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_opens_without_its_list_number() {
+        let topics = skill_package::guide_topics();
+        let topics: Vec<_> = topics.iter().map(|(name, body)| (name.as_str(), *body)).collect();
+        let (text, _) = answer(&["design", "Fallback taste"], &topics).expect("numbered heading");
+        assert!(text.starts_with("## 4. Fallback taste\n"), "{text}");
+
+        let both = [("notes", "## 1. Import\n\nNumbered.\n\n## Import\n\nPlain.")];
+        let (text, _) = answer(&["notes", "Import"], &both).expect("exact wins");
+        assert!(text.contains("Plain."), "{text}");
+    }
+
+    #[test]
     fn a_topic_at_the_word_limit_is_not_outlined() {
         let text = "word ".repeat(1_500);
         let (out, note) = topic_output("notes", &text);
@@ -347,6 +301,16 @@ mod tests {
         for heading in ["Fake", "Also fake", "Still fake"] {
             assert!(answer(&["notes", heading], &topics).is_err());
         }
+    }
+
+    #[test]
+    fn find_prints_headings_and_no_body() {
+        let topics = skill_package::guide_topics();
+        let topics: Vec<_> = topics.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+        let (found, note) = answer(&["--find", "site"], &topics).unwrap();
+        assert!(note.is_none());
+        assert!(found.lines().count() > 1);
+        assert!(found.lines().all(|line| line.starts_with("- ")), "{found}");
     }
 
     #[test]
@@ -404,33 +368,34 @@ mod tests {
         }
     }
 
-    /// An agent reads the top of `moss guide` and stops: the switch has to be
-    /// the first section, and each answer has to send it to exactly one topic.
+    /// A tool may cut the end of what it reads, so the entry opens on which
+    /// folder this is, then on what was asked. Each answer is one command that
+    /// prints one section, and every topic is behind at least one of them.
     #[test]
-    fn the_entry_point_opens_on_the_switch_and_each_answer_names_one_topic() {
+    fn the_entry_point_opens_on_the_folder_and_each_request_names_one_section() {
         let text = skill_package::guide_text(None).expect("entry point");
-        let first_section = text.lines().find(|l| l.starts_with("## ")).expect("a section");
-        assert_eq!(first_section, "## What are you doing?");
-        let switch: Vec<&str> = text
-            .split("## What are you doing?")
+        let headings: Vec<_> = text.lines().filter(|l| l.starts_with("## ")).collect();
+        assert_eq!(headings[..2], ["## Which folder is this?", "## What did the person ask for?"]);
+        let topics = skill_package::guide_topics();
+        let topics: Vec<_> = topics.iter().map(|(name, body)| (name.as_str(), *body)).collect();
+        let requests = text
+            .split("## What did the person ask for?")
             .nth(1)
             .and_then(|rest| rest.split("\n## ").next())
-            .expect("switch body")
-            .lines()
-            .filter(|l| l.starts_with("- "))
-            .collect();
-        let named: Vec<String> = switch
-            .iter()
-            .map(|answer| {
-                let topics: Vec<&str> = answer.split("`moss guide ").skip(1).collect();
-                assert_eq!(topics.len(), 1, "an answer must name one topic: {answer}");
-                let topic = topics[0].split('`').next().unwrap_or_default().to_string();
-                assert!(skill_package::guide_text(Some(&topic)).is_some(), "`moss guide {topic}` does not resolve");
-                topic
-            })
-            .collect();
-        for topic in skill_package::topics() {
-            assert!(named.contains(&topic), "the switch never offers `moss guide {topic}`");
+            .expect("requests");
+        for request in requests.lines().filter(|l| l.starts_with("- ")) {
+            assert_eq!(request.matches("`moss guide ").count(), 1, "a request names one section: {request}");
+        }
+        let mut reached = std::collections::BTreeSet::new();
+        for (topic, heading) in skill_package::tests::named_sections(&text) {
+            let Some(heading) = heading else { continue };
+            let args: Vec<_> = topic.into_iter().chain([heading]).collect();
+            let (printed, _) = answer(&args, &topics).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            let printed = printed.lines().next().unwrap_or_default();
+            reached.extend(topics.iter().filter(|(_, body)| body.lines().any(|l| l == printed)).map(|(name, _)| *name));
+        }
+        for (name, _) in &topics {
+            assert!(reached.contains(name), "the entry never leads to `{name}`");
         }
     }
 
