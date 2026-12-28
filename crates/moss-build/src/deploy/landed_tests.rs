@@ -762,7 +762,7 @@ async fn a_send_of_one_live_post_published_from_another_computer_starts_its_copy
     let vault = syndicating_vault();
     let (planned, sent) = send_alone_published_elsewhere(vault.path(), true).await;
     assert!(planned, "the send plans the copy though its publish's build is elsewhere");
-    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+    assert!(matches!(sent.as_deref(), Ok([Sent { outcome: Outcome::Posted { .. }, .. }])), "{sent:?}");
 }
 
 /// The folder's map belongs to its latest build: a post in it that the publish
@@ -770,11 +770,12 @@ async fn a_send_of_one_live_post_published_from_another_computer_starts_its_copy
 #[tokio::test]
 async fn a_send_of_one_post_published_elsewhere_plans_nothing_the_publish_did_not_put_live() {
     let vault = syndicating_vault();
-    let (planned, _) = send_alone_published_elsewhere(vault.path(), false).await;
+    let (planned, sent) = send_alone_published_elsewhere(vault.path(), false).await;
     assert!(!planned, "a post the publish did not put live gets no copy");
+    assert!(matches!(&sent, Err(e) if e.why == crate::syndication::send::HeldWhy::NotPublished), "{sent:?}");
 }
 
-async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool) -> (bool, Vec<crate::syndication::send::Sent>) {
+async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool) -> (bool, Result<Vec<crate::syndication::send::Sent>, crate::syndication::send::Unsent>) {
     use crate::syndication::send::{after_live, SendOptions, Sent};
     let sealed = seal_post_naming(root, None);
     land(root, &sealed).await;
@@ -795,7 +796,7 @@ async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool)
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
     let emit = |_: &Sent| {};
     let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
-    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap();
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
     (crate::syndication::record::Records::in_vault(&mp).exists("aaaa0001", "notes"), sent)
 }
 
