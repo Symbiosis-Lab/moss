@@ -1566,6 +1566,9 @@ export class DeployHandler {
     // holding its button disabled. `verificationPhase` is cleared first, as on
     // the supersede path.
     this.abortShip();
+    // Its sheet too, open or still due. Forgotten before it closes: a close can skip the email, which may ask for the sheet again.
+    forgetRun();
+    PublishReceiptModal.getOpen()?.close();
     // The handler is NOT re-constructed on a folder switch, so the previous
     // folder's change set would otherwise stay on screen: its arcs still drawn,
     // its counts still in the tooltip, now describing a different site. If the

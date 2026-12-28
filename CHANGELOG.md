@@ -56,7 +56,7 @@ All notable changes to moss will be documented here.
 - When an article is posted or scheduled from a draft whose editor did not take some of its pictures, its row in the publish panel names them, as the saved draft's row does. Before, it said only "Posted".
 - The first build of a large site on a Mac is faster: the finished files are written two at a time, and the search index goes in as one folder instead of one file per page. On Linux, rebuilding a large site after an edit is faster.
 - When a channel's page is still open as the publish ends, the publish panel now comes back once you close that page. Before, it stayed shut, so you were not told when a posted article had lost a picture.
-- When moss cannot read `.moss/config.toml`, the publish button says so. Before, with only channels turned on, it asked you to publish your site first.
+- When moss cannot read a site's settings, the publish button says so. Before, with only channels turned on, it asked you to publish your site first.
 
 ### New
 

@@ -3478,6 +3478,36 @@ describe("DeployHandler", () => {
       expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
     });
 
+    test.each(["due", "open"])("a sheet %s when the folder is switched does not show over the other site", async (when) => {
+      vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands as any).sendCopies.mockResolvedValue({
+        status: "ok",
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "posted", url: "https://www.linkedin.com/pulse/1", missing: ["pic1.png"] }]),
+      });
+      const panelOpen = (commands as any).browserPanelOpen;
+      panelOpen.mockClear();
+      panelOpen.mockResolvedValue(when === "due" ? { title: "Browser" } : null);
+      const settle = () => new Promise((r) => setTimeout(r, 0));
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      mockButton.click();
+      await vi.waitFor(() => { expect(panelOpen).toHaveBeenCalled(); });
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen() !== null).toBe(when === "open");
+
+      deployHandler.updateFolderPath("/another/site");
+      panelOpen.mockResolvedValue(null);
+      fireMossEvent("ActionPanelClosed");
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+    });
+
     test("syndicate-only with an armed email still sends the email (opens the composer)", async () => {
       // Regression: the syndicate-only path (website unchecked) must not skip the
       // email send entirely while shipStart counts + seals an email
@@ -3859,7 +3889,7 @@ describe("DeployHandler", () => {
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"] });
 
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("moss couldn’t read this site’s settings. Fix .moss/config.toml.");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("moss couldn’t read this site’s settings.");
       });
       expect(mockButton.disabled).toBe(true);
     });
