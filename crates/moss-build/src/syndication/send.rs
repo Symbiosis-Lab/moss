@@ -670,7 +670,7 @@ async fn send_one(
     if let Some(standing) = standing.clone().filter(super::signals::Standing::is_out) {
         let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
         if let Some((id, url)) = draft {
-            let named = found.handoff.take().unwrap_or_default();
+            let named = copying.name_draft(found.handoff.take().unwrap_or_default());
             found.handoff = Some(super::record::Handoff { id: Some(id), open_url: Some(url), ..named });
         }
         return Step::Done(Some(super::signals::settle_out(folder, records, &channel.spec, found, standing)));
@@ -746,7 +746,7 @@ async fn send_one(
                 record.reason = None;
                 record.handoff = None;
                 let write_back = write_back(folder, &record.source_path, &url, true).err();
-                let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::Posted { url } };
+                let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::posted(url) };
                 settle(records, record, outcome).with_page_write(write_back)
             }
             _ => unknown(record, format!("{} answered without the copy's id and address", op.hook())),
@@ -833,8 +833,8 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
         record.parts = outcome.parts;
     }
     record.reason = None;
-    record.handoff = None;
-    let s = settle(records, record, Outcome::Posted { url: url.clone() });
+    let missing = record.handoff.take().map(|draft| draft.missing).unwrap_or_default();
+    let s = settle(records, record, Outcome::Posted { url: url.clone(), missing });
     // A copy the author only said is out has no address to list on the page.
     let error = if url.is_empty() { None } else { write_back(folder, &s.source_path, &url, true).err() };
     s.with_page_write(error)
@@ -1050,7 +1050,7 @@ mod tests {
         let opts = SendOptions::test(site, &emit);
         let sent = send_due(root, &manager, &map, &opts).await.unwrap();
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].outcome, Outcome::Posted { url: "https://example.social/formula".into() });
+        assert_eq!(sent[0].outcome, Outcome::posted("https://example.social/formula"));
     }
 
     #[tokio::test]
@@ -1076,7 +1076,7 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
         let sent = send_due(root, &manager, &map, &opts).await.unwrap();
-        assert_eq!(sent[0].outcome, Outcome::Posted { url: "https://example.social/x".into() }, "{:?}", sent[0].outcome);
+        assert_eq!(sent[0].outcome, Outcome::posted("https://example.social/x"), "{:?}", sent[0].outcome);
         let kept = records.get("aa11aa11", "one").unwrap().verify.expect("the record keeps what the channel asked the site to carry");
         assert_eq!(kept.site_file.unwrap().body, "at://p");
     }
@@ -1334,7 +1334,7 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = |only_source, only_channel, cap| SendOptions { only_source, only_channel, cap, ..SendOptions::test("https://publish.example.net", &emit) };
         let outcomes = |sent: &[Sent]| sent.iter().map(|s| (s.source_path.clone(), s.channel.clone(), s.outcome.clone())).collect::<Vec<_>>();
-        let posted = |path: &str| Outcome::Posted { url: format!("https://example.social/{path}") };
+        let posted = |path: &str| Outcome::posted(format!("https://example.social/{path}"));
 
         let one = send_due(root, &manager, &articles, &opts(Some("notes/b.md"), Some("two"), PER_RUN)).await.unwrap();
         assert_eq!(outcomes(&one), [("notes/b.md".into(), "two".into(), posted("notes/b.md"))]);
@@ -1426,7 +1426,7 @@ mod tests {
         let sent = send_due(root, &manager, &latest, &opts).await.unwrap();
 
         let got: Vec<_> = sent.iter().map(|s| (s.source_path.as_str(), s.channel.as_str(), &s.outcome)).collect();
-        assert_eq!(got, [("notes/a.md", "one", &Outcome::Posted { url: "https://example.social/notes/a.md".into() })]);
+        assert_eq!(got, [("notes/a.md", "one", &Outcome::posted("https://example.social/notes/a.md"))]);
         assert_eq!(records.get("aaaa0001", "two").unwrap().state, State::Due);
         let kept = records.get("aaaa0002", "two").unwrap();
         assert!(kept.state == State::Posted && kept.update_due && kept.remote.unwrap().id == "b-1");
@@ -1462,8 +1462,8 @@ mod tests {
 
         let got: Vec<_> = sent.iter().filter(|s| s.outcome != Outcome::Sending).map(|s| (s.channel.as_str(), &s.outcome)).collect();
         assert_eq!(got, [
-            ("one", &Outcome::Posted { url: "https://example.social/one".into() }),
-            ("xcom", &Outcome::Posted { url: "https://example.social/xcom".into() }),
+            ("one", &Outcome::posted("https://example.social/one")),
+            ("xcom", &Outcome::posted("https://example.social/xcom")),
         ]);
     }
 
@@ -1660,7 +1660,7 @@ mod tests {
         assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::Unconfirmed);
         lookup_channel(root, "absent");
         let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
-        assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/p-a0.md".into() });
+        assert_eq!(out[0].outcome, Outcome::posted("https://social.example.net/p-a0.md"));
     }
 
     #[test]

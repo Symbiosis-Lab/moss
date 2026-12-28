@@ -661,7 +661,7 @@ describe("DeployHandler", () => {
       let finish!: (checked: boolean) => void;
       rail(() => new Promise((resolve) => { finish = resolve; }));
       vi.mocked(commands.sendCopies).mockResolvedValueOnce({
-        status: "ok", data: { answer: "sent", copies: [{ source_path: "posts/test.md", channel: "xcom", outcome: "posted", url: "https://example.org/1" }] },
+        status: "ok", data: { answer: "sent", copies: [{ source_path: "posts/test.md", channel: "xcom", outcome: "posted", url: "https://example.org/1", missing: [] }] },
       });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton({ ...withCopy, enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });

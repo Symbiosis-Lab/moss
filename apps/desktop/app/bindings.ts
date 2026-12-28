@@ -8798,7 +8798,11 @@ export type Sent = (
  * Its page is in the panel, for the author to finish there. `refused`: the
  * network's editor took none of the text, said while the page stays open.
  */
-{ outcome: "open"; refused?: EditorRefusal | null } | { outcome: "posted"; url: string } | { outcome: "updated"; url: string } | 
+{ outcome: "open"; refused?: EditorRefusal | null } | 
+/**
+ * `missing`: what the draft it was published from went without, as in `HandedOff`.
+ */
+{ outcome: "posted"; url: string; missing: string[] } | { outcome: "updated"; url: string } | 
 /**
  * The page changed but its copy would not.
  */

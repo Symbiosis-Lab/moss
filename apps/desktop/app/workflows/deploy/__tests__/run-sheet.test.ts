@@ -417,14 +417,14 @@ describe("a Copies row's fix", () => {
   });
 
   it("Open draft opens a draft that is missing something", () => {
-    openSheet([{ channel: "matters", name: "Matters", state: "draft-saved", url: "https://matters.town/me/drafts/1", message: "Draft saved in Matters · not placed: a.png" }]);
+    openSheet([{ channel: "matters", name: "Matters", state: "draft-saved", url: "https://matters.town/me/drafts/1", missing: ["a.png"] }]);
     click("copy-matters", "open-draft");
     expect(openExternal).toHaveBeenCalledWith("https://matters.town/me/drafts/1");
   });
 
   it("a draft with no address offers no Open draft, and every row can be skipped or adopted", () => {
     openSheet([
-      { channel: "matters", name: "Matters", state: "draft-saved", message: "Draft saved in Matters · not placed: a.png" },
+      { channel: "matters", name: "Matters", state: "draft-saved", missing: ["a.png"] },
       { channel: "bluesky", name: "Bluesky", state: "failed", cause: "network" },
       { channel: "mastodon", name: "Mastodon", state: "uncertain" },
       { channel: "substack", name: "Substack", state: "handoff", text: "Hello" },

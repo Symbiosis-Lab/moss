@@ -90,7 +90,7 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
 
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: { absent: true } }; }, \
         publish_copy: async function () { return { success: true, copy: { id: '2', url: 'https://social.example.net/2' } }; }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/2".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/2")]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:a"));
 }
 
@@ -116,7 +116,7 @@ async fn pending_work_on_another_accounts_copy_waits() {
     let root = dir.path();
     let (records, articles) = site(root, State::Due, Some("did:a"));
     channel(root, Some("did:b"), "publish_copy: async function () { return { success: true, copy: { id: '3', url: 'https://social.example.net/3' } }; }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/3".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/3")]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
 }
 
@@ -147,7 +147,7 @@ async fn a_channel_that_names_no_account_sends_as_before() {
     let (records, articles) = site(root, State::Due, None);
     super::super::test_channel(root, "acct", "{ copy_account: async function () { return { success: true }; }, \
         publish_copy: async function () { return { success: true, copy: { id: '4', url: 'https://social.example.net/4' } }; } }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/4".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/4")]);
     assert_eq!(records.get(UID, "acct").unwrap().account, None);
 }
 

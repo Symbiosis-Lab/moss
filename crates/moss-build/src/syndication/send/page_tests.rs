@@ -106,7 +106,7 @@ impl Site {
         let outcome = send_due(self.root(), &manager, &self.folder, &opts).await.unwrap().pop().map(|s| s.outcome);
         let job = match &outcome {
             Some(Outcome::HandedOff { text, .. }) => text.clone(),
-            Some(Outcome::Posted { url } | Outcome::Updated { url }) => echoed_job(url),
+            Some(Outcome::Posted { url, .. } | Outcome::Updated { url }) => echoed_job(url),
             _ => String::new(),
         };
         (outcome, serde_json::from_str(&job).unwrap_or_default())
@@ -177,7 +177,7 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
         let channels = ["long".to_string()];
         let opts = SendOptions { only_source: Some("a.md"), retry: if retry { &channels } else { &[] }, ..SendOptions::test(SITE, &emit) };
         let sent = after_live(folder, &opts, || cache.get_or_create(root.as_str())).await.unwrap();
-        let [Sent { outcome: Outcome::Posted { url }, .. }] = sent.as_slice() else {
+        let [Sent { outcome: Outcome::Posted { url, .. }, .. }] = sent.as_slice() else {
             panic!("expected one posted copy, got {sent:?}");
         };
         serde_json::from_str::<serde_json::Value>(&echoed_job(url)).unwrap()

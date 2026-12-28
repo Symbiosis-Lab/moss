@@ -99,7 +99,7 @@ async fn the_authors_word_that_it_is_published_records_the_copy_without_an_addre
     let run = started(&site).await;
     assert!(run.manager.confirm_copy("social"), "an editor open after its fill takes the author's word");
     let sent = run.ends().await;
-    assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::Posted { url } if url.is_empty())), "{sent:?}");
+    assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::Posted { url, .. } if url.is_empty())), "{sent:?}");
     assert!(went_on(&site), "the next network opens by itself");
     let record = site.record();
     assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, String::new(), None));

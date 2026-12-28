@@ -23,7 +23,12 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refused: Option<EditorRefusal>,
     },
-    Posted { url: String },
+    /// `missing`: what the draft it was published from went without, as in `HandedOff`.
+    Posted {
+        url: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
+    },
     Updated { url: String },
     /// The page changed but its copy would not.
     Unchanged,
@@ -123,6 +128,10 @@ impl Outcome {
             true => Outcome::Held { why: HeldWhy::Stopped, reason: "publishing was stopped before anything was sent".into() },
             false => Outcome::Held { why: HeldWhy::NotNamed, reason: "skipped before anything was sent".into() },
         }
+    }
+
+    pub fn posted(url: impl Into<String>) -> Self {
+        Outcome::Posted { url: url.into(), missing: Vec::new() }
     }
 
     pub(in crate::syndication) fn handed_off(h: Handoff) -> Self {

@@ -640,7 +640,7 @@ async fn send_all(root: &std::path::Path) -> Vec<crate::syndication::send::Sent>
 /// Send the due copies; the addresses they were posted at.
 async fn send_copies(root: &std::path::Path) -> Vec<String> {
     use crate::syndication::send::Outcome;
-    send_all(root).await.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.clone()), _ => None }).collect()
+    send_all(root).await.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url, .. } => Some(url.clone()), _ => None }).collect()
 }
 
 /// The latest build's article map, holding post `a` edited after its landing.
@@ -851,7 +851,7 @@ async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
     let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
     let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap();
 
-    let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.as_str()), _ => None }).collect();
+    let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url, .. } => Some(url.as_str()), _ => None }).collect();
     assert!(matches!(urls.as_slice(), [url] if url.starts_with("https://example.social/A%20")), "{sent:?}");
 }
 

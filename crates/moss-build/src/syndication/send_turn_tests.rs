@@ -17,7 +17,7 @@ fn manager(root: &Path) -> std::sync::Arc<PluginManager> {
 
 pub(super) fn posted(sent: &[Sent]) -> Vec<(&str, &str)> {
     sent.iter().filter_map(|s| match &s.outcome {
-        Outcome::Posted { url } => Some((s.channel.as_str(), url.as_str())),
+        Outcome::Posted { url, .. } => Some((s.channel.as_str(), url.as_str())),
         _ => None,
     }).collect()
 }

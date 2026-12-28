@@ -46,8 +46,20 @@ async fn closed(site: &Site, how: &str, press: bool) -> Vec<Sent> {
 async fn a_page_dragged_shut_right_after_a_press_is_posted_when_the_network_then_says_published() {
     let site = finding(&publishing_late());
     let sent = closed(&site, "close", true).await;
-    assert!(matches!(ended(&sent), Outcome::Posted { url } if url == LIVE), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Posted { url, .. } if url == LIVE), "{sent:?}");
     assert_eq!(site.record().state, State::Posted);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_published_without_a_picture_is_posted_naming_it() {
+    let site = finding(&publishing_late());
+    let bundle = site.dir.path().join(".moss/plugins/social/main.bundle.js");
+    let js = std::fs::read_to_string(&bundle).unwrap();
+    let refused = js.replace("result: 'filled',", "result: 'filled', missing: ['https://example.org/a.png'],");
+    assert_ne!(js, refused, "the editor's answer names the picture");
+    std::fs::write(&bundle, refused).unwrap(); // allow:raw_write test fixture site
+    let sent = closed(&site, "close", true).await;
+    assert_eq!(ended(&sent), &Outcome::Posted { url: LIVE.into(), missing: vec!["https://example.org/a.png".into()] }, "{sent:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -305,7 +317,7 @@ async fn a_page_that_kept_its_own_draft_is_asked_when_shut_and_posted_if_the_net
     let run = started_at(&site, None, "page social").await;
     run.manager.cancel_copy("social");
     let sent = run.ends().await;
-    assert!(matches!(ended(&sent), Outcome::Posted { url } if url == LIVE), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Posted { url, .. } if url == LIVE), "{sent:?}");
     assert_eq!(site.record().state, State::Posted);
 }
 

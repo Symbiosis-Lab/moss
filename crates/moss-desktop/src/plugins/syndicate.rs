@@ -440,7 +440,7 @@ mod tests {
         let sent = send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, None, || cache.get_or_create(folder)).await.unwrap();
 
         assert_eq!(sent.len(), 1, "{sent:?}");
-        let posted = Outcome::Posted { url: "long https://example.org/posts/essay/".into() };
+        let posted = Outcome::posted("long https://example.org/posts/essay/");
         assert_eq!(sent[0].outcome, posted);
         assert_eq!(*told.lock().unwrap(), vec![Outcome::Sending, posted], "told as it starts and as it ends");
         assert_eq!(

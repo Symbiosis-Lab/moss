@@ -115,7 +115,7 @@ async fn a_copy_known_only_by_its_address_is_said_to_stay_and_posted_again_only_
     let r = records.get(UID, "social").unwrap();
     assert_eq!((r.state, r.remote.as_ref().unwrap().url.as_str(), r.handoff.is_none(), r.update_due), (State::Posted, URL, true, false));
     assert_eq!(run(root, &articles, false, Some(SOURCE)).await, []);
-    assert_eq!(run(root, &articles, true, Some(SOURCE)).await, [Outcome::Posted { url: "https://social.example.net/2".into() }]);
+    assert_eq!(run(root, &articles, true, Some(SOURCE)).await, [Outcome::posted("https://social.example.net/2")]);
 }
 
 #[tokio::test]
@@ -157,7 +157,7 @@ async fn the_press_posts_a_locked_copy_again_once() {
         });
         channel(root, &format!("{}, {}", publishes("p"), refusal("locked")));
         let out = run(root, &articles, true, Some(SOURCE)).await;
-        assert_eq!(out, [Outcome::Posted { url: "https://social.example.net/p".into() }], "locked before: {locked_before}");
+        assert_eq!(out, [Outcome::posted("https://social.example.net/p")], "locked before: {locked_before}");
         let r = records.get(UID, "social").unwrap();
         assert!(r.stays.is_none() && r.remote.unwrap().id == "p");
         assert!(run(root, &articles, false, None).await.is_empty());

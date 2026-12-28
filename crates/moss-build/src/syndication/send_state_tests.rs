@@ -25,7 +25,7 @@ async fn an_interrupted_send_on_a_channel_without_a_key_is_adopted_when_the_netw
     let root = dir.path();
     let (records, articles) = site(root, State::Sending, |_| {});
     channel(root, &format!("{}, {}", publishes("p"), finds_a_copy()));
-    assert_eq!(run(root, &articles, false, None).await, [Outcome::Posted { url: FOUND.into() }]);
+    assert_eq!(run(root, &articles, false, None).await, [Outcome::posted(FOUND)]);
     let r = records.get(UID, "social").unwrap();
     assert_eq!((r.state, r.remote.map(|c| c.url)), (State::Posted, Some(FOUND.into())));
     assert!(std::fs::read_to_string(root.join(SOURCE)).unwrap().contains(FOUND), "syndicated: names the adopted copy");
@@ -37,7 +37,7 @@ async fn an_unconfirmed_copy_is_adopted_when_the_network_holds_it() {
     let root = dir.path();
     let (records, articles) = site(root, State::Unconfirmed, |r| r.reason = Some("lost answer".into()));
     channel(root, &format!("{}, {}", publishes("p"), finds_a_copy()));
-    assert_eq!(run(root, &articles, false, None).await, [Outcome::Posted { url: FOUND.into() }]);
+    assert_eq!(run(root, &articles, false, None).await, [Outcome::posted(FOUND)]);
     let r = records.get(UID, "social").unwrap();
     assert_eq!((r.state, r.reason, r.remote.map(|c| c.url)), (State::Posted, None, Some(FOUND.into())));
 }
@@ -48,7 +48,7 @@ async fn an_interrupted_send_the_network_has_no_copy_of_is_published_exactly_onc
     let root = dir.path();
     let (records, articles) = site(root, State::Sending, |_| {});
     channel(root, &format!("{}, {}", counting_publisher(), finds("{ success: true, copy: { absent: true } }")));
-    let first = Outcome::Posted { url: "https://social.example.net/1".into() };
+    let first = Outcome::posted("https://social.example.net/1");
     assert_eq!(run(root, &articles, false, None).await, [first]);
     assert_eq!(records.get(UID, "social").unwrap().state, State::Posted);
     assert!(run(root, &articles, false, None).await.is_empty(), "nothing is sent a second time");
@@ -121,7 +121,7 @@ async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
     for only in [None, Some(SOURCE)] {
         assert_eq!(run(root, &articles, false, only).await, [], "{only:?}");
     }
-    assert_eq!(run(root, &articles, true, None).await, [Outcome::Posted { url: "https://social.example.net/p".into() }]);
+    assert_eq!(run(root, &articles, true, None).await, [Outcome::posted("https://social.example.net/p")]);
     assert_eq!(records.get(UID, "social").unwrap().state, State::Posted);
 }
 
@@ -280,7 +280,7 @@ fn save_failure_after_adoption_keeps_the_address_and_reports_the_missing_record(
     let records = Records::at(root.join(SOURCE));
     let record = CopyRecord::due(UID, "social", SOURCE, "a/");
     let sent = adopt(root, &records, &ChannelSpec::default(), record, CopyOutcome::listed(URL));
-    assert_eq!(sent.outcome, Outcome::Posted { url: URL.into() });
+    assert_eq!(sent.outcome, Outcome::posted(URL));
     assert!(sent.write_back.is_some());
     assert!(std::fs::read_to_string(root.join(SOURCE)).unwrap().contains(URL));
     let line = render(&[sent]);
@@ -418,7 +418,7 @@ async fn a_whole_publish_runs_for_a_handed_over_copy_and_for_a_retried_refusal()
         let (_, articles) = site(root, state, tweak);
         channel(root, &format!("{}, {}", publishes("p"), finds_a_copy()));
         save_map(root, &articles);
-        assert_eq!(live(root, retry, None).await, Ok(vec![Outcome::Posted { url: url.into() }]), "{state:?}");
+        assert_eq!(live(root, retry, None).await, Ok(vec![Outcome::posted(url)]), "{state:?}");
     }
 }
 
@@ -451,7 +451,7 @@ async fn a_lost_answer_nobody_can_look_up_is_posted_again_only_by_a_press() {
         assert!(matches!(&out[..], [Outcome::Unconfirmed { author_looks: true, .. }]), "{out:?}");
         assert!(records.get(UID, "social").unwrap().remote.is_none());
     }
-    assert_eq!(run(root, &articles, true, Some(SOURCE)).await, [Outcome::Posted { url: "https://social.example.net/second".into() }]);
+    assert_eq!(run(root, &articles, true, Some(SOURCE)).await, [Outcome::posted("https://social.example.net/second")]);
 }
 
 /// Mastodon can be asked, and still has the first post.
@@ -460,5 +460,5 @@ async fn a_lost_answer_is_looked_up_before_a_channel_turned_on_again_posts() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (_, articles) = lost_then_turned_on_again(root, Some(&finds_a_copy())).await;
-    assert_eq!(run(root, &articles, false, Some(SOURCE)).await, [Outcome::Posted { url: FOUND.into() }]);
+    assert_eq!(run(root, &articles, false, Some(SOURCE)).await, [Outcome::posted(FOUND)]);
 }

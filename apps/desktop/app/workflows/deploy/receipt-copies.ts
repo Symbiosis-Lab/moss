@@ -44,6 +44,8 @@ export interface ReceiptCopy {
   url?: string;
   cause?: CopyCause;
   message?: string;
+  /** What the network's editor did not take, as the person knows it: picture file names, or the title. */
+  missing?: string[];
   /** Why a held copy is held. */
   why?: HeldWhy;
   /** A held copy whose send was the author's word to post again, which Try again repeats. */
@@ -89,9 +91,9 @@ const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft
 const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email']);
 
-/** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
+/** Whether the copies' rows start open: something went wrong or is missing, or a copy waits in the author's hands. */
 export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
-  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) || HANDOVER.has(x.state)));
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) || HANDOVER.has(x.state) || x.missing));
 }
 
 /** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */
@@ -225,8 +227,7 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       if (x.why === 'unnamed_account') return ['check', 'skip'];
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
-      // A message names what the editor did not take; a whole draft asks nothing.
-      return x.message ? ['open-draft', 'skip'] : [];
+      return x.missing ? ['open-draft', 'skip'] : [];
     case 'scheduled':
       return ['open-draft', 'adopt'];
     default:
@@ -312,7 +313,8 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
   const line1 = document.createElement('span');
   line1.className = 'receipt-detail-line1';
   const text = document.createElement('span');
-  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved' || x.state === 'in-editor') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
+  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'in-editor') && x.message ? x.message : t(x.state === 'draft-saved' && x.missing ? 'copies.state.draft_incomplete' : STATUS[x.state], { name: x.name });
+  if (x.missing) text.textContent += ' · ' + t('copies.not_placed', { list: x.missing.join(', ') });
   if (x.unrecorded) text.textContent += ' · ' + t('copies.state.local_save_failed');
   line1.appendChild(text);
   const note = formNote(x);
@@ -450,6 +452,10 @@ export function copyFromSent(channel: string, name: string, sent: readonly CopyS
 
 /** What one copy's last answer means, for its row and its ring segment alike. */
 export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel' | 'name'> {
+  // Whoever published the draft gave it a title; only its pictures may still be missing.
+  const out = s.outcome === 'posted' || s.scheduled;
+  const left = (s.missing ?? []).filter((what) => !(out && what === 'title'));
+  const missing = left.length ? { missing: left.map(missingName) } : {};
   switch (s.outcome) {
     case 'sending':
       return { state: 'sending' };
@@ -458,17 +464,15 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return s.refused && (s.refused.cause === 'auth' || s.refused.cause === 'content') && s.refused.reason ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
     case 'posted':
     case 'updated':
-      return { state: s.outcome, url: s.url };
+      return { state: s.outcome, url: s.url, ...missing };
     case 'unchanged':
       return { state: 'posted' };
     case 'already_posted':
       return { state: 'kept', url: s.url };
     case 'handed_off':
-      if (s.scheduled) return { state: 'scheduled', url: s.open_url ?? undefined };
+      if (s.scheduled) return { state: 'scheduled', url: s.open_url ?? undefined, ...missing };
       if (s.text) return { state: 'handoff', url: s.open_url ?? undefined, text: s.text };
-      return s.missing?.length
-        ? { state: 'draft-saved', url: s.open_url ?? undefined, message: t('copies.state.draft_saved_missing', { name, list: s.missing.map(missingName).join(', ') }) }
-        : { state: 'draft-saved', url: s.open_url ?? undefined };
+      return { state: 'draft-saved', url: s.open_url ?? undefined, ...missing };
     case 'refused':
       return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
     case 'unconfirmed':

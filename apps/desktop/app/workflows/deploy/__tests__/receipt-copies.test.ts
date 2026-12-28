@@ -224,6 +224,32 @@ describe('copyFromSent outcomes', () => {
     expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
   });
 
+  test('a posted copy names the pictures it went out without, on a row that is open', () => {
+    const c = one({ outcome: 'posted', url: 'https://articles.example.net/p/1', missing: ['https://example.org/a/b%20c.png?v=1'] });
+    expect(c.state).toBe('posted');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} });
+    expect(row.querySelector<HTMLElement>('.receipt-copies')!.hidden).toBe(false);
+    expect(row.textContent).toContain('Posted · not placed: b c.png');
+    expect(row.querySelector('[data-action]')).toBeNull();
+  });
+
+  test.each([
+    { outcome: 'posted', url: 'https://articles.example.net/p/1' },
+    { outcome: 'handed_off', text: '', open_url: null, scheduled: true },
+  ] as const)('a copy that is out names no title, only its pictures: $outcome', (out) => {
+    expect(one({ ...out, missing: ['title', 'https://example.org/a.png'] }).missing).toEqual(['a.png']);
+    const titled = one({ ...out, missing: ['title'] });
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [titled] }, { openUrl: () => {} });
+    expect(row.querySelector<HTMLElement>('.receipt-copies')!.hidden).toBe(true);
+    expect(row.textContent).not.toContain('not placed');
+  });
+
+  test('a scheduled copy names the pictures it will go out without', () => {
+    const c = one({ outcome: 'handed_off', text: '', open_url: null, scheduled: true, missing: ['https://example.org/a.png'] });
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} });
+    expect(row.textContent).toContain('Scheduled in Bluesky · not placed: a.png');
+  });
+
   test('a signed-out hold is held, and its row offers Reconnect', () => {
     const c = one({ outcome: 'held', why: 'signed_out' });
     expect(c.state).toBe('held');
@@ -253,7 +279,7 @@ test.each(['handed_off', 'posted', 'deleted', 'unconfirmed'] as const)('a local 
 });
 
 describe('a skipped copy', () => {
-  const answer = (outcome: 'posted' | 'refused') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome, url: 'https://x.example/1', cause: 'network' as const, reason: 'no' }];
+  const answer = (outcome: 'posted' | 'refused') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome, url: 'https://x.example/1', missing: [], cause: 'network' as const, reason: 'no' }];
   const stateAfterSkip = (outcome: 'posted' | 'refused') => copyFromSent('xcom', 'X', withoutSkipped(answer(outcome), new Set(['xcom']))).state;
 
   test('that turns out published shows as posted, not hidden', () => {
