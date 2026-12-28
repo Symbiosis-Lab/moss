@@ -194,21 +194,12 @@ describe("the run sheet follows the run", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("a network's page still open in the panel is the hand-over: a refused copy opens no sheet over it", () => {
-    openSheetWithEmail();
-    PublishReceiptModal.getOpen()!.close();
-    noteEmail({ kind: "sent", recipients: 300 });
-    noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "auth" }] });
-    returnRunSheet(false, true);
-    expect(PublishReceiptModal.getOpen()).toBeNull();
-  });
-
   it("when the last network's turn is over the sheet shows what was sent, though every copy went well or was left unconfirmed", () => {
     for (const state of ["posted", "not-confirmed"] as const) {
       openSheetWithEmail();
       PublishReceiptModal.getOpen()!.close();
       noteCopies({ kind: "new", copies: [{ channel: "xcom", name: "X", state }] });
-      returnRunSheet(false, false, true);
+      returnRunSheet(false, true);
       expect(PublishReceiptModal.getOpen(), state).not.toBeNull();
       PublishReceiptModal.getOpen()!.close();
     }

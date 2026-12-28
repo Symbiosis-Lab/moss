@@ -1643,7 +1643,7 @@ const EN = {
   // mid-guidance ("collects them — publish…"), so the rail showed a
   // 103-char head and the detail was a sentence fragment.
   'deploy_toast.draft_not_emailed': "Newsletter skipped: this post is a draft.",
-  'deploy_toast.deploy_website_first': 'Publish your site first.',
+  'deploy_toast.settings_unreadable': 'moss couldn’t read this site’s settings. Fix .moss/config.toml.',
   // [pubmgr]
   'pubmgr.ask.already_on': 'Already on {name}',
   'pubmgr.ask.posted_on': 'Posted {date}',
@@ -3751,7 +3751,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.readiness_unknown': 'Nichts veröffentlicht — moss konnte die Eingaben dieses Builds nicht prüfen. Versuche es erneut, wenn der Build abgeschlossen ist.',
     'deploy_toast.no_channel_selected': 'Kein Veröffentlichungskanal ausgewählt',
     'deploy_toast.draft_not_emailed': "Newsletter übersprungen: Dieser Beitrag ist ein Entwurf.",
-    'deploy_toast.deploy_website_first': 'Veröffentliche zuerst deine Website.',
+    'deploy_toast.settings_unreadable': 'moss konnte die Einstellungen dieser Website nicht lesen. Korrigiere .moss/config.toml.',
     'pubmgr.ask.already_on': 'Schon auf {name}',
     'pubmgr.ask.posted_on': 'Gepostet am {date}',
     'pubmgr.ask.already_published': 'Schon veröffentlicht',
@@ -5812,7 +5812,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.readiness_unknown': "未发布——青苔无法检查这次构建的输入。构建完成后请重试。",
     'deploy_toast.no_channel_selected': "未选择发布渠道",
     'deploy_toast.draft_not_emailed': "本次未发送邮件通讯：这篇文章是草稿。",
-    'deploy_toast.deploy_website_first': '请先发布网站。',
+    'deploy_toast.settings_unreadable': '青苔读不了这个网站的设置。请改好 .moss/config.toml。',
     // [pubmgr]
     'pubmgr.ask.already_on': '已在 {name} 上',
     'pubmgr.ask.posted_on': '{date}发布',
@@ -7907,7 +7907,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.readiness_unknown': "未發佈——青苔無法檢查這次建置的輸入。建置完成後請重試。",
     'deploy_toast.no_channel_selected': "未選擇發佈管道",
     'deploy_toast.draft_not_emailed': "本次未發送郵件通訊：這篇文章是草稿。",
-    'deploy_toast.deploy_website_first': '請先發佈網站。',
+    'deploy_toast.settings_unreadable': '青苔讀不了這個網站的設定。請改好 .moss/config.toml。',
     // [pubmgr]
     'pubmgr.ask.already_on': '已在 {name} 上',
     'pubmgr.ask.posted_on': '{date}發佈',
