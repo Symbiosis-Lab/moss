@@ -11,23 +11,23 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Readers can comment under your posts without an account.
+Readers can comment on a post without an account. Comments appear immediately.
 
 ## Turn them on
 
 In moss
 : Settings (the gear) › Site › Comments
 
-Comments need a site published with moss ([[Hosting]]), or [[Configuration|a comment server of your own]]. A reader gives a name and an email address, and a website if they like. The name, the website and the comment show on the page; the email address doesn't. To leave comments off one page, turn off its **Comments** setting ([[Page properties]]).
+Use [[Hosting|moss hosting]] or [[Configuration#Comments|your own comment server]]. To disable comments on one page, turn off **Comments** in [[Page properties]].
 
-A comment shows as soon as it's sent: nothing reviews it first. moss emails you about new ones, and emails a reader when someone replies to them.
+Readers give a name, email and optional website. Only the email stays private. moss emails you about new comments and readers about replies.
 
 ## Hide a comment
 
 In moss
 : The editor › the comment count under the page › Hide or Spam
 
-**Hide** takes the comment and the replies under it off your site at the next publish, and **Show** brings them back. **Spam** hides it too, and can block the sites it links to.
+**Hide** removes the comment and its replies at the next publish. **Show** restores them. **Spam** also hides the comment and can block sites it links to.
 
 Each publish copies the comments into your folder ([[Your records|your data]]).
 

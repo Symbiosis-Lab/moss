@@ -11,15 +11,15 @@ goes_on_to: ["[[Your records]]"]
 cover: false
 ---
 
-Press **Publish**, and a post goes to your site and to the channels turned on for it: your subscribers by email, and the networks you added.
+**Publish** sends a post to your site and the networks you choose.
 
 <!-- /figure -->
 
-Before the email goes out, moss shows it to you: press **Send**.
+Review [[Subscribers|newsletter emails]] before sending.
 
 ## Add a channel
 
-Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.png" alt="+" width="36" height="36"><img class="app-ico on-dark" src="/assets/app/channel-bar-ico-add.dark.png" alt="+" width="36" height="36"> at the foot of the [[How moss works#The channel bar|channel bar]], then the channel: **Email Newsletter** ([[Subscribers]]) or a network. Sign in to a network under **Channels**.
+Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.png" alt="+" width="36" height="36"><img class="app-ico on-dark" src="/assets/app/channel-bar-ico-add.dark.png" alt="+" width="36" height="36"> at the bottom of the [[How moss works#The channel bar|channel bar]]. Choose **Email Newsletter** ([[Subscribers]]) or a network. Sign in to a network under **Channels**.
 
 <!-- providers:channels -->
 <ul class="providers">
@@ -41,29 +41,25 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
+[Request a channel](https://www.symbiosis-lab.org/services/help/).
 
-A channel in preview is listed once [[Preview features]] is on.
+Turn on [[Preview features]] to see channels in preview.
 
-What each network does with a changed or deleted post is in its plugin's README, linked above.
+For edits and deletions, see each plugin’s README above.
 
 ## Choose where a post goes
 
-Open the post in the preview and press a channel's icon. A dot beside the icon means the post goes there at the next **Publish**; a check means it is up to date.
-
-A post starts with no network chosen.
+Open the post in preview and press a channel’s icon. A dot marks a post queued for the next **Publish**. A check means it’s up to date.
 
 ## Posts you already have
 
-Adding a network doesn't send the posts already on your site. To send one, open it and turn the network on. Each publish sends at most ten new posts to each network, and the rest go with the next.
+To share an older post, open it and select the network. Each publish sends up to ten new posts per network.
 
 ## Let readers share a quote
 
-Press the gear, then **Site**, and turn on **Quote cards**. After your next publish, a reader who selects a passage can press **Share** and get it as a picture, with the page's title, your address and a code that opens the page.
+Open **Site** under the gear, turn on **Quote cards** and publish. Readers can select a passage and press **Share** to save an image with the quote, page title, address and QR code.
 
 <figure class="app-shot" style="max-inline-size: 23.5rem">
 <img class="on-light" src="/assets/app/quote-card.en.light.png" width="750" height="811" loading="lazy" alt="A quote card: the sentence “Your website is a folder on your computer.”, the words around it faded, and below it the title How moss works, mosspub.com and a square code.">
 <img class="on-dark" src="/assets/app/quote-card.en.dark.png" width="750" height="811" loading="lazy" alt="A quote card: the sentence “Your website is a folder on your computer.”, the words around it faded, and below it the title How moss works, mosspub.com and a square code.">
 </figure>
-
-It's on in these pages: select a sentence to try it.

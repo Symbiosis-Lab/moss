@@ -9,22 +9,20 @@ goes_on_to: ["[[Hosting]]"]
 translationKey: docs-start-from-matters
 ---
 
-moss copies a site's pages and pictures into a folder. The old site stays as it is.
+To work on an existing site in moss, import its pages and pictures into a folder. The original site stays unchanged.
 
 ## From an address
-
-On moss's opening window:
 
 1. Press **New site…** and choose **From an existing site**.
 2. Type the address in **Website address** and press **Continue**.
 3. Press **Bring it in**.
-4. A window opens with the name **Untitled site**: type the folder's name, choose where it goes and confirm. moss makes the folder, opens it and brings the pages in.
+4. Replace **Untitled site** with a folder name, choose a location and confirm.
 
-Each page comes with its title, date, cover and pictures, and the preview fills in as pages arrive.
+The preview fills in as moss imports pages, titles, dates, covers and pictures.
 
 ## With more than the public pages
 
-- **Ghost**: after you name the folder, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
-- **A WordPress export, a Ghost export or a Douban backup**: at step 2, press **Choose file…** and choose it instead of typing an address. A WordPress export also brings its drafts.
+- **Ghost** opens a sign-in page after you name the folder. Sign in to include drafts and the full text of members’ posts, or choose **Public site only**.
+- **WordPress, Ghost or Douban**. At step 2, press **Choose file…** and select a WordPress or Ghost export or a Douban backup. A WordPress export includes drafts.
 
 Details: [[Command line]], [[Data files]]

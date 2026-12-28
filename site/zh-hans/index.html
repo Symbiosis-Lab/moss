@@ -52,6 +52,7 @@
 <link rel="alternate" hreflang="x-default" href="https://mosspub.com/">
 <!-- landing-discovery:end -->
 <link rel="stylesheet" href="home/subscribe-form.css">
+<link rel="stylesheet" href="home/prompt.css">
 <style>
   :root {
     --bg: #faf8f5; --text: #2c2825; --text2: #5d5853; --border: #e5e1da; --accent: #2d5a2d;
@@ -324,7 +325,6 @@
   #col { opacity: calc(1 - var(--xf)); }
   #c4 .scene-text { color: color-mix(in srgb, var(--text), white calc(var(--xf) * 100%)); }
   #c4 .lede { color: inherit; }
-  #c4 .lede a { color: inherit; text-underline-offset: 3px; }
   /* faded to nothing is not gone: settled on the close, the page behind it is
      made inert so no control of scenes 1-4 can still be clicked or tabbed into */
   .page[inert] { pointer-events: none; }
@@ -370,9 +370,8 @@
      to the measured desktop composition. The script supplies these variables
      after it knows the viewport and copy heights. */
   #intro { pointer-events: none; display: grid; place-items: start center; min-height: 108svh; padding: 0 32px; text-align: center; }
-  #intro .intro-in { position: sticky; top: 18svh; }
+  #intro .intro-in { position: sticky; top: 25svh; }
   #intro h1 { margin: 0 auto; font-family: var(--heading); font-weight: 400; max-width: 18ch; font-size: clamp(48px, min(6.2vw, 10svh), 92px); line-height: .98; letter-spacing: -.045em; font-variant-ligatures: none; text-wrap: balance; opacity: 1; }
-  .intro-lede { max-width: 30em; margin: 28px auto 0; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; color: var(--text2); text-wrap: pretty; }
   #title-gl { position: absolute; display: none; pointer-events: none; }
   .page { margin-top: -42svh; }
   .page { grid-template-columns: calc(var(--vis-w) * var(--layout-s, var(--s)) - clamp(168px, calc(23vw - 126px), 238px)) minmax(0, 1fr); }
@@ -386,21 +385,34 @@
   .moss-btn { min-height: 44px; }
   #downloads .download-choice { display: grid; justify-items: center; gap: 7px; min-width: 136px; }
   #downloads .availability { font-size: 11px; opacity: .68; }
-  #downloads a[data-role="secondary"] { background: transparent; color: #fff; border-color: #a4a8a2; }
-  #downloads a[data-role="secondary"] img { filter: invert(1); }
   #loop { width: 100vw; height: 100dvh; object-fit: cover; }
   #closing-film { overflow: hidden; }
   #downloads svg, #downloads img { width: 19px; height: 19px; margin-right: 8px; }
   :focus-visible { outline: 2px solid #8aa778; outline-offset: 4px; }
   #closing-film { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #101110; }
   #five-in { z-index: 1; width: min(1000px, calc(100% - 144px)); padding: 72px 0; }
-  #five h2 { max-width: 22ch; margin-inline: auto; }
-  #five-headline span { display: inline-block; }
-  .closing-lede { max-width: 48ch; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
-  .closing-lede a { color: #fff; }
+  #five h2 { max-width: 29ch; margin-inline: auto; }
   #downloads, #routes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   #downloads .moss-btn, #routes a { min-width: 44px; min-height: 44px; justify-content: center; }
-  #commands { display: grid; gap: 10px; width: min(600px, 100%); margin: 28px auto 0; }
+  #commands { display: grid; gap: 10px; width: min(560px, 100%); margin-top: 10px; }
+  #copy-status { margin: 0; min-height: 1.4em; font-size: 14px; }
+  #downloads [data-role="secondary"] { color: white; border-color: #ffffff90; }
+  #downloads [data-role="secondary"]:hover { border-color: white; }
+  #downloads [data-role="secondary"] img { filter: invert(1); }
+  #downloads .moss-btn { width: 100%; }
+  .first-steps { margin: 0 0 30px; font-size: 16px; }
+  .first-steps a { color: inherit; text-underline-offset: .25em; text-decoration-color: #ffffff85; }
+  .first-steps a:hover { text-decoration-color: white; }
+  .first-steps span { margin-inline: .65em; }
+  @media (max-width: 510px) {
+    #five h2:lang(zh) { text-wrap: wrap; }
+    #five h2 span { display: block; }
+    #downloads .availability { text-wrap: balance; }    #downloads { width: 100%; gap: 6px; }
+    #downloads .download-choice { min-width: 0; flex: 1; }
+    #downloads .moss-btn { padding-inline: 2px; font-size: 14px; }
+    #downloads img { width: 15px; height: 15px; margin-right: 4px; }
+    .first-steps { font-size: 14px; }
+  }
   .command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 2px 0 9px; border-bottom: 1px solid rgba(255,255,255,.3); text-align: left; }
   .command code { min-width: 0; overflow-wrap: anywhere; color: #fff; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
   .command button { min-height: 40px; padding: 8px 12px; color: #fff; background: transparent; border: 1px solid rgba(255,255,255,.52); border-radius: 4px; cursor: pointer; }
@@ -444,21 +456,17 @@
   @media (min-width: 901px) and (max-height: 800px) {
     #beta { margin-top: 40px; padding-top: 0; }
     #five h2 { margin-bottom: 28px; }
-    .closing-lede { margin-bottom: 24px; }
-    #commands { margin-top: 22px; }
   }
 
   /* a small phone keeps the title, its line and scene 1's art on one screen */
   @media (max-width: 360px) {
     html #intro { padding: 76px 24px 16px; }
-    html .intro-lede { font-size: 15px; margin-top: 12px; }
   }
   @media (max-width: 900px) {
     body::before { opacity: 1; }
     #intro { min-height: 0; justify-items: start; padding: 88px 34px 32px; }
     #intro .intro-in { position: static; }
     #intro h1 { text-align: left; font-size: clamp(34px, 11vw, 58px); opacity: 1; }
-    .intro-lede { margin: 20px 0 0; text-align: left; }
     .page { position: relative; display: block; width: 100%; margin-top: 0; padding: 0 16px; }
     #col { margin-top: 0; position: absolute; inset: 0; height: auto; z-index: 0; pointer-events: none; }
     #copy { position: relative; z-index: 1; min-width: 0; }
@@ -502,7 +510,7 @@
 <nav class="language-picker nav-lang-toggle" aria-label="语言"><a class="nav-lang-link" hreflang="en" lang="en" aria-label="English" href="/">EN</a><span aria-hidden="true">/</span><a class="nav-lang-link" hreflang="zh-hant" lang="zh-hant" aria-label="繁體中文" href="/zh-hant/">繁</a><span aria-hidden="true">/</span><span class="nav-lang-current" lang="zh-hans" aria-label="简体中文">简</span></nav>
 
 
-<header id="intro"><div class="intro-in"><h1>只管创作。<br>青苔把它带到<br>读者面前。</h1><p class="intro-lede">在文件夹里写。一键送到你的网站、订阅者的邮箱和你常用的社交平台。</p></div></header>
+<header id="intro"><div class="intro-in"><h1>你创作，<br>青苔送达</h1></div></header>
 <div class="page">
   <div id="col"><div id="vis"><div id="stage"><div id="cell">
     <!-- Scene 1's plates: built by JS (buildPlates(), in this page's script,
@@ -564,21 +572,28 @@
       <h2>随处写作，<br>随处发布</h2>
       <p class="lede">青苔 将你的文件夹发布为网站。在本地文件夹里写 Markdown，用任意云盘协作。一键预览，再一键发布到任何地方。</p>
       <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">下载青苔</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/zh-hans/docs/">开始使用 →</a></div>
+      <div class="command agent-prompt">
+        <code><span>用青苔做一个网站：</span><span>mosspub.com/start.md</span></code>
+        <button type="button" data-copy aria-label="复制给 AI 助手的提示词">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2"/></svg>
+          <span>复制</span><span>已复制</span>
+        </button>
+      </div>
     </div></section>
     <section class="scene" id="c2"><div class="scene-text">
       <h2>柔软如人，<br>强大如机器</h2>
       <p class="lede">所有数据保存在本地文件中，你惯用的编辑器、代码助手皆可操作。直观的界面，让你的网站永远可读、易维护。</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/zh-hans/docs/write/editor/">青苔编辑器 →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/zh-hans/docs/make-it-yours/themes/">编写主题 →</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/zh-hans/开始使用/editor/">青苔编辑器 →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/zh-hans/开始使用/design/">编写主题 →</a></div>
     </div></section>
     <section class="scene" id="c3"><div class="scene-text">
       <h2 id="c3-h2">广如互联网，<br>轻如文件夹。</h2>
       <p class="lede">从文章、视频到 JavaScript 作品与 Jupyter 笔记本，青苔会优化文件并打包成网站。</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/zh-hans/docs/write/links/">媒体文件类型 →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">申请文件支持</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/zh-hans/开始使用/links/">媒体文件类型 →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">申请文件支持</a></div>
     </div></section>
     <section class="scene" id="c4"><div class="scene-text">
       <h2>用你的方式，<br>发布到你的互联网。</h2>
-      <p class="lede">选择托管服务，将同一份内容同步到多个渠道。自行编写插件，或从插件目录安装，连接电子报、IPFS 与 Nostr。AI 公司会被告知，不使用你的网站训练模型；除非，你愿意如此。<a href="/zh-hans/docs/on-the-web/ai/">如何更改 →</a></p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/zh-hans/docs/make-it-yours/plugins/">编写插件 →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">青苔插件目录</a></div>
+      <p class="lede">选择托管服务，将同一份内容同步到多个渠道。自行编写插件，或从插件目录安装，连接电子报、IPFS 与 Nostr。</p>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/zh-hans/开始使用/extend/">编写插件 →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">青苔插件目录</a></div>
     </div></section>
     <section class="scene" id="c5" aria-hidden="true"><div class="edge"></div></section>
   </div>
@@ -591,13 +606,13 @@
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
     <noscript><style>.signup, [data-copy] { display: none; }</style><p>要订阅更新，请启用 JavaScript。下载和安装命令无需 JavaScript 即可使用。</p></noscript>
-    <h2 id="five-headline">只管创作。<br><span>青苔把它带到</span><span>读者面前。</span></h2>
-    <p class="closing-lede">已有网站？<a href="/zh-hans/docs/your-folder/import/">可以从 Squarespace、WordPress 或 Ghost 搬过来 →</a></p>
+    <h2 id="five-headline"><span>认识你的</span>互联网出版人。</h2>
+    <p class="first-steps"><a href="/zh-hans/docs/your-folder/start-from-scratch/">从文件夹开始</a><span aria-hidden="true">·</span><a href="/zh-hans/docs/your-folder/import/">导入网站</a></p>
     <div id="install">
       <div id="downloads" aria-label="下载青苔">
-        <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="下载适用于 macOS 的青苔（通用 DMG）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 或更高版本</small></div>
-        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" title="下载 Windows 版青苔（安装程序）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">64 位安装程序</small></div>
-        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" title="下载 Linux 版青苔（.deb）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04 或更新</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="下载适用于 macOS 的青苔（通用 DMG）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12+</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">安装包 · .exe</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04+ · .deb</small></div>
       </div>
       <div id="commands" aria-label="从终端安装">
         <div class="command"><code>npm install -g @symbiosis-lab/moss</code><button type="button" data-copy="npm install -g @symbiosis-lab/moss" aria-label="复制 npm 安装命令">复制</button></div>
@@ -610,7 +625,7 @@
       <p class="static-signup-note">启用 JavaScript 即可订阅。</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">你的邮箱</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的邮箱" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">订阅</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div></form>
     </section>
     <footer id="footer">
-      <nav aria-label="页脚"><a href="/zh-hans/docs/data-and-privacy/privacy/">隐私</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="在 GitHub 查看青苔" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
+      <nav aria-label="页脚"><a href="/docs/ai/">AI 训练</a><span aria-hidden="true">·</span><a href="/zh-hans/privacy/">隐私</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="在 GitHub 查看青苔" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
     </footer>
   </div>
 </section>

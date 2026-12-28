@@ -9,17 +9,17 @@ builds_on: ["[[Folders and pages]]"]
 goes_on_to: ["[[Sites in several languages]]", "[[Templates]]"]
 ---
 
-The body is what your page says. Page properties tell moss how to show it, where to list it, and who can read it. Change them in the row of chips above the page in the editor.
+Page properties control how a page looks, where it appears and who can read it. Each property has a chip above the page in the editor.
 
 ## Change, add and remove
 
-Click the **Date** chip and set another day. The chip shows the new date.
+Click **Date** to choose another day.
 
-Right-click a chip and choose **Remove setting**. The chip is gone.
+Right-click a chip and choose **Remove setting** to remove a property.
 
-Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓.
+To add a page to the site menu, press **+** after the chips, choose **Show in Nav** and click it until it shows ✓.
 
-The page is now in your site's menu. To find a setting in the list, type part of its name.
+Type part of a setting’s name to find it in the list.
 
 ## What you can set
 
@@ -43,4 +43,4 @@ In moss
 
 What you fill in shows on the page, and every page's **+** list now has the setting.
 
-Details: [[Page properties reference]]
+[[Events]] · [[Page properties reference]]

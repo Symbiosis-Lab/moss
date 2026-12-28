@@ -10,21 +10,21 @@ builds_on:
 goes_on_to: ["[[Who follows these requests]]"]
 ---
 
+By default, moss lets search engines list your pages and AI assistants cite them. It asks companies to exclude your site from AI training.
+
 In moss
 : Settings › Search & AI
 
-Programs read public websites for three different uses, and each has its own switch:
-
 - **Search engines** list your pages and link to them.
-- **AI answers**: an assistant reads a page to answer someone's question, and links to it.
-- **AI training**: companies copy pages to build new models.
+- **AI answers** let assistants read and cite pages in replies.
+- **AI training** lets companies copy pages to build models.
 
-A new site allows the first two and asks AI companies not to train on it. A change goes out with your next [[Hosting|publish]].
+Change any of these settings, then [[Hosting|publish]].
 
-To keep one page out of search engines, turn off **Search engines** in that page's own settings ([[Page properties]]). That also takes it out of your own lists, feeds and search.
+For one page, turn off **Search engines** in [[Page properties]]. This also removes it from your lists, feeds and site search.
 
-Each switch is a request, and not every company follows it ([[Who follows these requests]]). To keep a page private, make it [[Members-only pages|members-only]].
+[[Who follows these requests|Some crawlers ignore these settings]]. For private text, use [[Members-only pages]].
 
-Copies you [[Channels|post to other networks]] follow those networks' rules. The search box on your own site is separate: [[Search on your site]].
+Copies you [[Channels|post to other networks]] follow those networks' rules. [[Search on your site]] has its own settings.
 
 Details: [[Configuration]]

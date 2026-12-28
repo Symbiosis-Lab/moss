@@ -10,21 +10,21 @@ translationKey: docs-structure
 cover: false
 ---
 
-Arrange the folder and you've arranged the site, addresses included.
+Each Markdown file becomes a page. A folder becomes a section. Put your posts in a folder called `News` and moss lists them together on the News page.
 
 ## Pages and folders
 
 Press the site's name at the top of the editor, right-click a folder, and choose **New Folder**.
 
-The page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right of the editor, starts a page in the folder you're looking at. Type its title: that names the page. To start the same kind of page each time, use a [[Templates|template]].
+Press the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> at the top right to add a page to the current folder. Type a title to name it. To reuse a layout, choose a [[Templates|template]].
 
-To move a page, drag it onto a folder. To rename it, right-click it and choose **Rename**. Links to the page are updated. If it was already online, your next publish offers to forward its old address to the new one: choose **Redirect**.
+Drag a page into a folder to move it. Right-click and choose **Rename** to rename it. moss updates links. For a published page, choose **Redirect** on your next publish to keep the old address working.
 
 ## A folder's home page
 
-Open a folder on your site and you see a list of its pages. A home page puts your own words above the list. The top folder's home page is the front of your site.
+A folder lists its pages. Its home page appears above the list.
 
-Right-click a folder and choose **Create home page**. The folder gets a page of its own.
+Right-click the folder and choose **Create home page**.
 
 ## Your newest posts on the front page
 
@@ -54,7 +54,7 @@ The same folder as **grid**:
 
 ## The menu
 
-The pages at the top of your folder are the menu across the top of your site. While none of your folders holds a page, only one named About is.
+Top-level pages appear in the site menu. Until a subfolder contains a page, only **About** appears by default.
 
 To add a page from deeper in, press **+** at the end of its properties, choose **Show in Nav**, and press it until it shows ✓. To leave a page out, press it until it shows —. To add a folder, do it on the folder's home page.
 
@@ -63,9 +63,9 @@ To add a page from deeper in, press **+** at the end of its properties, choose *
 ## Pages not everyone sees
 
 - **Draft** keeps a page in your preview and off the web.
-- **Listed**, turned off, keeps a page out of your site's lists and its RSS feed; its link still works.
+- Turn off **Listed** to hide a page from lists and the RSS feed. Anyone with the link can still read it.
 - To choose who can read a page, see [[Members-only pages]].
 
-These are properties too: [[Page properties]] has the rest.
+See [[Page properties]] for other settings.
 
-Details: [[Folders and addresses]]
+[[Working together]] · [[Sites in several languages]] · [[Folders and addresses]]

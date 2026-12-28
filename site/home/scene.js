@@ -190,7 +190,7 @@ plateEls.forEach((pl) => { const im = pl.querySelector('img'); im.addEventListen
 let SCALE = 1, baseScale = 1;
 const mobileLayout = () => innerWidth <= 900;
 const opening = document.getElementById('intro');
-const openingTitle = opening.querySelector('h1'), openingLede = opening.querySelector('.intro-lede');
+const openingTitle = opening.querySelector('h1');
 // The title is ink too. On desktop the reader's first scroll lets its ink go into water, in a small
 // simulation of its own over the heading, the way the scenes' ink goes (INK), so the paper is clear
 // by the time scene 1's copy is at rest; a turn back up gathers the title from the same frames. The
@@ -266,7 +266,6 @@ function refitTitle() {
 }
 // u is how far the title has gone, 0 standing and 1 flushed off the sheet.
 function titleDissolve(u) {
-  openingLede.style.opacity = u > 0 ? String(1 - smooth(0, .3, u)) : '';
   if (!titleWash) { openingTitle.style.opacity = titleWash === false ? String(1 - u) : ''; return; }
   const wash = titleWash;
   if (u === wash.drawn) return;   // called every frame; the same place on the page is the same frame
@@ -289,7 +288,7 @@ function titleDissolve(u) {
 function updateOpening() {
   // On phones the opening and first scene are ordinary document flow. Their
   // geometry is established once in fit(); scrolling only moves that flow.
-  if (mobileLayout()) { openingLede.style.opacity = ''; return; }
+  if (mobileLayout()) return;
   const y = scrollY;
   const visible = Math.max(0, opening.getBoundingClientRect().bottom);
   const introP = Math.min(1, visible / Math.max(1, opening.offsetHeight));
@@ -306,7 +305,7 @@ function updateOpening() {
   setRootVar('--s', String(SCALE));
   // reduced motion: no ink, the opening simply fades as the copy arrives under it
   if (!reduce) titleDissolve(1 - titleP);
-  else openingTitle.style.opacity = openingLede.style.opacity = titleP < 1 ? String(smooth(.7, 1, titleP)) : '';
+  else openingTitle.style.opacity = titleP < 1 ? String(smooth(.7, 1, titleP)) : '';
   // CSS pins the visual from the document opening. Only the intro moves it;
   // once titleP is zero there is no scroll-position compensation to chase.
   const pageStart = parseFloat(document.documentElement.style.getPropertyValue('--page-start')) || 0;
@@ -1889,9 +1888,7 @@ function standAtTerminalClose() {
   mountLoop();
   setCross(1);
 }
-// Scroll: the reading line is mid-window, and where it stands is what names the
-// scene. How far a wash has run is the position too (washAt), never a clock of
-// its own.
+// The scene at the middle of the window is the one being read.
 const LINE = 0.5;
 const textTop = (sec) => sec.firstElementChild.getBoundingClientRect().top;
 const textBottom = (sec) => sec.lastElementChild.getBoundingClientRect().bottom;
@@ -2049,7 +2046,7 @@ const scrollToRest = (scene) => { aimed = scene; settling = null; scrollTo({ top
 function sceneKey(e, fromDemo) {
   if (mobileLayout() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (fromDemo && demoInUse)) return;
   if (e.shiftKey && e.key !== ' ') return;
-  if (!fromDemo && (e.target.closest?.('dialog, input, textarea, select, video, audio, [contenteditable="true"], [role="slider"], [role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], [role="spinbutton"], [role="combobox"]') || (e.key === ' ' && e.target.closest?.('button, a, summary')))) return;
+  if (!fromDemo && (e.target.closest?.('input, textarea, select, video, audio, [contenteditable="true"], [role="slider"], [role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], [role="spinbutton"], [role="combobox"]') || (e.key === ' ' && e.target.closest?.('button, a, summary')))) return;
   const dir = e.key === ' ' && e.shiftKey ? -1 : KEY_STEP[e.key];
   if (dir == null || (inClose() && !(dir < 0 && scrollY <= restY(SHARE) + 2))) return;
   e.preventDefault();
@@ -2290,6 +2287,7 @@ function drivePicture(now) {
 // one in LEG_SLOW, so a page that has stopped short still finishes. Where the page stood when the leg
 // last set off toward its present end is leg.track.
 const LEG_FAST = .8, LEG_SLOW = 2.2;
+const PUBLISH_MS = 1200;
 const CLOSE_SIDE = { dose: CLOSE_DOSE, rinse: 0, look: { ...INK, lift: INK.lift * CLOSE_LIFT } };
 let leg = null, chasing = null, foot = null, filmPrint = null, deployOut = null;
 // The Publish control between scenes 3 and 4 is no ink: the real control is carried across (publishBridge)
@@ -2303,16 +2301,8 @@ function startBridge(from, to, fadeIn = false) {
   const bridge = publishBridge(from, to, prints);
   if (!bridge) return;
   if (from === DEPLOY) { orbitSim?.stop(); orbitFrozen = true; prints[DEPLOY] = deployPrint(false); }
-  bridging = { bridge, from, prints };
+  bridging = { bridge, prints, progress: 0, last: null };
   if (fadeIn) document.getElementById('publish-bridge')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
-}
-// a turn away from scenes 3 and 4 lets the carried control go: it fades rather than vanishing
-function endBridge(fade) {
-  if (!bridging) return;
-  const { bridge } = bridging; bridging = null;
-  const clone = document.getElementById('publish-bridge');
-  if (fade && clone) clone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'ease-out', fill: 'forwards' }).finished.then(() => bridge.remove(), () => bridge.remove());
-  else bridge.remove();
 }
 const sideCache = new Map();   // print -> its scene side
 function footprint() {
@@ -2359,11 +2349,12 @@ function aimAt(scene) {
   leg.y = { scene, side: sideFor(printFor(scene, false)) };
 }
 function startLeg() {
-  startBridge(shown, target);
+  const next = shown === SHIPS && target === SHARE ? DEPLOY : target;
+  startBridge(shown, next);
   const from = shown, print = printFor(from, true);
   if (!print) return false;
   leg = { x: { scene: from, side: sideFor(print), zoom: zoomOf(from) }, y: null, p: 0, on: from };
-  aimAt(target);
+  aimAt(next);
   scenes('morph');
   if (mobileLayout()) { stage.classList.add('mobile-handoff'); stage.style.setProperty('--wash-cover', '0'); }
   else stage.classList.add('morphing');
@@ -2371,7 +2362,6 @@ function startLeg() {
 }
 // The leg turns to a scene that is neither of its ends, from where it stands.
 function turnTo(scene) {
-  if (bridging && scene !== SHIPS && scene !== DEPLOY) endBridge(true);
   const { p } = leg, turn = turnAt(p);
   if (turn.from === 'x') { startBridge(leg.x.scene, scene, true); aimAt(scene); return; }
   if (turn.from === 'y') {
@@ -2409,7 +2399,12 @@ function takeScene3() {
   capture(SHIPS).then((c) => setSheet(SHIPS, c), (e) => console.warn('scene 3 outgoing print:', e.message))
     .finally(() => { retaking = false; s3Taken = true; });
 }
-function dropLeg() { endBridge(false); if (leg?.x.side.baked) sim.freeSide(leg.x.side); leg = null; }
+function dropLeg() {
+  bridging?.bridge.remove();
+  bridging = null;
+  if (leg?.x.side.baked) sim.freeSide(leg.x.side);
+  leg = null;
+}
 // Where every change ends, washed or cut: the scene stands, the close's frozen composition is let go,
 // and a print rectangle held back while the leg ran is applied.
 function standOn(scene) {
@@ -2439,30 +2434,41 @@ function chaseFrame(now, dt) {
     if (!washing() || !startLeg()) { cutTo(target); return; }
   }
   if (!washing()) { cutTo(target); return; }
-  if (target !== leg.y.scene && target !== leg.x.scene) turnTo(target);
+  // Finish carrying Publish even if a flick has already reached the film.
+  if (!bridging && target !== leg.y.scene && target !== leg.x.scene) turnTo(target);
   if (!leg.y.side) {
     leg.y.side = sideFor(printFor(leg.y.scene, false));
     if (!leg.y.side && leg.p >= PLAY_OUT - 1e-3) takeUnderCover(leg.y.scene);
   }
   const unrecorded = [leg.x.side, leg.y.side].find((s) => s && !s.baked && !sim.sideRecorded(s));
   if (unrecorded) sim.recordSide(unrecorded, STEPS_PER_FRAME);
-  const back = target === leg.x.scene;
+  const back = bridging
+    ? (leg.x.scene === SHIPS ? target <= SHIPS : target >= DEPLOY)
+    : target === leg.x.scene;
   let goal = back ? 0 : 1;
   if (!back && !(leg.y.side && sim.sideRecorded(leg.y.side))) goal = Math.min(goal, PLAY_OUT);
   // on a phone the copy crosses the picture, and while any of it is over the picture the picture holds in
   // the wash: the scene it heads for gathers only once the copy has left (the close fades in under its copy)
   if (mobileLayout() && (back ? leg.x.scene : leg.y.scene) !== SHARE && copyOverPicture()) goal = back ? Math.max(goal, PLAY_OUT) : Math.min(goal, PLAY_IN);
-  // where the page puts the picture: as far from goal as the page still is from the scene it heads for
-  const at = mobileLayout() ? progressAt() : restProgress(), heads = back ? leg.x.scene : leg.y.scene;
-  if (!leg.track || leg.track.heads !== heads) leg.track = { p: leg.p, at, heads };
-  const left = clamp01(Math.abs(heads - at) / Math.max(1e-3, Math.abs(heads - leg.track.at)));
-  const paced = goal + (leg.track.p - goal) * left, need = Math.max(0, Math.abs(goal - leg.p) - Math.abs(goal - paced));
-  // slower within a few percent of either end, where the wash's look comes up over the plain print
-  const ease = .3 + .7 * smooth(0, .1, Math.min(leg.p, 1 - leg.p));
-  leg.p = toward(leg.p, goal, Math.min(dt / LEG_FAST, Math.max(dt / LEG_SLOW, need)) * ease);
+  if (bridging) {
+    // The wash can wait for a print or phone text. The button follows its own clock.
+    const elapsed = now - (bridging.last ?? now);
+    bridging.last = now;
+    bridging.progress = toward(bridging.progress, back ? 0 : 1, elapsed / PUBLISH_MS);
+    bridging.bridge.draw(T_TOTAL * bridging.progress);
+    leg.p = toward(leg.p, back ? Math.max(goal, bridging.progress) : Math.min(goal, bridging.progress), dt / LEG_FAST);
+  } else {
+    // where the page puts the picture: as far from goal as the page still is from the scene it heads for
+    const at = mobileLayout() ? progressAt() : restProgress(), heads = back ? leg.x.scene : leg.y.scene;
+    if (!leg.track || leg.track.heads !== heads) leg.track = { p: leg.p, at, heads };
+    const left = clamp01(Math.abs(heads - at) / Math.max(1e-3, Math.abs(heads - leg.track.at)));
+    const paced = goal + (leg.track.p - goal) * left, need = Math.max(0, Math.abs(goal - leg.p) - Math.abs(goal - paced));
+    // slower within a few percent of either end, where the wash's look comes up over the plain print
+    const ease = .3 + .7 * smooth(0, .1, Math.min(leg.p, 1 - leg.p));
+    leg.p = toward(leg.p, goal, Math.min(dt / LEG_FAST, Math.max(dt / LEG_SLOW, need)) * ease);
+  }
   const { p } = leg, { ux, uy, k } = legAt(p);
   sim.playSides(leg.x.side, ux, leg.y.side, uy, k, p);
-  if (bridging) bridging.bridge.draw(T_TOTAL * (bridging.from === leg.x.scene ? p : 1 - p));
   // the live stage under the canvas: the end the leg is nearer, or the scene a print is being taken of
   const stand = chasing ?? (p >= .5 || leg.x.scene == null ? leg.y.scene : leg.x.scene);
   if (stand !== leg.on && stand !== SHARE) { sceneClasses(stand); leg.on = stand; }

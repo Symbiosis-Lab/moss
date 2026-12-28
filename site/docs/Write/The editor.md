@@ -10,7 +10,7 @@ goes_on_to: ["[[Page properties]]"]
 cover: false
 ---
 
-Open a page and type. The preview follows, and what you write is saved as a [[Markdown]] file in your folder.
+Write beside the preview to see how your page looks as you type. moss saves each page as a [[Markdown]] file in your folder.
 
 <noscript><img width="760" height="420" loading="lazy" src="../../assets/guides/editor-ui-source.png" alt="Open the moss editor demo"></noscript>
 
@@ -26,7 +26,7 @@ On a blank line, click **+** in the left margin. Choose **Page or folder**, type
 
 Double-click a word and press **Bold** in the bar at the bottom.
 
-The other buttons work the same way, on any words you select. **Comment** leaves a note that isn't published.
+Select text to format it. **Comment** adds a private note.
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
@@ -36,21 +36,23 @@ Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Dang
 
 Click the site's name at the top to open your folder's file tree, then click a page to open it.<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
 
-Click the page with a plus, at the top right, to add a page beside the one you're on. Open the arrow beside it and choose **New Folder** to add a section.
+Click the page with a plus at the top right to add a page. Choose **New Folder** from the arrow menu to add a section.
 
-To start the same kind of page each time, use a [[Templates|template]].
+Reuse a page with a [[Templates|template]].
 
 ## Title and settings
 
-The big title is the page's name. Change it, and every link to the page follows. To show a different title on the site, add a **Title** chip.
+Renaming the page updates its links. Use **Title** to change only the title readers see.
 
 The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one.
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Open a version to read it, and press **Restore** to bring it back. [▶](#scene=versions) To keep the page as it is now, press **Save a version**, name it if you like, and press **Save**.
+Right-click a page, folder or site name and choose **Versions…**. Open a version to read it. Press **Restore** to bring it back. [▶](#scene=versions)
 
-moss also saves a version each time you publish, and before a restore, so you can undo it.
+To keep the current version, press **Save a version**, give it a name if you like and press **Save**.
+
+moss saves a version each time you publish and before each restore, so you can undo a restore.
 
 ## Shortcuts
 

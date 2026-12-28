@@ -11,9 +11,10 @@
   --moss-font-heading: var(--docs-serif);
   --moss-font-heading-weight: 400;
   --moss-content-width: 72ch;
-  /* The header and the returning bar stand on the docs frame, and draw no line of their own: the title's rule is the page's line. */
+  /* The header stands on the docs frame. Its line, and every panel it opens, reach the mark and the last button, which hang outside it. */
   --moss-nav-width: calc(var(--docs-frame) + 2 * var(--moss-container-padding));
-  --moss-header-rule: transparent;
+  --moss-nav-hang-start: .3rem;
+  --moss-nav-hang-end: .5rem;
   /* The book's heavy rule: above tables, the steps, the contents and the end of a page; under a title. */
   --docs-rule: 2px solid var(--moss-color-text);
   --docs-hairline: 1px solid var(--moss-border-light);
@@ -27,12 +28,12 @@
   --docs-label-size: .8125rem;
 }
 
-/* From here the text starts on the second of the front page's four step columns, and Builds on and Goes on to hang in the first. */
+/* Reserve the left margin for labels. */
 @media (min-width: 900px) {
   :root { --docs-side: calc(25% + .5rem); --docs-label: calc(25% - 1.5rem); --docs-hang: inline-start; }
 }
 
-/* English pages read as a book: serif prose at 20px on a 31-em measure. The Chinese pages keep moss's sans until they are rewritten. */
+
 :root:lang(en) {
   --moss-reading-size-base: 1.25rem;
   --moss-read-leading: 1.6;
@@ -43,8 +44,15 @@
 }
 /* The serif has regular and bold and nothing between, so moss's 480 would print a button's name as plain text. */
 :root:lang(en) main article { font-family: var(--docs-serif); --moss-font-weight-strong: 700; }
-/* About 31 characters a line, so a margin note still fits beside the text. */
+
 :root:lang(zh) { --docs-measure: 37.5rem; }
+@media (min-width: 900px) {
+  :root:has(body[data-path*="/docs/"]:not([data-path$="/docs/"])) {
+    --docs-frame: 1184px;
+    --docs-measure: 40rem;
+    &:lang(en) { --moss-reading-size-base: 1.1875rem; }
+  }
+}
 /* Mono runs large beside the serif's small x-height. */
 :root:lang(en) article :not(pre) > code { font-size: .8em; }
 
@@ -69,8 +77,8 @@
 h1, h2, h3 { font-family: var(--moss-font-heading); letter-spacing: -.01em; text-wrap: balance; }
 header { padding-block-end: 0; }
 /* The mark's and the last button's own empty margins hang outside, so what is seen stands on the frame's edges. */
-.site-logo { margin-inline-start: -.24em; }
-.nav-icons { margin-inline-end: -.5rem; }
+.site-logo { margin-inline-start: calc(-1 * var(--moss-nav-hang-start)); }
+.nav-icons { margin-inline-end: calc(-1 * var(--moss-nav-hang-end)); }
 .site-name { font-weight: 600; letter-spacing: -.01em; }
 /* The page's theme, not the OS setting, picks the mark: a reader can choose a theme against their OS. */
 [data-theme="dark"] .site-logo { content: url("/assets/brand/logo-dark.svg"); }
@@ -78,17 +86,21 @@ html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Mos
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
-/* The docs footer puts reader help at the start and the studio at the end.
-   The mark stays separate, and the subscribe prompt stays on other pages. */
+/* The links are the footer's last line, so moss sets its mark on it; the docs footer puts reader help at the start
+   and the studio at the end, either side of the mark. The subscribe prompt, above them, stays on other pages. */
 body[data-path*="/docs/"] footer.container {
   max-inline-size: var(--moss-nav-width);
-  flex-direction: column; align-items: center; text-align: center;
-  & > p { order: 1; margin: 0; font-size: var(--docs-label-size); }
+  & > p { display: contents; font-size: var(--docs-label-size); }
+  & .docs-footer-utility { grid-column: 1; }
+  & .docs-footer-studio { grid-column: 3; }
   & > .moss-subscribe { display: none; }
+  /* Both groups are short, so from 48rem the mark stands in the middle of the footer; on a phone the studio needs more than half the row, so the mark takes the middle of what is left. */
+  grid-template-columns: auto 1fr auto;
+  @media (width < 23rem) { column-gap: .5rem; }
+  @media (width >= 48rem) { grid-template-columns: 1fr auto 1fr; }
 }
 footer.container .docs-footer-links,
 footer.container :is(.docs-footer-utility, .docs-footer-studio) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
-body[data-path*="/docs/"] footer.container > .docs-footer-links { align-self: stretch; justify-content: space-between; text-align: start; }
 footer.container .docs-footer-studio { margin-inline-start: auto; justify-content: flex-end; align-items: center; }
 /* -2.4px centres the icon on the text beside it in Chromium and WebKit (scripts/check-docs-footer-icon.mjs measures it).
    The ::after makes the target 24px without making the line taller. */
@@ -252,36 +264,67 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
   }
 }
 
-/* Docs front page: the title, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
 body[data-path$="/docs/"] {
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
   & main > article.container { max-inline-size: calc(var(--docs-frame) + 2 * var(--moss-container-padding)); }
   & .moss-folder-title { margin-block-start: clamp(1.5rem, 5vw, 4rem); font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
 
-  /* These links are running prose, so moss can preview them. The contents below still use the card grid. */
   & .docs-start-steps {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1.5rem 2rem; margin-block: 3rem; padding-block-start: 1.375rem; border-block-start: var(--docs-rule);
-    & > .docs-start-step { font-size: 1.0625rem; line-height: 1.55; color: var(--moss-color-muted); }
-    & p { margin: 0; }
-    & a { text-decoration-color: var(--moss-border-medium); }
-    & h3 { margin: 0 0 .35em; font-size: 1.375rem; line-height: 1.25; }
-    /* Each step's heading starts with its number; floated, the number's end margin leaves the name no room beside it, so the name drops to the next line. */
-    & h3::first-letter { float: left; margin-inline-end: 100%; margin-block-end: .25rem; color: var(--moss-color-accent); font-size: 1.55em; line-height: 1; font-variant-numeric: oldstyle-nums; }
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2rem clamp(1.25rem, 2.5vw, 2.25rem);
+    margin-block: 3rem;
+    & .docs-start-step {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      row-gap: .625rem;
+      border-block-start: var(--docs-rule);
+      padding-block-start: 1rem;
+      font-size: 1.0625rem;
+      line-height: 1.45;
+    }
+    & h3 { margin: 0; font-size: 1.375rem; line-height: 1.25; }
+    & h3::first-letter {
+      float: left;
+      margin-inline-end: 100%;
+      margin-block-end: .25rem;
+      color: var(--moss-color-accent);
+      font-size: 1.55em;
+      line-height: 1;
+    }
+    & p { margin: 0; color: var(--moss-color-muted); }
+    & p a { text-decoration-color: var(--moss-border-medium); }
+    & ul, & li { margin: 0; padding: 0; list-style: none; }
+    & ul {
+      margin-block-start: .375rem;
+      padding-block-start: .5rem;
+      border-block-start: var(--docs-hairline);
+      font: 400 1rem/1.4 var(--moss-font-body);
+    }
+    & li a {
+      display: block;
+      padding-block: .5rem;
+      color: var(--moss-color-accent);
+      text-decoration: none;
+    }
+    & li a:is(:hover, :focus-visible) { text-decoration: underline; }
+    & li a:active { opacity: .65; }
   }
-  @media (max-width: 899.98px) { & .docs-start-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 479.98px) { & .docs-start-steps { grid-template-columns: minmax(0, 1fr); } }
-
-  & article > h2 { margin-block: 3rem 0; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: var(--docs-part-size); line-height: 1.05; letter-spacing: -.02em; }
-  & article > h2 + .moss-grid[data-columns="2"] {
-    gap: 0 4rem; margin-block: 0; padding-block-start: .375rem;
-    & > .moss-grid-card { border: 0; background: none; }
-    & > .moss-grid-card > h3 { margin: 0; padding-block: 1.25rem .25rem; font-size: 1.5rem; line-height: 1.2; }
-    & .moss-cards-container { margin: 0; padding-block-end: .875rem; }
+  @media (pointer: coarse) {
+    & .docs-start-step li a { min-block-size: 44px; }
   }
-  @media (max-width: 899.98px) {
-    & article > h2 + .moss-grid[data-columns="2"] { --moss-grid-ratio: minmax(0, 1fr); }
+  @media (max-width: 980px) {
+    & .docs-start-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 540px) {
+    & .docs-start-steps {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.5rem;
+      & .docs-start-step { padding-inline-start: 2.5rem; }
+      & h3::first-letter { margin: 0 0 0 -2.5rem; }
+    }
   }
 
   /* The downloads. script.js puts the reader's own system first and filled, and marks the other systems' notes away. */
@@ -315,7 +358,6 @@ body[data-path$="/docs/"] {
       & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
       & p[data-away] { display: block; visibility: hidden; }
     }
-    & article > h2 + .moss-grid[data-columns="2"] > .moss-grid-card > h3 { font-size: 1.625rem; }
   }
 }
 

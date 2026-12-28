@@ -11,33 +11,33 @@ goes_on_to: ["[[Your records]]"]
 cover: false
 ---
 
-Sharing your site folder means sharing the whole working site, including its drafts, settings and reader records. A cloud drive keeps that folder in sync, whether you work with someone else or switch between two computers of your own.
+A shared cloud folder lets two people edit the same site or one person work on two computers. It includes drafts, settings and reader records.
 
 ## Share the folder
 
 1. Close the site in moss and move its folder into your drive. If it's in one already, leave it there.
-2. At the drive, share the folder with the other person and let them edit. For a second computer of your own, sign in to the drive there instead.
+2. Invite the other person by name and give them edit access. On a second computer of your own, sign in to the same drive.
 
-   Share it only with people who may publish your site. Anyone who can open the folder, even just to view it, can publish, email your subscribers, and read your drafts and what readers sent you. So invite people by name, and never make a link that opens for anyone. A copy someone keeps still works after you stop sharing.
+   Never share the folder through a public link. Even someone with view access can publish, email subscribers and read drafts and reader submissions. A copy they keep still works after you stop sharing.
 3. On the other computer, press **Open folder** in moss and choose the folder in the drive. If moss asks whether to trust it, press **Trust**, or the site's plugins stay off.
 
-A change reaches the other computer when the drive has carried it there, and your readers when one of you publishes. For channels such as Mastodon, each of you signs in on your own computer.
+Wait for the drive to sync before you publish. Sign in to [[Channels]] separately on each computer.
 
 ## Publish
 
-**Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> puts the whole folder online, also what the other person is still writing. To hold a page back, press **+** above it and add **Draft**.
+**Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> includes changes by both writers, even unfinished work. To hold a page back, press **+** above it and add **Draft**.
 
-If the other person published something that hasn't reached your computer, moss publishes nothing and tells you when the other copy was published. Wait until the drive has finished, then publish again. This check is available on moss hosting. On another host, let the drive finish before you publish.
+moss hosting blocks a publish if your copy is behind. Wait for the drive to sync, then publish again. Other hosts skip this check.
 
 ## When you both change a page
 
-If the page is open in moss when the other change arrives, moss adds it to your text. Where you both changed the same lines, yours stay. Right-click the page and choose **Versions…** to get theirs.
+If the page is open, moss merges incoming edits. Where both of you edited the same lines, moss keeps yours. Right-click the page and choose **Versions…** to see theirs.
 
-If you both changed it before the drive could pass anything on, because one of you was offline, the drive may leave two files: `About`, and another such as `About 2` or `About (conflicted copy)`. Both are now pages of your site. Copy what you need from the second into the first, then delete the second.
+If your drive creates a second file such as `About (conflicted copy)`, both files become pages. Merge the changes before deleting the extra file.
 
 ## When files haven't arrived
 
-While the drive is sending the site, moss shows how many files have come, and opens it when the pages are there. It doesn't publish while a page is still missing. If it says the drive isn't sending files, quit the drive's app and open it again.
+moss shows how many files have arrived and waits for all pages before publishing. If the drive stops sending files, quit and reopen its app.
 
 ## Choose a drive
 
@@ -52,9 +52,6 @@ These are tested on a Mac. Have the drive keep the folder's files on each comput
 </ul>
 <!-- /providers -->
 
-
 Details: [[Data files]]
 
 Yours isn't here? [Tell us which drive you use](https://www.symbiosis-lab.org/services/help/).
-
-A shared cloud folder is for people who may edit and publish the site. Guest submissions without that access are still in development.

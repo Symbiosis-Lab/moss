@@ -1,4 +1,5 @@
 ---
+draft: true
 title: Bookings
 url: bookings
 translationKey: docs-bookings

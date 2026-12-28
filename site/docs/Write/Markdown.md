@@ -10,7 +10,7 @@ goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
 cover: false
 ---
 
-A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text, such as Obsidian, can open the file.
+Markdown keeps formatting in a plain text file. [[The editor]] adds symbols for headings, lists and links as you write. You can edit the same file in [[Other editors|another editor]].
 
 ```markdown
 ## A heading
@@ -21,7 +21,7 @@ Some **bold** words, some *italic* ones, and a [link](https://example.org).
 > a quote
 ```
 
-Double-click a word and press **Bold**: the stars appear around it.
+Double-click a word and press **Bold** to put two stars on each side.
 
 A blank line starts a new paragraph. The [Markdown Guide](https://www.markdownguide.org/basic-syntax/) has the other symbols.
 
@@ -36,12 +36,12 @@ A blank line starts a new paragraph. The [Markdown Guide](https://www.markdowngu
 
 Put a source or an aside in a footnote when most readers can skip it. Type `[^1]` where it belongs, and `[^1]: Your words.` on a line of its own.[^names]
 
-The note stands in the margin beside its line. Where there is no room for it, as on a phone, it opens when you press the number.
+Footnotes appear in the margin. On narrow screens, tap the number to read the note.
 
 [^names]: A word works as well as a number, as in `[^harbour]`. Readers see numbers either way, in the order the notes come, so you can add one in the middle and leave the rest.
 
 ## Write in Obsidian
 
-See [[Other editors#Write in Obsidian|how to write in Obsidian]].
+[[Other editors#Write in Obsidian|Open your vault in moss]].
 
 Details: [[Writing syntax]]

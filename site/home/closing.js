@@ -17,6 +17,15 @@
     const icon = { macos: 'apple.svg', windows: 'windows.svg', linux: 'linux.svg' };
 
     if (downloads) {
+      const os = navigator.userAgentData?.platform || navigator.platform || '';
+      const platform = /iphone|ipad|android/i.test(navigator.userAgent) ? null
+        : /^win/i.test(os) ? 'windows' : /linux/i.test(os) ? 'linux' : /mac/i.test(os) ? 'macos' : null;
+      const preferred = downloads.querySelector('a[data-platform="' + platform + '"]');
+      if (preferred) {
+        downloads.querySelector('[data-role="primary"]').dataset.role = 'secondary';
+        preferred.dataset.role = 'primary';
+        downloads.prepend(preferred.closest('.download-choice'));
+      }
       for (const link of downloads.querySelectorAll('[data-platform]')) {
         const platform = link.dataset.platform;
         const img = document.createElement('img');
@@ -27,12 +36,9 @@
       }
     }
 
-    const commands = document.querySelector('#commands');
     // The messages are in the markup; this only shows the one that applies.
     const say = (which) => document.querySelectorAll('#copy-status [data-status]').forEach((m) => { m.hidden = m.dataset.status !== which; });
-    const selectCommand = (button) => {
-      const code = button.closest('.command')?.querySelector('code');
-      if (!code) return;
+    const selectCommand = (code) => {
       const selection = window.getSelection();
       const range = document.createRange();
       range.selectNodeContents(code);
@@ -41,7 +47,8 @@
       code.scrollIntoView({ block: 'nearest' });
     };
     const copy = async (button) => {
-      const value = button.dataset.copy || '';
+      const code = button.closest('.command').querySelector('code');
+      const value = code.textContent;
       let copied = false;
       try {
         if (navigator.clipboard?.writeText) {
@@ -50,7 +57,7 @@
         }
       } catch (_) {}
       if (!copied) {
-        selectCommand(button);
+        selectCommand(code);
         try { copied = document.execCommand('copy') === true; } catch (_) {}
       }
       if (copied) {
@@ -61,13 +68,12 @@
           say(null);
         }, 1600);
       } else {
-        selectCommand(button);
+        selectCommand(code);
         say('selected');
       }
     };
-    commands?.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-copy]');
-      if (button) copy(button);
+    document.querySelectorAll('.command [data-copy]').forEach((button) => {
+      button.addEventListener('click', () => copy(button));
     });
 
     // The sign-up itself is moss's subscribe form (home/subscribe.js); the
@@ -89,23 +95,24 @@
       }, true);
     }
 
-    document.addEventListener('click', (event) => {
-      if (!event.target.closest?.('a[href="#downloads"]')) return;
-      event.preventDefault();
-      const downloads = document.querySelector('#downloads');
-      downloads?.scrollIntoView({ behavior: 'auto', block: 'center' });
-      window.mossLanding?.openSignup();
-      const started = performance.now();
-      // The buttons live inside the staged closing scene, so they take the pointer only once it
-      // has settled: the focus waits for the scene, not for the scroll.
-      const focusDownload = () => {
-        const state = window.__state?.();
-        const first = downloads?.querySelector('a');
-        if (first && !first.closest('[inert]') && state?.shown === 4 && !state.running) first.focus({ preventScroll: true });
-        else if (performance.now() - started < 10000) setTimeout(focusDownload, 50);
-      };
-      focusDownload();
-      if ('onscrollend' in window) addEventListener('scrollend', focusDownload, { once: true });
+    document.querySelectorAll('a[href="#downloads"]').forEach((link) => {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        const downloads = document.querySelector('#downloads');
+        downloads?.scrollIntoView({ behavior: 'auto', block: 'center' });
+        window.mossLanding?.openSignup();
+        const started = performance.now();
+        // The buttons live inside the staged closing scene, so they take the pointer only once it
+        // has settled: the focus waits for the scene, not for the scroll.
+        const focusDownload = () => {
+          const state = window.__state?.();
+          const first = downloads?.querySelector('a');
+          if (first && !first.closest('[inert]') && state?.shown === 4 && !state.running) first.focus({ preventScroll: true });
+          else if (performance.now() - started < 10000) setTimeout(focusDownload, 50);
+        };
+        focusDownload();
+        if ('onscrollend' in window) addEventListener('scrollend', focusDownload, { once: true });
+      });
     });
   });
 })();

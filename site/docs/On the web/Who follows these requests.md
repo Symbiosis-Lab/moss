@@ -9,7 +9,7 @@ builds_on:
   - "[[AI and search engines]]"
 ---
 
-Each switch under **Search & AI** publishes a request with your site, and each company decides whether to follow it. This is what each company says it does, or what others have reported.
+Some crawlers ignore your **Search & AI** settings. Check each company’s policy below.
 
 | Company | Search engines | AI answers | AI training |
 |---|---|---|---|
@@ -24,8 +24,8 @@ Each switch under **Search & AI** publishes a request with your site, and each c
 | [Common Crawl](https://commoncrawl.org/faq) | | | Follows |
 | ByteDance | | | [Reported ignoring it](https://arxiv.org/abs/2505.21733) |
 
-The links go to what each company says, or to the report. Read 2 and 3 December 2026. A blank means moss doesn't ask that company, or we found no answer from it.
+Sources checked December 2–3, 2026. A blank means moss sends no request or the company gave no clear answer.
 
-The AI answers inside [Google's](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) and [Bing's](https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a) own search follow the **Search engines** switch. Google also lets you turn off its AI answers alone, [in Search Console](https://developers.google.com/crawling/docs/google-extended). Gemini takes one request for answers and training together, so turning off either switch covers both.
+AI answers in [Google's](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) and [Bing's](https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a) search results follow the **Search engines** switch. Google also lets you exclude your pages from AI answers alone [in Search Console](https://developers.google.com/crawling/docs/google-extended). Gemini uses one request for AI answers and training. Turning off either asks Gemini to skip both.
 
 Details: [[Configuration]]

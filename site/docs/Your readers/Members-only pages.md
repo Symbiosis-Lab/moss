@@ -10,24 +10,24 @@ builds_on:
   - "[[Page properties]]"
 ---
 
-Make a page for [[Subscribers|subscribers]] on a site you publish with [[Hosting|moss hosting]]. Signed-in subscribers read the full page at the same address. Everyone else sees the public preview.
+On [[Hosting|moss hosting]], you can reserve a page for signed-in [[Subscribers|subscribers]]. Everyone else sees a preview.
 
 ## Make a page members-only
 
-Open the page in the moss editor. Press **+** at the end of its properties, search for **members**, and choose **subscribers**. Publish your changes.
+In the editor, press **+** after the page properties. Set **members** to **subscribers** and publish.
 
-To open the full page to everyone, choose **public** in that same property and publish again. If the page is already online and restricted, moss asks you to confirm.
+To share the full page with everyone, choose **public** and publish again. moss asks you to confirm before lifting an existing restriction online.
 
 ## Leave a public opening
 
-Without a public opening, visitors see the title, description and cover, but none of the body. To let everyone read the beginning, follow the [[Writing syntax#Members-only: a public opening|public preview instructions]].
+By default, visitors see only the title, description and cover. You can [[Writing syntax#Members-only: a public opening|show the opening paragraphs]] too.
 
 Pictures, audio and video are still public to anyone with their links.
 
 ## How readers get in
 
-Readers can subscribe or sign in from the page. The link in their email brings them back to the same address. If they unsubscribe, they lose access to the full page.
+Readers subscribe or sign in on the page. Their email link returns them there. Unsubscribing ends access to the full page.
 
 ## On a different host
 
-If you choose another host in moss, such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on moss hosting still works with members-only pages.
+Other hosts serve only the public preview, even to subscribers. A custom domain on moss hosting supports the full page.

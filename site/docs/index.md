@@ -26,62 +26,52 @@ Or paste this into your AI agent.
 ::: {.docs-start-step}
 ### 1 Make a folder
 
-[[Bringing a site in|Import from an existing site]], [[Starter folders|start from a starter folder]], or [[Start from scratch|simply start writing]].
+[[Start from scratch|Open an empty folder]] in moss.
+
+- [[How moss works]]
+- [[Starter folders]]
+- [[Bringing a site in]]
+- [[Folders and pages]]
 :::
 
 ::: {.docs-start-step}
 ### 2 Write
 
-Write in [[Markdown]], or [[The editor#Write|plain text]], with [[Other editors|any editor]]. [[Page blocks#Add a block|Insert sections]] with <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
+[[The editor|Write beside the preview]].
+
+- [[Markdown]]
+- [[Links and embeds]]
+- [[Media and files]]
+- [[Page blocks]]
 :::
 
 ::: {.docs-start-step}
 ### 3 Publish
 
-Press [[Hosting#Put your site online|Publish]], sign in by email, and choose a name for your site. Get [[Address|your own domain]] if you want one.
+Press [[Hosting|Publish]] and choose an address.
+
+- [[Address]]
+- [[Search on your site]]
+- [[AI and search engines]]
 :::
 
 ::: {.docs-start-step}
-### 4 Your readers
+### 4 Audiences
 
-Turn on [[Subscribers]] for email newsletters, and add [[Channels]] to send posts to the networks you’re on.
+Send a [[Subscribers|newsletter]] or [[Channels|post to social networks]].
+
+- [[Comments]]
+- [[Forms]]
+- [[Analytics]]
+:::
+
+::: {.docs-start-step}
+### 5 Customize
+
+[[Build with an AI agent]] or edit the files yourself.
+
+- [[Themes]]
+- [[Plugins]]
+- [[Templates]]
 :::
 ::::
-
-## Publishing
-
-:::grid 2
-### Your folder
-
-![[Your folder/]]
-
-### Write
-
-![[Write/]]
-
-+++
-
-### On the web
-
-![[On the web/]]
-
-### Your readers
-
-![[Your readers/]]
-
-### Data and privacy
-
-![[Data and privacy/]]
-:::
-
-## Building
-
-:::grid 2
-### Make it yours
-
-![[Make it yours/]]
-:::
-
-Sites made for you: [symbiosis-lab.org →](https://symbiosis-lab.org)
-
-[[Help]]

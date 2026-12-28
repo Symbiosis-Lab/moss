@@ -13,17 +13,15 @@ goes_on_to:
 cover: false
 ---
 
-Readers sign up on your site, and you email them posts.
+Readers can subscribe to your posts by email, even if you use another [[Hosting|host]].
 
 ## Start a list
 
-Press **+** at the foot of the channel bar, on the right of the window, then **Email Newsletter**. An envelope joins the bar.
-
-Once you publish, every page has a subscribe box at its foot, and everyone who signs up gets an email with a link to confirm. You can use moss hosting for subscriptions even if you choose another [[Hosting|host]] (see [[Command line]]).
+Press **+** at the bottom of the channel bar, then **Email Newsletter**. Publish to add a subscribe box to every page. Readers confirm by email.
 
 ## Add readers you already have
 
-Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, then **Subscribers**, then **+ Add**. Paste the addresses of people who asked to hear from you, up to 500 a week.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, then **Subscribers**, then **+ Add**. Paste up to 500 addresses a week, one per line. Add only people who asked to subscribe.
 
 <figure class="app-shot">
 <img class="on-light" src="/assets/app/subscribers-add.en.light.png" width="1144" height="512" loading="lazy" alt="The box that + Add opens: Emails, one per line, with three addresses in it, and the buttons Cancel and Add.">
@@ -32,9 +30,11 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 
 ## Write a welcome email
 
-In the editor, open the site’s home page. Click the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right, and title the new page `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
+Open your home page in the editor. Click the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> at the top right. Title the page `welcome-email` and write your letter.
 
-After your next publish, everyone who confirms gets it, once. Without it, they get one line that says they're subscribed. Readers you add yourself don't get it, and it's never a page on your site.
+Press **+** after the page properties, type `subject` and choose **New setting “subject”**. Choose text and enter the subject.
+
+After you publish, new subscribers receive the letter once when they confirm. Without a letter, they get a short confirmation. Readers you add manually skip it. The letter stays off your site.
 
 On a site in [[Sites in several languages|several languages]], write one in each language's folder too.
 
@@ -42,13 +42,13 @@ On a site in [[Sites in several languages|several languages]], write one in each
 
 Open the post in the preview, press the envelope <img class="app-ico on-light" src="/assets/app/ico-email.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-email.dark.png" alt="" width="26" height="26"> in the channel bar, then **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">.
 
-When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it.
+When the post is online, press **Review email** and write a **Subject**. Use **Send test** for a copy, **Send →** to review recipients and **Send now →** to send.
 
-Replies come to the email you sign in with. To change that, set **Reply-to**: press the gear, then **Subscribers**.
+Replies go to your sign-in address. To change the reply address, press the gear and open **Subscribers** › **Reply-to**.
 
 ## Change the newsletter service
 
-Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list.
+Your list stays in your folder when you change services.
 
 <!-- providers:newsletter -->
 <ul class="providers">
@@ -63,16 +63,16 @@ Your list is kept in your folder. The service only sends the mail, so you can ch
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
+[Request a service](https://www.symbiosis-lab.org/services/help/).
 
-Press the gear, then **Subscribers**, and pick one under **Newsletter service**. Services in preview are listed when [[Preview features]] is on.
+Press the gear and open **Subscribers** › **Newsletter service**. Turn on [[Preview features]] to see services in preview.
 
 ## Take your list with you
 
-Press the gear, then **Subscribers**, then **Export CSV**. The file opens as a spreadsheet, with everyone's address and status.
+Choose **Settings › Subscribers › Export CSV** for addresses and subscription status.
 
 ## Readers without email
 
-Press the gear, then **Site**, and turn on **RSS feed**. A link at the foot of your pages lets people follow your site in a feed reader.
+Press the gear and open **Site**. Turn on **RSS feed** to add a link for feed readers to your footer.
 
 Details: [[Data files]], [[Configuration]]

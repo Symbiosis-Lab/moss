@@ -9,23 +9,25 @@ builds_on:
   - "[[How moss works]]"
 ---
 
-On a site published with moss, your readers leave visits, sign-ups, answers to forms and comments. moss copies them all into your folder.
+Visits, subscribers, form responses and comments come back into your folder from moss hosting.
 
 ## When they arrive
 
-moss brings in what's new when you open the folder and each time you publish. Opening **Analytics** or **Subscribers** in settings brings in that list.
+moss updates your records when you open the folder or publish. Opening **Analytics** or **Subscribers** in Settings refreshes that list.
 
 ## Open them
 
 In moss
 : Settings (the gear) › Subscribers › Export CSV
 
-The file opens as a spreadsheet. The rest is in your folder, in `.moss/data`, and the answers to each form are a spreadsheet in `forms` there. Your computer may hide `.moss`: on a Mac, press ⇧⌘. in Finder to show it. [[Data files]] lists every file.
+Open the subscriber list in a spreadsheet. Find other records in `.moss/data` and a spreadsheet for each subscription form in `.moss/data/forms`.
+
+If Finder hides `.moss`, press ⇧⌘. to show it. [[Data files]] lists every file.
 
 ## Keep the folder private
 
-These files hold your readers' names and email addresses. moss never publishes them and keeps them out of git, but a folder in iCloud or Google Drive carries them along: anyone you share it with can read them.
+Reader records include names and email addresses. moss excludes them from your site and Git. Anyone with access to a [[Working together|shared folder]] can read them.
 
-[[Privacy]] says what moss keeps on its own server.
+[Symbiosis Lab’s service privacy policy](https://www.symbiosis-lab.org/services/privacy/)
 
 Details: [[Data files]]

@@ -10,21 +10,21 @@ goes_on_to: ["[[Links and embeds]]"]
 cover: false
 ---
 
-A page with a start is an event: a concert, a talk, an exhibition. It shows when and where, not the day you posted it. Readers can add it to their calendar until it's over.
+An event page tells readers when to attend, even if you publish it months in advance. Readers can add the event to their calendars until it ends.
 
 ## Make a page an event
 
-Press **+** at the end of the page's properties, choose **Start**, and set the day and time. For a whole day, leave the time empty.
+Press **+** after the page properties and choose **Start**. Set the date and time, or leave the time blank for an all-day event. The event date replaces the publication date on the page.
 
-Then add what your readers need, from the same **+**:
+Use **+** for other details.
 
 - **Location**: where it is.
 - **End**: the time it ends, or an exhibition's last day.
-- **Timezone**: for an event with a time, so it's right in calendars elsewhere. Type it like this: `Europe/Paris`.
-- **Tickets** and **Online**: the links to book and to watch. The ticket link goes when it's over.
+- **Timezone** sets the local time for readers’ calendars. Enter a zone such as `Europe/Paris`.
+- **Tickets** and **Online** link to booking and streaming. The ticket link disappears when the event ends.
 - **Status**: cancelled, postponed, moved online or rescheduled. With a new day, change **Start** too.
 
-Making many? Save one as a [[Templates|template]] first, without a **Start**.
+For recurring events, save a [[Templates|template]] without a **Start** date.
 
 Details: [[Page properties reference#Events|Page properties reference]]
 

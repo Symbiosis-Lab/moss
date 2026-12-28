@@ -13,27 +13,33 @@ goes_on_to:
 cover: false
 ---
 
+moss hosts your site by default. You can also publish to your own server or another host.
+
 ## Put your site online
 
-Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
-
-The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
+Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> at the bottom right. Press **Publish** again to post changes.
 
 ## moss hosting
 
-This is moss hosting, the default: your site goes there unless you choose another host. To use your own domain on it, see [[Address]].
+The first time you publish, follow the sign-in link in your email and choose a site address. You can [[Address|use your own domain]].
 
 ## Your own server
 
-You don't need a moss hosting account for this. On your first **Publish**, choose **Publish to your own server instead**. Enter the SSH login and the full path to the folder your web server serves, for example `deploy@example.org:/var/www/studio`. Check the site address. If asked, confirm the server fingerprint with your host before trusting it. **Connect** adds this computer’s publishing key to the server.
+On your first **Publish**, choose **Publish to your own server instead**. No moss hosting account is required.
+
+Enter your SSH login and the full path to your web root, for example `deploy@example.org:/var/www/studio`.
+
+Check the site address. If asked, confirm the server fingerprint with your host before trusting it. **Connect** adds this computer’s publishing key to the server.
 
 ### Hand the site to a client
 
-Include `.moss/config.toml` with the site files and theme. It keeps the destination. Review private drafts, history and reader data before sharing. On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
+Review private drafts, history and reader data before sharing. Include the site files, theme and `.moss/config.toml`, which stores the destination.
+
+On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
 
 ## Other hosts
 
-Your pages stay in the folder. Before switching, check what the new host supports.
+Check that the host supports the services you use.
 
 <!-- providers:hosting -->
 <ul class="providers">
@@ -52,15 +58,15 @@ Your pages stay in the folder. Before switching, check what the new host support
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
+[Request a host](https://www.symbiosis-lab.org/services/help/).
 
 Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on [[Preview features]].
 
-For a host with its own upload API, a developer can add a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
+For hosts with an upload API, you can write a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
 
-Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss hosting, [ask us](https://www.symbiosis-lab.org/services/help/).
+Your next **Publish** goes to the new host. The old host keeps its last copy until you delete it. For moss hosting, [ask us to remove it](https://www.symbiosis-lab.org/services/help/).
 
-A new host gives your site a new address, unless you use [[Address|your own domain]].
+Keep the same address by using [[Address|your own domain]].
 
 Choose [[Subscribers|newsletter delivery]], [[Forms]], [[Comments]] and [[Analytics|visit counts]] separately. Some services need their own sign-in. [[Members-only pages]] need a host that checks access before serving the page.
 

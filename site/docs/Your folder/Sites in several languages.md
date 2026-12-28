@@ -9,7 +9,7 @@ goes_on_to: ["[[Page properties]]", "[[Subscribers]]"]
 translationKey: docs-multilingual
 ---
 
-Your first language is at the top of your folder. Each other one has a folder of its own, with its own menu and addresses. moss adds a language switch to every page once the site has a second language.
+Readers can switch languages on any page. Keep your main language at the top level of the site and give each other language a folder.
 
 ## Add a language
 
@@ -23,10 +23,12 @@ Name the folder with the language's code, such as `fr`, `ja` or `zh-hans`, and c
 In moss
 : The arrow beside the new-page button › 简体中文 version of this page
 
-Open the page first. The menu has a row for each language the page doesn't have yet, and makes the new page in the right place, linked to the first. If both pages exist already, give them the same **Translation Key** chip.
+Open the original and select a language. moss creates a linked page in that language’s folder. To link existing pages, give them the same **Translation Key**.
 
 ## What readers see
 
-On a page with no translation, the switch goes to the other language's home page. A page named `footer` at the top of your folder is the footer everywhere; one at the top of a language's folder replaces it there. The words moss itself adds come in English, German, Simplified Chinese and Traditional Chinese.
+If a translation is missing, the switch opens that language’s home page. A page named `footer` in the top folder supplies the footer for every language. To translate it, add a `footer` page to the language folder.
+
+moss provides interface text in English, German, Simplified Chinese and Traditional Chinese.
 
 Details: [[Folders and addresses]], [[Page properties reference]]

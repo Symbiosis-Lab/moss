@@ -8,8 +8,6 @@ description: "Your site keeps building after an update."
 builds_on: ["[[Themes]]"]
 ---
 
-Your site keeps building when you update moss. Now and then a new version renames something a theme uses, or a setting in your pages, and a site written for the older one needs bringing up to date.
+If a page looks different after an update, check whether moss renamed a setting or a theme selector.
 
-The app has no button for this yet. [[Command line|A command]] brings your pages up to date: it shows you the changes, and saves a version of your site before it makes them. For a theme, it lists the old names and what replaces them, and the renaming is done by hand. An AI agent can do both for you ([[Build with an AI agent]]).
-
-Details: [[Command line]]
+[[Build with an AI agent|Ask an agent]] to check your folder or use the [[Command line]]. moss can update your pages and list the old names in your theme. Edit the theme yourself or have the agent rename them.

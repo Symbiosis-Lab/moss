@@ -15,7 +15,7 @@ Visits, subscribers and form responses come back into the folder, so your writin
 
 ## Open a folder
 
-Right-click the folder in Finder and choose **Preview Website**. On Windows and Linux, open moss, press **Open folder** and choose the folder.
+On a Mac, right-click your folder in Finder and choose **Preview Website**. On Windows or Linux, choose **Open folder** in moss.
 
 <!-- capture (b): live launcher, Open folder. -->
 
@@ -23,7 +23,7 @@ Right-click the folder in Finder and choose **Preview Website**. On Windows and 
 
 ## The preview
 
-moss opens your site as readers will see it. The phone button at the top shows it at a phone's width, and **Edit page** (⌘E) opens the page in the editor.
+Check how the page will look to readers before you publish. Press the phone button to see the mobile layout.
 
 <!-- figure:preview-window -->
 <figure class="fan-out is-window" data-width>
@@ -36,15 +36,13 @@ moss opens your site as readers will see it. The phone button at the top shows i
 
 ## Write beside the preview
 
-Click the pencil to edit the page. As you type, the preview updates. Open another file from the folder at the top left and both sides switch to that page. [▶](#scene=write-and-preview)
+Press **Edit page** (⌘E). The preview updates as you type. Choose another file at the top left to switch both views. [▶](#scene=write-and-preview)
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
 
-Use the phone button to check the layout on a small screen. Drag the divider to the left edge to close the editor. Only you see these changes until you publish.
+Drag the divider to the left edge to close the editor. Changes stay local until you publish.
 
 ## The channel bar
-
-The icons at the right of the window are the channel bar.
 
 <!-- figure:channel-bar -->
 <figure class="fan-out is-bar" data-width>
@@ -55,7 +53,7 @@ The icons at the right of the window are the channel bar.
 </figure>
 <!-- /figure -->
 
-Beside an icon, a dot means it goes out with the next **Publish**, and a check means it is up to date.
+A dot marks a channel for the next **Publish**. A check means it’s up to date.
 
 ## What's in the folder
 
@@ -63,6 +61,6 @@ Beside an icon, a dot means it goes out with the next **Publish**, and a check m
 - You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
 - Save a page as a template to start new pages from it ([[Templates]]).
 - Pictures, films and other files go in the folder too ([[Media and files]]).
-- The look is kept apart from your pages ([[Themes]]).
+- [[Themes]] control the layout and appearance of your pages.
 
 Details: [[Folders and addresses]]
