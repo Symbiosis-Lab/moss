@@ -201,6 +201,20 @@ a[href^="#scene="] {
   opacity: 0.75;
 }
 
+/* While the scene loads the glyph gives way to moss's button spinner, at the glyph's size. */
+.moss-demo-marker__button--inline .moss-btn__spinner {
+  font-size: 0.6em;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] {
+  cursor: wait;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] .moss-demo-marker__glyph {
+  visibility: hidden;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] .moss-btn__spinner {
+  opacity: 1;
+}
+
 .moss-demo-marker__button--inline:focus-visible {
   outline: 2px solid var(--moss-color-ui-accent, var(--moss-color-accent));
   outline-offset: 2px;

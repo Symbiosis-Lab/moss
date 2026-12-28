@@ -16,12 +16,14 @@ import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
 import {
   FOOTER_END_SPACE_HIDDEN,
   FOOTER_END_SPACE_DEFAULT,
+  FOOTER_END_SPACE_CREDIT,
 } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
 const hiddenServeDir = buildScratchSite(FOOTER_END_SPACE_HIDDEN);
 const defaultServeDir = buildScratchSite(FOOTER_END_SPACE_DEFAULT);
+const creditServeDir = buildScratchSite(FOOTER_END_SPACE_CREDIT);
 
 export default defineGateConfig({
   gate: 'footer-end-space',
@@ -29,5 +31,6 @@ export default defineGateConfig({
   webServer: [
     { serveDir: hiddenServeDir, port: gatePort('footer-end-space:hidden') },
     { serveDir: defaultServeDir, port: gatePort('footer-end-space:default') },
+    { serveDir: creditServeDir, port: gatePort('footer-end-space:credit') },
   ],
 });

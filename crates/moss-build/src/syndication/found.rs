@@ -19,6 +19,8 @@ pub(super) enum Found {
     Absent,
     /// Anything else: a failed or unrecognised answer, or none.
     Unknown(String),
+    /// The channel has no `find_copy`: only the author can tell.
+    CannotLook,
 }
 
 /// Ask the channel's `find_copy` whether the copy of an uncertain send exists.
@@ -43,7 +45,7 @@ async fn answer(manager: &PluginManager, record: &CopyRecord, job: &super::job::
             _ => Found::Unknown("the lookup did not say whether the copy exists".into()),
         },
         CopyCall::Answered(r) => Found::Unknown(r.message.unwrap_or_else(|| "the lookup failed".into())),
-        CopyCall::NoExport => Found::Unknown("this channel cannot look a copy up".into()),
+        CopyCall::NoExport => Found::CannotLook,
         CopyCall::Unknown(e) => Found::Unknown(e),
     }
 }
@@ -76,7 +78,7 @@ pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, 
         }
     }
     if gone.is_empty() { return Vec::new() }
-    let Some(_turn) = records.turn() else { return Vec::new() };
+    let Ok(_turn) = records.turn() else { return Vec::new() };
     // Only a copy still as it was looked up: a send meanwhile may have changed it.
     gone.into_iter()
         .filter_map(|(uid, channel, remote)| records.get(&uid, &channel).filter(|r| r.state == State::Posted && r.remote.as_ref() == Some(&remote)))
@@ -103,23 +105,27 @@ pub(super) fn next(record: &mut CopyRecord, found: Found, retry: bool, rests: bo
     match found {
         Found::Copy(outcome) => Next::Adopt(outcome),
         // A hand-over waits for the author whatever the network says, said again as it stands where its page is asked about.
-        Found::Absent | Found::Unknown(_) if rests && asked => Next::Say(Outcome::handed_off(record.handoff.clone().unwrap_or_default())),
-        Found::Absent | Found::Unknown(_) if rests => Next::Rest,
+        Found::Absent | Found::Unknown(_) | Found::CannotLook if rests && asked => Next::Say(Outcome::handed_off(record.handoff.clone().unwrap_or_default())),
+        Found::Absent | Found::Unknown(_) | Found::CannotLook if rests => Next::Rest,
         Found::Absent => {
             record.handoff = None;
             record.discard_attempt();
             record.state = State::Due;
             Next::Send(Op::Publish)
         }
-        Found::Unknown(_) if retry => Next::Send(Op::Publish),
-        Found::Unknown(why) => {
+        Found::Unknown(_) | Found::CannotLook if retry => Next::Send(Op::Publish),
+        Found::Unknown(_) | Found::CannotLook => {
+            let (why, author_looks) = match found {
+                Found::Unknown(why) => (why, false),
+                _ => ("this channel cannot look a copy up".into(), true),
+            };
             let interrupted = record.state == State::Sending;
             if interrupted {
                 record.state = State::Unconfirmed;
                 record.reason = Some(INTERRUPTED.into());
             }
             let reason = [record.reason.clone().unwrap_or_default(), why].into_iter().filter(|r| !r.is_empty()).collect::<Vec<_>>().join("; ");
-            let said = Outcome::Unconfirmed { reason, editor: false };
+            let said = Outcome::Unconfirmed { reason, author_looks };
             if interrupted { Next::Settle(said) } else { Next::Say(said) }
         }
     }

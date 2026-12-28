@@ -213,6 +213,8 @@ export interface SyndicationStateChangedEvent {
   visit?: number;
   /** This post's chosen places, other than the site, that publishing would send to now. */
   copiesDue?: string[];
+  /** This post changed since the site was last published; null while moss doesn't know. */
+  edited?: boolean | null;
   /** Those of `copiesDue` whose send hands the copy to the network's editor. */
   editors?: string[];
   /** The channels that are on and wait for the author, signed out or failed; `enabledPlatforms` leaves them out. */

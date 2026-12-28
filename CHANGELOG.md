@@ -50,6 +50,11 @@ All notable changes to moss will be documented here.
 - After a publish to channels only, the summary's heading follows a post that goes out while it is open. Before, it kept saying that the channel needed you.
 - An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
 - The app shows each mistake in a site's `config.toml`, such as a misspelt setting or a value of the wrong type, and what to write instead. Before, only `moss build` said so.
+- The preview no longer shows an edit you took back. When moss was stopped while it was updating a page and you then undid the edit, opening the site again showed the undone text until your next change. Publishing at that point did not put it online.
+- A publish that could not send an article to its channels now says that nothing was sent, why, and what to do next, for instance when `.moss/config.toml` can't be read or another publish of the folder is still sending. Before, the publish panel could show the channel as posted or skipped.
+- moss no longer posts an article twice after a send whose answer never came. Turning the channel on again makes the next publish look for the first post before it sends anything. Where moss can't look, as on LinkedIn, it says the article may already be there and to check before posting again.
+- When an article is posted or scheduled from a draft whose editor did not take some of its pictures, its row in the publish panel names them, as the saved draft's row does. Before, it said only "Posted".
+- The first build of a large site on a Mac is faster: the finished files are written two at a time, and the search index goes in as one folder instead of one file per page. On Linux, rebuilding a large site after an edit is faster.
 
 ### New
 
@@ -65,6 +70,9 @@ All notable changes to moss will be documented here.
 - On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
 - Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
 - Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
+- When a footer's words end in a paragraph, such as a row of links or a copyright line, moss's mark sits on that line instead of on a row of its own below it. A long paragraph wraps beside the mark and never runs under it. In such a footer a form or buttons above the paragraph take a row of their own. Other footers are unchanged.
+- `moss guide` opens on a short page that says which case a folder is in and names the section to read for each request. The `example` topic is now `first-site`, building and checking moved to a new `build` topic, and a heading with a list number ("4. Fallback taste") also opens without it.
+- `moss guide --find <word>` prints the matching headings with their word counts and no text from them; open one with `moss guide "<heading>"`. A sign-up form, a closing picture, a folder drawn as a list and callouts each have a section of their own, and "Shortcodes", "Places" and "The nav bar" open on a list of their parts. Every section `moss guide` names for a request, and `moss guide` itself, now fits in about 4 KB: "Events", "Members pages", "Multilingual sites", "Request forms", "Embedding media and pages" and others open on a short part and list the rest, and "Publishing a moss site" is one section per case. "The site's name, icon and look as data" now says the name is the home page's `title:`.
 
 ## [0.15.35] - 2026-12-22
 

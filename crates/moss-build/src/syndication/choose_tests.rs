@@ -504,7 +504,7 @@ fn post_again_is_refused_while_copies_are_being_sent() {
 
 #[test]
 fn adopt_settles_each_pending_state_using_the_built_identity() {
-    for state in [State::Due, State::Refused, State::Unconfirmed, State::Scheduled] {
+    for state in [State::Due, State::Sending, State::Refused, State::Unconfirmed, State::Scheduled] {
         let dir = adoption_site();
         seed_copy(&dir, state);
         assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Ok(Adopted { write_back: None }));
@@ -520,16 +520,6 @@ fn adopt_settles_each_pending_state_using_the_built_identity() {
         adopt(dir.path(), SOURCE, "bluesky", COPY_URL).unwrap();
         assert_listed_once(&dir, SOURCE, COPY_URL);
     }
-}
-
-#[test]
-fn adopt_sending_is_busy_without_mutation() {
-    let dir = adoption_site();
-    seed_copy(&dir, State::Sending);
-    let before = std::fs::read(record_path(&dir)).unwrap();
-    assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Err(AdoptRefusal::Busy));
-    assert_eq!(page_of(&dir, SOURCE), POST);
-    assert_eq!(std::fs::read(record_path(&dir)).unwrap(), before);
 }
 
 #[test]

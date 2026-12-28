@@ -14,8 +14,8 @@ fn guide(args: &[&str]) -> Output {
 
 const AUTHORING: &str =
     include_str!("../../../moss-build/src/assets/skills/moss/references/authoring.md");
-const EXAMPLE: &str =
-    include_str!("../../../moss-build/src/assets/skills/moss/references/example.md");
+const FIRST_SITE: &str =
+    include_str!("../../../moss-build/src/assets/skills/moss/references/first-site.md");
 
 fn reference_topics() -> Vec<String> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../moss-build/src/assets/skills/moss/references");
@@ -51,12 +51,12 @@ fn guide_list_names_the_overview_first_then_each_topic_with_its_reason() {
 fn guide_prints_only_events_with_a_topic() {
     let out = guide(&["authoring", "Events"]);
     let (_, events) = AUTHORING.split_once("\n### Events\n").unwrap();
-    let (events, _) = events.split_once("\n### Long archives\n").unwrap();
+    let (events, _) = events.split_once("\n#### What an event page shows\n").unwrap();
     assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        format!("### Events\n{}\n", events.trim_end())
-    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with(&format!("### Events\n{}\n", events.trim_end())), "{text}");
+    assert!(text.contains("What an event page shows (") && text.contains("Calendar files ("), "{text}");
+    assert!(!text.contains("VTIMEZONE") && !text.contains("Long archives"), "{text}");
 }
 
 #[test]
@@ -76,10 +76,10 @@ fn guide_ignores_heading_case_but_requires_an_exact_name() {
 
 #[test]
 fn guide_lists_descendants_without_printing_their_bodies() {
-    let out = guide(&["example", "File contents"]);
+    let out = guide(&["first-site", "File contents"]);
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
-    let contents = EXAMPLE.split_once("## File contents\n").unwrap().1;
+    let contents = FIRST_SITE.split_once("## File contents\n").unwrap().1;
     let mut children = contents
         .split_once("## Rules this example demonstrates")
         .unwrap()
@@ -100,9 +100,9 @@ fn guide_lists_descendants_without_printing_their_bodies() {
 
 #[test]
 fn guide_prints_short_topics_in_full() {
-    let out = guide(&["example"]);
+    let out = guide(&["first-site"]);
     assert!(out.status.success());
-    assert_eq!(out.stdout, format!("{EXAMPLE}\n").as_bytes());
+    assert_eq!(out.stdout, format!("{FIRST_SITE}\n").as_bytes());
     assert!(out.stderr.is_empty());
 }
 
@@ -122,8 +122,8 @@ fn guide_outlines_a_long_topic_after_its_opening_paragraph() {
 
 #[test]
 fn guide_list_after_a_topic_prints_its_headings_whatever_its_length() {
-    // authoring is outlined when read bare; example is short enough to print whole.
-    for topic in ["authoring", "example"] {
+    // authoring is outlined when read bare; first-site is short enough to print whole.
+    for topic in ["authoring", "first-site"] {
         for flag in ["--list", "-l"] {
             let out = guide(&[topic, flag]);
             assert!(out.status.success(), "{topic} {flag}: {}", String::from_utf8_lossy(&out.stderr));
@@ -158,27 +158,13 @@ fn guide_full_prints_the_whole_long_topic() {
 }
 
 #[test]
-fn guide_find_prints_each_matching_heading_with_the_sentence_that_matched() {
+fn guide_find_prints_each_matching_heading_and_no_body() {
     let out = guide(&["--find", "VTIMEZONE"]);
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains("- authoring: Events ("));
-    let sentences: Vec<_> = text.lines().filter(|l| l.starts_with("    ")).collect();
-    assert!(!sentences.is_empty(), "no sentence printed:\n{text}");
-    assert!(sentences.iter().all(|l| l.contains("VTIMEZONE")));
+    assert!(text.contains("- authoring: Time zone and status in calendar files ("), "{text}");
+    assert!(text.lines().all(|l| l.starts_with("- ")), "{text}");
     assert!(out.stderr.is_empty());
-}
-
-#[test]
-fn guide_find_shows_the_sentence_for_a_listing_row_with_no_page() {
-    let out = guide(&["authoring", "--find", "listing that has no page"]);
-    assert!(out.status.success());
-    let text = String::from_utf8(out.stdout).unwrap();
-    let (heading, rest) = text
-        .split_once("    A partial can also be a row in a folder listing that has no page.")
-        .unwrap_or_else(|| panic!("sentence missing:\n{text}"));
-    assert!(heading.lines().last().unwrap().starts_with("- authoring: "), "{text}");
-    assert!(rest.starts_with('\n'));
 }
 
 #[test]
@@ -199,32 +185,6 @@ fn guide_a_topic_scopes_find_to_that_topic() {
     let unknown = guide(&["nonesuch", "--find", "VTIMEZONE"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert!(String::from_utf8(unknown.stderr).unwrap().contains("unknown guide topic"));
-}
-
-#[test]
-fn guide_find_reads_a_paragraph_that_opens_with_inline_code() {
-    let out = guide(&["--find", "classed div"]);
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains("    `moss doctor --surface` names"), "{text}");
-}
-
-#[test]
-fn guide_find_joins_a_hard_wrapped_paragraph_into_one_sentence() {
-    let out = guide(&["--find", "minified one line"]);
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains("minified to one line"), "{text}");
-}
-
-#[test]
-fn guide_find_bounds_the_sentences_per_heading() {
-    let out = guide(&["--find", "the"]);
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains(" more)"), "no cap line");
-    let mut run = 0;
-    for line in text.lines() {
-        run = if line.starts_with("    ") && !line.contains(" more)") { run + 1 } else { 0 };
-        assert!(run <= 3, "more than three sentences under one heading");
-    }
 }
 
 #[test]
@@ -253,12 +213,12 @@ fn guide_a_heading_typo_suggests_the_nearest_known_name() {
 
 #[test]
 fn guide_ambiguous_heading_labels_both_topics_and_fails() {
-    let out = guide(&["5. Build it in moss"]);
+    let out = guide(&["The"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     let stderr = String::from_utf8(out.stderr).unwrap();
-    for topic in ["design", "import-and-redesign"] {
-        assert!(stderr.contains(&format!("- {topic}: 5. Build it in moss (")));
+    for line in ["- authoring: The four styling rungs (", "- comments: The signing key ("] {
+        assert!(stderr.contains(line), "{stderr}");
     }
 }
 

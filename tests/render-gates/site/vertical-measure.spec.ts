@@ -351,11 +351,13 @@ test.describe('vertical-rl folder page', () => {
     expect(cards.width).toBeGreaterThan(CARD_COUNT * 40);
     expect(main.left).toBeLessThanOrEqual(cards.left + 1);
     // The footer starts after the last card; the colophon is the footer's
-    // last child, so it lies inside the footer and past its text.
+    // last child, so it lies inside the footer, on the line of its words.
     expect(footer.right).toBeLessThanOrEqual(lastCard.left);
     expect(colophon.right).toBeLessThanOrEqual(footer.right + 1);
     expect(colophon.left).toBeGreaterThanOrEqual(footer.left - 1);
-    expect(colophon.right).toBeLessThanOrEqual((await rect(page, 'footer p')).left + 1);
+    const words = await rect(page, 'footer p');
+    expect(colophon.centerX).toBeGreaterThan(words.left);
+    expect(colophon.centerX).toBeLessThan(words.right);
   });
 
   test('the body sits at the golden-section head margin (天 smaller than 地), on a normal and a tall viewport', async ({ page }) => {

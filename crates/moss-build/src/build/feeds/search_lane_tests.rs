@@ -634,12 +634,24 @@ fn settle_is_inert_when_search_is_disabled() {
 
 // ── A one-shot build's index runs beside the background phase ──────────────
 
+/// One whole `moss build` of `root`.
+async fn one_shot(root: &Path) {
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+    run_pipeline(PipelineConfig {
+        root: crate::vault::paths::VaultRoot::resolve(root),
+        progress: std::sync::Arc::new(crate::build::ports::reporter::NullReporter), plugins: PluginMode::Skip,
+        watch: false, start_server: false,
+        host: crate::build::ports::host::test_host_ports(),
+        trigger: BuildTrigger::Full, reason: None, exits_after_build: true,
+        site_url_override: None, server_port: None, admission_epoch: None, live_port: None, rename_pairs: Vec::new(),
+    }).await.expect("fixture builds");
+}
+
 /// The pages are read on the build thread, inside the stage-write span; the
 /// index is computed on a worker beside the media and the asset walk, and the
 /// seal still carries the bundle into the generation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_one_shot_build_indexes_beside_the_background_phase() {
-    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
     let _serialize = search::lock_index_counter();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -649,14 +661,7 @@ async fn a_one_shot_build_indexes_beside_the_background_phase() {
     std::fs::write(root.join("index.md"), "---\ntitle: Garden\n---\n\n苔藓花园里的一条小路。\n").unwrap();
     std::fs::write(root.join("notes.md"), "---\ntitle: Notes\n---\n\nGrowing seeds.\n").unwrap();
 
-    run_pipeline(PipelineConfig {
-        root: crate::vault::paths::VaultRoot::resolve(root),
-        progress: std::sync::Arc::new(crate::build::ports::reporter::NullReporter), plugins: PluginMode::Skip,
-        watch: false, start_server: false,
-        host: crate::build::ports::host::test_host_ports(),
-        trigger: BuildTrigger::Full, reason: None, exits_after_build: true,
-        site_url_override: None, server_port: None, admission_epoch: None, live_port: None, rename_pairs: Vec::new(),
-    }).await.expect("fixture builds");
+    one_shot(root).await;
 
     let text = std::fs::read_to_string(mp.profile()).unwrap();
     let record: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
@@ -913,4 +918,71 @@ fn a_whole_index_records_its_pages_without_mapping_fragments() {
     assert!(pages.get("fragments").is_none(), "only a delta maps fragments");
     let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(mp.index_receipt()).unwrap()).unwrap();
     assert_eq!(receipt.as_object().unwrap().keys().filter(|k| !["fp", "pages", "left_out", "files", "staged"].contains(&k.as_str())).count(), 0);
+}
+
+// ── Laying a bundle into a stage that has none ──────────────────────────────
+
+/// A stage with no search folder takes the bundle in one clone, and the
+/// records it leaves hold: the next build lays nothing, and a staged file
+/// edited since is the only one laid again.
+#[test]
+fn a_first_lay_clones_the_bundle_once_and_its_records_hold() {
+    use crate::build::phase::{test_build_scope, test_counted};
+    let _serialize = search::lock_index_counter();
+    let (_root, mp) = project(PAGE);
+    let staged = mp.staging_dir().join(SEARCH_MOUNT);
+    let build = || {
+        let _build = test_build_scope();
+        let mut pending = PendingManifest::new(Default::default());
+        adopt_into(&mp, &mp.staging_dir(), &mut pending, true, Freshness::Now);
+        assert!(!bundle_keys(&pending).is_empty());
+        (test_counted("search_bundle_cloned"), test_counted("search_files_laid"))
+    };
+    let assert_whole = || {
+        let receipt = read_receipt(&mp.index_dir()).unwrap();
+        let holding = holding_dir(&mp.index_dir(), receipt.fp());
+        for (rel, _) in &receipt.files {
+            assert_eq!(std::fs::read(staged.join(rel)).unwrap(), std::fs::read(holding.join(rel)).unwrap(), "{rel}");
+        }
+        receipt.files.len()
+    };
+
+    let first = build();
+    assert_eq!(first, (Some(usize::from(crate::build::io_utils::CLONES_DIRS)), Some(assert_whole())));
+    assert_eq!(build(), (Some(0), Some(0)), "every record vouches for its file");
+
+    std::fs::write(staged.join("pagefind.js"), "edited").unwrap();
+    assert_eq!(build(), (Some(0), Some(1)), "only the edited file is laid again");
+    assert_whole();
+}
+
+/// A clone brings every file of the held folder, and only those the receipt
+/// names are the site's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stray_file_in_the_held_bundle_is_never_shipped() {
+    let _serialize = search::lock_index_counter();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mp = MossPaths::new(root);
+    std::fs::create_dir_all(mp.root()).unwrap();
+    std::fs::write(mp.config(), "[site]\nsearch = true\n").unwrap();
+    std::fs::write(root.join("index.md"), "---\ntitle: Garden\n---\n\nA path in the moss garden.\n").unwrap();
+    one_shot(root).await;
+
+    let receipt = read_receipt(&mp.index_dir()).unwrap();
+    std::fs::write(holding_dir(&mp.index_dir(), receipt.fp()).join("stray.txt"), "stray").unwrap();
+    std::fs::remove_dir_all(mp.generation_dir(&mp.current_generation_id().unwrap())).unwrap();
+    std::fs::remove_dir_all(mp.staging_dir()).unwrap();
+    one_shot(root).await;
+
+    let text = std::fs::read_to_string(mp.profile()).unwrap();
+    let record: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(record["counts"]["search_bundle_reused"], 1, "the held bundle was laid, stray and all: {record}");
+    let clones = usize::from(crate::build::io_utils::CLONES_DIRS);
+    assert_eq!(record["counts"]["search_bundle_cloned"], clones, "{record}");
+    let hashes: SiteHashes = serde_json::from_str(&std::fs::read_to_string(mp.hashes()).unwrap()).unwrap();
+    assert!(!hashes.files.contains_key("_moss/pagefind/stray.txt"));
+    let shipped = mp.generation_dir(&mp.current_generation_id().unwrap()).join(SEARCH_MOUNT);
+    assert!(shipped.join("pagefind.js").is_file());
+    assert!(!shipped.join("stray.txt").exists());
 }

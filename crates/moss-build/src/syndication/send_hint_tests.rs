@@ -57,7 +57,7 @@ pub(super) async fn started_at(site: &Site, look: Option<Looks>, reached: &str) 
     let send = tokio::spawn(async move {
         let emit = |_: &Sent| {};
                 let opts = SendOptions { only_source: Some("a.md"), look: look.as_deref().map(|l| l as _), ..SendOptions::test("https://example.org", &emit) };
-        send_due(&root, &sending, &articles, &opts).await
+        send_due(&root, &sending, &articles, &opts).await.unwrap()
     });
     let filled = async { while !site.desk.log.lock().unwrap().iter().any(|l| l == reached) { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
     tokio::time::timeout(std::time::Duration::from_secs(10), filled).await.expect("the draft is filled");
@@ -99,7 +99,7 @@ async fn the_authors_word_that_it_is_published_records_the_copy_without_an_addre
     let run = started(&site).await;
     assert!(run.manager.confirm_copy("social"), "an editor open after its fill takes the author's word");
     let sent = run.ends().await;
-    assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::Posted { url } if url.is_empty())), "{sent:?}");
+    assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::Posted { url, .. } if url.is_empty())), "{sent:?}");
     assert!(went_on(&site), "the next network opens by itself");
     let record = site.record();
     assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, String::new(), None));

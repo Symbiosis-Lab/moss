@@ -314,7 +314,7 @@ fn a_file_that_merely_quotes_the_stamp_is_not_moss_s() {
 /// The stamp sits after any frontmatter, so [`split_stamp`] scans a window
 /// rather than line 1 — and a file whose stamp falls outside that window is one
 /// moss can write and never read back: permanently `user_owned`, and never
-/// refreshed again. `references/example.md`
+/// refreshed again. `references/first-site.md`
 /// already contains `---` lines; the day one of them opens a file, the window
 /// is what saves it.
 #[test]

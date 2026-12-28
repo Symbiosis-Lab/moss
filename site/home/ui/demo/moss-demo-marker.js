@@ -37,6 +37,7 @@ class MossDemoMarker extends HTMLElement {
     this.sceneName = name;
     this.locale = (document.documentElement.lang || 'en').toLowerCase();
     this.playing = false;
+    this.loading = false;
     this.failed = false;
 
     const id = `moss-demo-marker-${++markerSeq}`;
@@ -90,6 +91,7 @@ class MossDemoMarker extends HTMLElement {
   onDemoState = (event) => {
     if (event.detail.name !== this.sceneName) return;
     this.playing = event.detail.phase === 'playing';
+    this.loading = event.detail.phase === 'loading';
     this.failed = event.detail.phase === 'error';
     this.render();
   };
@@ -109,7 +111,12 @@ class MossDemoMarker extends HTMLElement {
     const verbText = document.createElement('span');
     verbText.className = 'moss-demo-marker__verb-text';
     verbText.textContent = verb;
-    this.button.replaceChildren(glyph, verbText);
+    // moss's own button spinner (site.css), shown while the scene loads.
+    const spinner = document.createElement('span');
+    spinner.className = 'moss-btn__spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    this.button.replaceChildren(glyph, verbText, spinner);
+    this.button.setAttribute('aria-busy', String(this.loading));
     this.status.textContent = this.failed ? string(this.locale, 'error') : '';
   }
 }

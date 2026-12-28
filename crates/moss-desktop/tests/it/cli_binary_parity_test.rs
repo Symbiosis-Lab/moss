@@ -98,7 +98,7 @@ fn guide_is_identical_across_binaries() {
     assert_parity(&["guide"]);
     assert_parity(&["guide", "--list"]);
     assert_parity(&["guide", "all"]);
-    for topic in ["authoring", "plugins", "debugging", "importing", "example"] {
+    for topic in ["authoring", "plugins", "debugging", "importing", "first-site"] {
         assert_parity(&["guide", topic]);
     }
 }

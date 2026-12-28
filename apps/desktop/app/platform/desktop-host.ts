@@ -50,10 +50,10 @@ function onFileDrop(handler: (event: FileDragEvent) => void | Promise<void>): Pr
 /**
  * The desktop has every member, so tsc proves each one is filled. Optional:
  * what it fills only in the Tauri runtime (a harness or dev page served to a
- * plain browser loads this file too), the drag-out Linux lacks, and the
- * documents its own session owns.
+ * plain browser loads this file too), the drag-out Linux lacks, the
+ * documents its own session owns, and the folder menu rows it has none to add to.
  */
-type DesktopHost = UiHost & Required<Omit<UiHost, 'reveal' | 'window' | 'pickFolder' | 'log' | 'reportPaint' | 'toasts' | 'dragOut' | 'documents' | 'previewUrl'>>;
+type DesktopHost = UiHost & Required<Omit<UiHost, 'reveal' | 'window' | 'pickFolder' | 'log' | 'reportPaint' | 'toasts' | 'dragOut' | 'documents' | 'previewUrl' | 'folderMenuRows' | 'windowControls'>>;
 
 const desktop: DesktopHost = {
   // In the app the engine runs in-process behind one command; the browser carrier that

@@ -53,7 +53,7 @@ fn render_with(sent: &[Sent], advice: bool) -> String {
             Outcome::Sending | Outcome::Open { .. } | Outcome::Unchanged => continue,
             Outcome::AlreadyPosted { url } => format!("already posted to {}, which cannot edit it: {url}", s.channel),
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
-            Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
+            Outcome::Posted { url, .. } => format!("posted to {}: {url}", s.channel),
             Outcome::Updated { url } => format!("updated on {}: {url}", s.channel),
             Outcome::HandedOff { text, open_url, .. } if text.is_empty() => {
                 format!("waiting for you to publish it on {}: {}", s.channel, open_url.as_deref().unwrap_or_default())

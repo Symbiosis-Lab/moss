@@ -68,7 +68,7 @@ pub use preview_readiness::PreviewReadiness;
 use preview_readiness::preview_readiness_for;
 /// How `ship_phase` reads one entry's staged bytes: [`ShipSource`] and its accessors.
 mod ship_source;
-use ship_source::ShipSource;
+use ship_source::{ShipSource, ShipSources};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -282,7 +282,7 @@ pub struct PendingManifest {
     /// `stage_dir` path, closing the race where a concurrent build rewrites a
     /// path between this build sealing its hash and shipping its bytes. An
     /// entry with no source here ships from `stage_dir` exactly as before.
-    ship_sources: HashMap<String, ShipSource>,
+    ship_sources: ShipSources,
     /// Rendered pages not yet written to the stage, by output path. The slot
     /// pass takes them and writes each page once, final bytes only; a later
     /// registration of the same path drops its entry, since that writer put its
@@ -444,7 +444,7 @@ impl PendingManifest {
             articles_link: None,
             service: None,
             gates: Default::default(),
-            ship_sources: HashMap::new(),
+            ship_sources: ShipSources::default(),
             unwritten_pages: std::collections::BTreeMap::new(),
             carried_pages: Default::default(),
         }
@@ -1142,7 +1142,7 @@ impl PendingManifest {
             .map(|(path, (_, key))| (path, key))
             .collect();
         let mut ship_sources = self.ship_sources;
-        ship_sources.retain(|k, _| touched.contains(k));
+        ship_sources.retain(|rel_path, _| touched.contains(rel_path));
         let generation_id = compute_manifest_generation_id(&inner.files);
         SealedManifest {
             inner,
@@ -1222,7 +1222,7 @@ pub struct SealedManifest {
     /// immediately before copying and demotes to a real hash comparison on
     /// any disagreement — see `ship::verify_ship_integrity`. Never
     /// persisted; exists only to make a seal-to-ship race audible.
-    ship_sources: HashMap<String, ShipSource>,
+    ship_sources: ShipSources,
     /// See [`PendingManifest::late`].
     late: Option<HashSet<String>>,
     /// Keys `remove_entries` took out after seal: bytes this build may have

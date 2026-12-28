@@ -100,6 +100,19 @@ describe('in-app rename: registry & breadcrumb post-state (inline path)', () => 
     container.remove();
   });
 
+  test.each(['Escape', 'Enter'])('leaving a rename with %s preserves the displayed stem and suffix', async (key) => {
+    mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'notes.draft']) });
+    await fileTree.refreshAndRender();
+    fileTree.highlight(`${ROOT}/notes.draft`);
+    const row = container.querySelector<HTMLElement>('.seg.bc[data-path="notes.draft"]')!;
+    startRenameByKey(row);
+    const input = container.querySelector<HTMLInputElement>('input.moss-tree-rename-input')!;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    expect(row.querySelector('.seg-name')?.textContent).toBe('notes');
+    expect(row.querySelector('.ext-hint')?.textContent).toBe('.draft');
+    expect(mockRenameEntry).not.toHaveBeenCalled();
+  });
+
   test('renaming the active file leaves exactly one EntryId pointing at newPath', async () => {
     const indexId = registry.getByPath('index.md')!;
     fileTree.highlight(`${ROOT}/index.md`);

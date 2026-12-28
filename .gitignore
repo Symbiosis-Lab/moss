@@ -16,6 +16,8 @@ site/.moss/article-map.json
 site/.moss/hashes.json
 site/.moss/site-stage/
 site/.moss/*.bak-*
+# Installed from a pinned release by scripts/sync-playground.mjs.
+site/docs/playground/
 target/
 .DS_Store
 .worktrees/

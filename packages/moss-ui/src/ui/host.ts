@@ -3,7 +3,8 @@
  * code; each host fills this record before the UI first mounts. The required
  * members are what every host has. An optional member is a feature some hosts
  * lack: where it is absent the UI shows no control for it, rather than one
- * that does nothing.
+ * that does nothing. A host may also fill a member with a refusal: the control
+ * stays, and the host says beside it what the press needs.
  *
  * Read a member where it is used, never at module scope: a host fills the
  * record after this module has evaluated.
@@ -268,8 +269,13 @@ export interface UiHost {
 
   /** Show a file or folder in the system's file manager. */
   reveal?: (path: string) => Promise<EngineResult<null>>;
+  /** Rows the host adds to the open folder's own menu, read each time it opens. */
+  folderMenuRows?: () => { id: string; label: string; run(): void }[];
   /** Lets the person pick a folder outside the page; `null` for a cancel. */
   pickFolder?: (defaultPath?: string) => Promise<string | null>;
+  /** `'none'` where the UI is in a web page: no room is kept for window buttons and none are drawn, whatever computer
+   *  the page is read on. Left out, the platform decides (utils/fullscreen-class.ts). */
+  windowControls?: 'none';
   /** The native window the UI is drawn in; absent in a browser tab. */
   window?: {
     isFullscreen(): Promise<boolean>;

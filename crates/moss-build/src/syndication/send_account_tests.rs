@@ -51,7 +51,7 @@ async fn run(root: &Path, articles: &ArticleMap) -> Vec<Outcome> {
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
     let emit = |_: &Sent| {};
     let opts = SendOptions::test("https://example.org", &emit);
-    send_due(root, &manager, articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
+    send_due(root, &manager, articles, &opts).await.unwrap().into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
 }
 
 fn other_account() -> Outcome {
@@ -90,7 +90,7 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
 
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: { absent: true } }; }, \
         publish_copy: async function () { return { success: true, copy: { id: '2', url: 'https://social.example.net/2' } }; }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/2".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/2")]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:a"));
 }
 
@@ -116,7 +116,7 @@ async fn pending_work_on_another_accounts_copy_waits() {
     let root = dir.path();
     let (records, articles) = site(root, State::Due, Some("did:a"));
     channel(root, Some("did:b"), "publish_copy: async function () { return { success: true, copy: { id: '3', url: 'https://social.example.net/3' } }; }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/3".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/3")]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
 }
 
@@ -133,7 +133,7 @@ async fn a_press_on_another_accounts_copy_waits() {
     let emit = |_: &Sent| {};
     let retry = ["acct".to_string()];
     let opts = SendOptions { retry: &retry, only_source: Some(SOURCE), ..SendOptions::test("https://example.org", &emit) };
-    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
+    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.unwrap().into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
     assert_eq!(outcomes, [other_account()]);
     assert_eq!(CopyRecord { held_for_account: false, ..records.get(UID, "acct").unwrap() }, before);
 }
@@ -147,7 +147,7 @@ async fn a_channel_that_names_no_account_sends_as_before() {
     let (records, articles) = site(root, State::Due, None);
     super::super::test_channel(root, "acct", "{ copy_account: async function () { return { success: true }; }, \
         publish_copy: async function () { return { success: true, copy: { id: '4', url: 'https://social.example.net/4' } }; } }");
-    assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/4".into() }]);
+    assert_eq!(run(root, &articles).await, [Outcome::posted("https://social.example.net/4")]);
     assert_eq!(records.get(UID, "acct").unwrap().account, None);
 }
 
@@ -246,7 +246,7 @@ async fn expect_failed_save(root: &Path, records: &Records, articles: &ArticleMa
             std::fs::write(copies, "").unwrap();
         }
     };
-    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await;
+    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await.unwrap();
     assert!(matches!(&sent[..], [_, Sent { source_path, outcome: Outcome::Held { why: HeldWhy::NotRecorded, .. }, .. }] if source_path == SOURCE), "{sent:?}");
 }
 

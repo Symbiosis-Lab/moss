@@ -109,7 +109,7 @@ async fn a_link_deleted_from_the_page_forgets_its_copy(state: State, handoff: Op
     channel(root, &format!("find_copy: async function () {{ return {{ success: true, copy: {{ id: '1', url: '{URL}' }} }}; }}, publish_copy: {NEVER}"));
     set_post(root, SOURCE, "social", true).unwrap();
     let out = run(root, &articles, true, Some(SOURCE)).await;
-    assert!(!out.contains(&Outcome::Posted { url: URL.into() }), "{out:?}");
+    assert!(!out.contains(&Outcome::posted(URL)), "{out:?}");
     assert!(front(root, "syndicated").is_empty());
 }
 
@@ -181,7 +181,7 @@ async fn a_removal_then_a_publish_sends_one_new_copy() {
     remove_copy(root, SOURCE, "social", true).unwrap();
     set_post(root, SOURCE, "social", true).unwrap();
     let new = "https://social.example.net/p".to_string();
-    assert_eq!(run(root, &articles, false, None).await, [Outcome::Deleted { url: URL.into() }, Outcome::Posted { url: new.clone() }]);
+    assert_eq!(run(root, &articles, false, None).await, [Outcome::Deleted { url: URL.into() }, Outcome::posted(&new)]);
     assert!(run(root, &articles, false, None).await.is_empty());
     assert_eq!(front(root, "syndicated"), [new]);
     assert_eq!(records.get(UID, "social").unwrap().state, State::Posted);
@@ -204,7 +204,7 @@ async fn a_publish_during_a_slow_check_still_sends_and_a_changed_copy_is_kept() 
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     {
         let turn = records.turn();
-        assert!(turn.is_some(), "a send is not turned away while a check waits on the network");
+        assert!(turn.is_ok(), "a send is not turned away while a check waits on the network");
         let mut r = records.get(UID, "social").unwrap();
         r.remote = Some(RemoteRef { id: "2".into(), url: "https://social.example.net/2".into() });
         records.save(&r).unwrap();

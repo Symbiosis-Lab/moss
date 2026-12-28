@@ -613,7 +613,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], edited: data.edited, editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -1678,9 +1678,9 @@ export class DeployHandler {
     const scope = this.runScope;
     const source = this.runSource();
     this.skipped.clear();
-    // What a channel with no answer reads as once the send is over: nothing to send once its copy stands, or not until the site is published.
-    const noRecord = (c: string): NoAnswer =>
-      this.skipped.has(c) || !scope || !this.syndicatorsOnly(scope) ? 'skipped' : scope.copiesDue.includes(c) ? 'needs-site' : 'posted';
+    const due = (c: string) => !this.skipped.has(c) && !!scope?.copiesDue.includes(c);
+    // What a channel with no answer reads as once the send is over: a due copy with an edit that isn't live waits for the site, any other was not sent.
+    const noRecord = (c: string): NoAnswer => !scope || !due(c) || !this.syndicatorsOnly(scope) ? 'skipped' : scope.edited ? 'needs-site' : 'held';
     if (!this.shipInProgress || platforms.length === 0 || !copies || !source) {
       // No post shipped: its channels' segments end with nothing sent.
       if (this.shipInProgress) for (const p of platforms) this.skipSegment(p);
@@ -1693,14 +1693,14 @@ export class DeployHandler {
     const seq = this.deploySeq;
     // The sheet records what the send did even after the watchdog ended the ship.
     const note = (sent: CopiesAnswer, noAnswer = noRecord) => { 
-      const answered = (p: string) => this.skipped.has(p) || (Array.isArray(sent) && sent.some((s) => s.channel === p));
+      const answered = (p: string) => this.skipped.has(p) || !Array.isArray(sent) || sent.some((s) => s.channel === p);
       if (seq === this.deploySeq) this.noteNetworks(scope?.left ? platforms.filter(answered) : platforms, sent, source, noAnswer);
     };
     const told: Sent[] = [];
     const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
     void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])] }, (s) => {
       told.push(s);
-      note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
+      note(withoutSkipped(told, this.skipped), (c) => (due(c) ? 'waiting' : 'skipped'));
       if (seq !== this.deploySeq) return;
       // Found published by the look after the run, so its chip is read again.
       if (!this.shipInProgress) return window.mossPublicationManager?.refreshChannels();
@@ -1720,7 +1720,7 @@ export class DeployHandler {
       if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies), sheetOpen);
       if (seq !== this.deploySeq || !this.shipInProgress) return;
       for (const platform of platforms) {
-        const terminal = sent === null ? "failed" : sent === "busy" ? "skipped" : channelOutcome(sent.filter((s) => s.channel === platform), noRecord(platform) === 'posted');
+        const terminal = channelOutcome(copyFromSent(platform, platform, sent, noRecord(platform)));
         this.shipRing?.settle(platform, terminal);
         announceCopy(platform, terminal);
       }
@@ -1747,7 +1747,7 @@ export class DeployHandler {
   }
 
   private noteNetworks(platforms: string[], sent: CopiesAnswer, source: string, noRecord: (c: string) => NoAnswer = () => 'skipped'): void {
-    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, source, noRecord(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
+    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, noRecord(c), this.runScope?.retry?.includes(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
   }
 
   private skipSegment(place: string): void {

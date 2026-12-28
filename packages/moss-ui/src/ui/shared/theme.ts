@@ -27,12 +27,13 @@ function osTheme(): Theme {
 
 /** The theme the person chose over the OS's, or null while following the OS. */
 export function themeOverride(): Theme | null {
-  return localStorage.getItem(KEY) as Theme | null;
+  try { return localStorage.getItem(KEY) as Theme | null; }
+  catch { return null; }
 }
 
 /** The override if set, else the OS. Same expression as the pre-paint scripts. */
 export function resolveTheme(): Theme {
-  return (localStorage.getItem(KEY) as Theme | null) || osTheme();
+  return themeOverride() || osTheme();
 }
 
 function applyTheme(theme: Theme): void {
@@ -41,7 +42,8 @@ function applyTheme(theme: Theme): void {
 
 /** The moon toggle. `storage` does not fire in the writing document, so apply here. */
 export function setThemeOverride(theme: Theme): void {
-  localStorage.setItem(KEY, theme);
+  try { localStorage.setItem(KEY, theme); }
+  catch { /* The current window still changes when storage is read-only. */ }
   applyTheme(theme);
 }
 
@@ -52,7 +54,13 @@ export function setThemeOverride(theme: Theme): void {
 export function followTheme(): void {
   applyTheme(resolveTheme());
   window.matchMedia(OS_DARK).addEventListener("change", (e) => {
-    localStorage.removeItem(KEY);
+    // A frame inherits the embedding element's color-scheme. A change can be
+    // the shell applying the very override the editor just received.
+    if (window !== window.top) {
+      if (!themeOverride()) applyTheme(e.matches ? "dark" : "light");
+      return;
+    }
+    try { localStorage.removeItem(KEY); } catch { /* Storage unavailable. */ }
     applyTheme(e.matches ? "dark" : "light");
   });
   window.addEventListener("storage", (e) => {

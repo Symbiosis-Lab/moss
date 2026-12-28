@@ -14,7 +14,7 @@ import type { Vault } from './vault';
 
 const ok = <T>(data: T): EngineResult<T> => ({ status: 'ok', data });
 
-export function demoCommands(v: Vault, comments?: DemoComments): Partial<EngineClient> {
+export function demoCommands(v: Vault, comments?: DemoComments, builtUrl: (relPath: string) => string | null = (rel) => v.urlOf(`${v.root}/${rel}`)): Partial<EngineClient> {
   return {
     editorBootstrap: async () => ok({
       schema: schema as unknown as ContentSchema,
@@ -40,7 +40,8 @@ export function demoCommands(v: Vault, comments?: DemoComments): Partial<EngineC
     listSectionFolders: async () => ok(v.sectionFolders()),
 
     resolvePageSource: async (url) => ok(v.pageSource(url)),
-    resolveUrlForFile: async (path) => ok(v.urlOf(path)),
+    resolveUrlForFile: async (path) => ok(builtUrl(path.slice(v.root.length + 1))),
+    resolveExpectedUrlForFile: async (path) => ok(builtUrl(path.slice(v.root.length + 1))),
     resolveUrlForFolder: async (path) => ok(v.urlOf(path)),
     wikilinkCompletions: async (prefix, _from, _syntax, page, kinds) => ok(page === null && !kinds?.length ? v.linkTargets(prefix) : []),
     editorResolveReferences: async (targets) => ok(targets.map((t) => v.resolveReference(t.text, t.is_embed))),
@@ -73,8 +74,8 @@ export function demoCommands(v: Vault, comments?: DemoComments): Partial<EngineC
 }
 
 /** Carries each command to the folder, as `engineClient` asks: it rejects with the engine's error string. */
-export function demoTransport(v: Vault, comments?: DemoComments): EngineTransport {
-  const commands = demoCommands(v, comments) as Record<string, ((...args: unknown[]) => Promise<EngineResult<unknown>>) | undefined>;
+export function demoTransport(v: Vault, comments?: DemoComments, builtUrl?: (relPath: string) => string | null): EngineTransport {
+  const commands = demoCommands(v, comments, builtUrl) as Record<string, ((...args: unknown[]) => Promise<EngineResult<unknown>>) | undefined>;
   return async (cmd, args) => {
     const answer = commands[cmd.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())];
     if (!answer) {

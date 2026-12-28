@@ -2,7 +2,7 @@
 
 Read `moss guide` first: it holds the rules every task shares.
 
-Use this when an existing website should become a moss site that looks better than the original. It is not a faithful port (that is `moss guide importing`) and not a new site from nothing (`moss guide example`). A brief that asks for the owner's own design to carry over ("follow her design", "keep the look", "she is a designer") is a faithful port even when it says "redesign": the original, measured, is the target, and a vision, a prototype or a dark mode the original lacks is a deviation the owner has to ask for. The result has two halves, and both are the deliverable:
+Use this when an existing website should become a moss site that looks better than the original. It is not a faithful port (that is `moss guide importing`) and not a new site from nothing (`moss guide first-site`). A brief that asks for the owner's own design to carry over ("follow her design", "keep the look", "she is a designer") is a faithful port even when it says "redesign": the original, measured, is the target, and a vision, a prototype or a dark mode the original lacks is a deviation the owner has to ask for. The result has two halves, and both are the deliverable:
 
 - **The vision.** The site as it should look: the original's own aesthetic direction, pushed further, with today's best practice underneath it.
 - **The authoring surface.** A folder the owner can keep editing without a developer. Pages are plain markdown named for what they are, sections are folders, facts are frontmatter, and every visual decision lives in `.moss/theme/`.
@@ -82,7 +82,7 @@ End `DESIGN.md` with a **decision register**: every decision the build must keep
 
 Then build the vision as a hand-written static prototype in `<Site> design/vision/`: the home page, one listing and one item page, and every page the owner will open first (about, contact, press), at full fidelity, with real content. The header and the footer are designed too, from references like any other part; a frame left to defaults reads as unfinished however good the pages are. So are the reader's tools moss adds: the controls the site will have (search, language links, the theme toggle) and, where the site shows it, the nav island with its contents ruler. Draw each where the design wants it, improved if you like, or the build places it where the design has no room for it (2026-10-30: a prototype left out the nav island and other reading features moss had, and the owner asked for them back). It is the target and is not constrained by moss. Keep it to plain HTML and CSS so its rules can move into the theme. First write its shared stylesheet from DESIGN.md yourself, or have one task do it from DESIGN.md alone. Then give each page to its own small task, with the stylesheet, the page's structure from `vision.md` and the content file it draws from. Look at every screenshot yourself before the prototype becomes the target.
 
-## 5. Build it in moss
+## 5. Build the redesign in moss
 
 Write four specs yourself, from the vision, the prototype, `moss guide authoring` and `moss describe --json`, then let small tasks apply them:
 

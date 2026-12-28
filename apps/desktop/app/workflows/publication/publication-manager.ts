@@ -919,8 +919,10 @@ export class PublicationManager {
   private tooltipOf(platform: string, name: string): string {
     const rest = this.choices.of(platform)?.rest;
     if (rest?.at === 'needs' && rest.failed) return failedTooltip(name, refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name));
-    if (rest?.at === 'needs' && !this.decisionOf(platform).pressed) return t('pubmgr.lamp.tooltip', { name, state: t('copies.state.uncertain'), hint: t('pubmgr.lamp.hint_include') });
-    return lampTooltip(name, this.markOf(platform).lamp, this.choices.originOf(platform));
+    const { lamp } = this.markOf(platform);
+    const hint = rest?.at === 'needs' && !this.decisionOf(platform).pressed ? t('pubmgr.lamp.hint_include') : rest?.at === 'looks' && lamp !== 'attention' ? t('pubmgr.lamp.hint_looks') : null;
+    if (hint) return t('pubmgr.lamp.tooltip', { name, state: t('pubmgr.lamp.unsure'), hint });
+    return lampTooltip(name, lamp, this.choices.originOf(platform));
   }
 
   /** A channel's mark and what its click asks, from its own record. */
@@ -1032,6 +1034,7 @@ export class PublicationManager {
       articleSourcePath: this.currentSourcePath,
       visit: this.choices.visit,
       copiesDue: due,
+      edited: this.pageEdited(),
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
       asking,
       anyOn: this.getEnabledPlatforms().length > 0,

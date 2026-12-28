@@ -6,13 +6,13 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-import { copiesHeadline, copiesRowsOpen, copyFromSent, plannedCopies, postInFolder } from "../receipt-copies";
+import { channelOutcome, copiesHeadline, copiesRowsOpen, copyFromSent, plannedCopies, postInFolder } from "../receipt-copies";
 import { showPublishReceipt, PublishReceiptModal, registerReceiptEmailHooks, noteEmail, noteCopies, updateRunReceipt, returnRunSheet, type PublishReceipt } from "../publish-receipt";
 import * as toastManager from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { openExternal } from "@symbiosis-lab/moss-ui/ui/utils/open-external";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import type { Sent } from "../../../bindings";
-import { sendCopies } from "../../../platform/copies";
+import { sendCopies, type CopiesAnswer } from "../../../platform/copies";
 import { setLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 vi.mock("@symbiosis-lab/moss-ui/ui/utils/open-external", () => ({ openExternal: vi.fn(() => Promise.resolve()) }));
@@ -51,7 +51,7 @@ afterEach(() => {
 
 describe("copyFromSent: one place's row from what its send did", () => {
   it("a posted copy is done with its link", () => {
-    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "sending" }), sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" })], POST);
+    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "sending" }), sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" })]);
     expect(c).toMatchObject({ state: "posted", url: "https://bsky.app/p/1" });
   });
 
@@ -62,18 +62,16 @@ describe("copyFromSent: one place's row from what its send did", () => {
     expect(postInFolder("/Users/a/site", POST)).toBe(POST);
   });
 
-  it("a post in a subfolder is not a same-named post at the top", () => {
-    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" }, "notes/a.md")], postInFolder("/site", "/site/sub/notes/a.md"));
-    expect(c.state).toBe("skipped");
-  });
-
-  it("an older post's copy on the same channel is not this post's row", () => {
-    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "posted", url: "https://bsky.app/old" }, "td/older.md")], POST);
-    expect(c.state).toBe("skipped");
+  it("an answer under another spelling of the path, or the one before a rename, is still this post's", () => {
+    for (const path of ["td/cafe\u0301.md", "td/old-name.md"]) {
+      const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" }, path)], "held");
+      expect(c).toMatchObject({ state: "posted", url: "https://bsky.app/p/1" });
+      expect(channelOutcome(c)).toBe("sent");
+    }
   });
 
   it("each refusal cause picks the fix the row offers", () => {
-    const cause = (c: string) => copyFromSent("x", "X", [sent("x", { outcome: "refused", cause: c, reason: "401" } as never)], POST);
+    const cause = (c: string) => copyFromSent("x", "X", [sent("x", { outcome: "refused", cause: c, reason: "401" } as never)]);
     expect(cause("auth")).toMatchObject({ state: "failed", cause: "auth" });
     expect(cause("content")).toMatchObject({ state: "failed", cause: "content" });
     expect(cause("rate")).toMatchObject({ state: "failed", cause: "network" });
@@ -81,7 +79,7 @@ describe("copyFromSent: one place's row from what its send did", () => {
   });
 
   it("a held copy reads its kind in plain words with its channel, never the engine's detail", () => {
-    const held = (why: string) => copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "held", why, reason: "Hook failed: hook publish_copy error: TypeError: x; sent again next run with the same key" } as never)], POST);
+    const held = (why: string) => copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "held", why, reason: "Hook failed: hook publish_copy error: TypeError: x; sent again next run with the same key" } as never)]);
     expect(held("failed")).toMatchObject({ state: "held", message: "Bluesky didn’t take this post · it’ll try again on your next publish" });
     expect(held("over_limit").message).toBe("Over this publish’s limit for Bluesky · sent at the next publish");
     expect(held("page_not_answering").message).toBe("Its page doesn’t answer yet · sent at the next publish");
@@ -89,35 +87,35 @@ describe("copyFromSent: one place's row from what its send did", () => {
   });
 
   it("an editor copy closed unpublished reads Not sent, not a refusal", () => {
-    const c = copyFromSent("x", "X", [sent("x", { outcome: "held", why: "stopped", reason: "not posted: the page was closed before it was published" } as never)], POST);
+    const c = copyFromSent("x", "X", [sent("x", { outcome: "held", why: "stopped", reason: "not posted: the page was closed before it was published" } as never)]);
     expect(c).toMatchObject({ state: "held", why: "stopped", message: "Not sent" });
   });
 
   it("a refusal with no cause, or a rate limit, reads in plain words, never the plugin's detail", () => {
-    const refused = (cause: string) => copyFromSent("x", "X", [sent("x", { outcome: "refused", cause, reason: "Hook failed: hook update_copy error: TypeError: y" } as never)], POST).message;
+    const refused = (cause: string) => copyFromSent("x", "X", [sent("x", { outcome: "refused", cause, reason: "Hook failed: hook update_copy error: TypeError: y" } as never)]).message;
     expect(refused("unknown")).toBe("X didn’t take this post · try again, or skip it");
     expect(refused("rate")).toBe("X says too many posts for now · try again later");
     expect(refused("content")).toBe("Hook failed: hook update_copy error: TypeError: y");
   });
 
   it("a network that could not be reached reads in plain words, not the transport's error", () => {
-    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "refused", cause: "network", reason: "could not reach bsky.social: request failed: connection refused" } as never)], POST);
+    const c = copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "refused", cause: "network", reason: "could not reach bsky.social: request failed: connection refused" } as never)]);
     expect(c.message).toBe("Couldn’t reach Bluesky · try again when you’re online");
   });
 
   it("an unknown answer is uncertain, never failed", () => {
-    expect(copyFromSent("mastodon", "Mastodon", [sent("mastodon", { outcome: "unconfirmed", reason: "stopped" })], POST).state).toBe("uncertain");
+    expect(copyFromSent("mastodon", "Mastodon", [sent("mastodon", { outcome: "unconfirmed", reason: "stopped" })]).state).toBe("uncertain");
   });
 
   it("a draft left in the network's editor is draft-saved with its address; text to paste is a hand-off", () => {
-    const draft = copyFromSent("matters", "Matters", [sent("matters", { outcome: "handed_off", text: "", open_url: "https://matters.icu/d/1" })], POST);
+    const draft = copyFromSent("matters", "Matters", [sent("matters", { outcome: "handed_off", text: "", open_url: "https://matters.icu/d/1" })]);
     expect(draft).toMatchObject({ state: "draft-saved", url: "https://matters.icu/d/1" });
-    const paste = copyFromSent("substack", "Substack", [sent("substack", { outcome: "handed_off", text: "Autumn", open_url: null })], POST);
+    const paste = copyFromSent("substack", "Substack", [sent("substack", { outcome: "handed_off", text: "Autumn", open_url: null })]);
     expect(paste.state).toBe("handoff");
   });
 
   it("a draft the author scheduled there is done, and can still be opened or said to be out", () => {
-    const row = copyFromSent("matters", "Matters", [sent("matters", { outcome: "handed_off", text: "", open_url: "https://matters.icu/d/1", scheduled: true })], POST);
+    const row = copyFromSent("matters", "Matters", [sent("matters", { outcome: "handed_off", text: "", open_url: "https://matters.icu/d/1", scheduled: true })]);
     expect(row).toEqual({ channel: "matters", name: "Matters", state: "scheduled", url: "https://matters.icu/d/1" });
     expect(copiesRowsOpen({ kind: "new", copies: [row] })).toBe(false);
     expect(copiesHeadline({ kind: "new", copies: [row] })).toBe("Scheduled in Matters");
@@ -125,12 +123,12 @@ describe("copyFromSent: one place's row from what its send did", () => {
   });
 
   it("a send that failed outright leaves every row uncertain, so it is looked up before anything posts again", () => {
-    expect(copyFromSent("bluesky", "Bluesky", null, POST)).toMatchObject({ state: "uncertain" });
+    expect(copyFromSent("bluesky", "Bluesky", null)).toMatchObject({ state: "uncertain" });
   });
 
   it("a network that cannot edit keeps the first version, with its link", () => {
     const url = "https://bsky.app/profile/a/post/1";
-    expect(copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "already_posted", url })], POST)).toMatchObject({ state: "kept", url });
+    expect(copyFromSent("bluesky", "Bluesky", [sent("bluesky", { outcome: "already_posted", url })])).toMatchObject({ state: "kept", url });
   });
 });
 
@@ -357,7 +355,7 @@ describe("the run sheet in the reader's language", () => {
     expect(document.querySelector(".receipt-copies-summary")?.textContent).toBe("已发送 2/4 · 2 个地方需要你处理");
     expect(document.querySelector('[data-row="copies"] button[aria-expanded]')?.textContent).toBe("收起");
     expect(document.querySelector('[data-row="copy-bluesky"] [data-action="reconnect"]')?.textContent).toBe("重新连接");
-    expect(document.querySelector('[data-row="copy-mastodon"] .receipt-detail-line1')?.textContent).toBe("可能已经收到 · 发送中途停止了");
+    expect(document.querySelector('[data-row="copy-mastodon"] .receipt-detail-line1')?.textContent).toBe("可能已经在 Mastodon 上 · 再发之前先去那里看看");
   });
 });
 
@@ -377,7 +375,7 @@ describe("a Copies row's fix", () => {
   const offered = (row: string) => [...document.querySelectorAll<HTMLElement>(`[data-row="${row}"] [data-action]`)].map((b) => b.dataset.action);
   const rowText = (row: string) => document.querySelector(`[data-row="${row}"]`)!.textContent;
   /** The re-send streams `told`, then answers `answer`. */
-  const answers = (told: Sent[], answer: Sent[] | "busy" | null) =>
+  const answers = (told: Sent[], answer: CopiesAnswer) =>
     vi.mocked(sendCopies).mockImplementation(async (_f, _u, _c, _r, onCopy) => {
       for (const t of told) onCopy(t);
       return answer;
@@ -419,14 +417,14 @@ describe("a Copies row's fix", () => {
   });
 
   it("Open draft opens a draft that is missing something", () => {
-    openSheet([{ channel: "matters", name: "Matters", state: "draft-saved", url: "https://matters.town/me/drafts/1", message: "Draft saved in Matters · not placed: a.png" }]);
+    openSheet([{ channel: "matters", name: "Matters", state: "draft-saved", url: "https://matters.town/me/drafts/1", missing: ["a.png"] }]);
     click("copy-matters", "open-draft");
     expect(openExternal).toHaveBeenCalledWith("https://matters.town/me/drafts/1");
   });
 
   it("a draft with no address offers no Open draft, and every row can be skipped or adopted", () => {
     openSheet([
-      { channel: "matters", name: "Matters", state: "draft-saved", message: "Draft saved in Matters · not placed: a.png" },
+      { channel: "matters", name: "Matters", state: "draft-saved", missing: ["a.png"] },
       { channel: "bluesky", name: "Bluesky", state: "failed", cause: "network" },
       { channel: "mastodon", name: "Mastodon", state: "uncertain" },
       { channel: "substack", name: "Substack", state: "handoff", text: "Hello" },

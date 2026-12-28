@@ -1,13 +1,14 @@
 // Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
 // (window.ts) from the shell markup and stylesheets moss ships; and site/home/ui/app-analytics.html, the
 // Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes both;
+// with `--live <file>` it writes only the window around a site built in the page (live-window.ts).
 // scripts/check-demo-fresh.mjs imports buildWindow() and buildAnalytics() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lastChange, MANIFEST } from '../../../../packages/moss-ui/scripts/build-demo.mjs';
-import { allSheets, DESKTOP, dividerHtml, docsMarkup, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
+import { allSheets, DESKTOP, dividerHtml, docsMarkup, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, stripImports, titlebarHtml } from './shell-parts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
@@ -15,8 +16,9 @@ export const WINDOW_FILE = 'site/home/ui/app-window.html';
 export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
 const previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
-const shellHtml = [
-  docsMarkup(`<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`),
+const shell = (options) => docsMarkup(`<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`, options);
+const windowHtml = (shellHtml) => [
+  shellHtml,
   '<iframe id="moss-docs-editor" class="moss-docs-editor" title=""></iframe>',
   docsMarkup(dividerHtml),
 ].join('\n');
@@ -41,7 +43,7 @@ const bundle = (entry, define = {}) => buildSync({
   metafile: true,
   write: false,
 });
-const { outputFiles, metafile } = bundle('window.ts', { __SHELL_HTML__: JSON.stringify(shellHtml) });
+const { outputFiles, metafile } = bundle('window.ts', { __SHELL_HTML__: JSON.stringify(windowHtml(shell())) });
 const script = outputFiles[0].text;
 
 const sheetsCss = (sheets) => buildSync({
@@ -102,7 +104,17 @@ export function buildAnalytics() {
   return { html: analyticsHtml, sources };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The window around a site built in the page (live-window.ts). No docs page shows it, so nothing keeps a built copy here. */
+export function buildLiveWindow() {
+  const { outputFiles } = bundle('live-window.ts', { __SHELL_HTML__: JSON.stringify(windowHtml(shell({ launchScreen: true }))) });
+  const sheets = [`${MOSS_UI}/styles/shared/toast.css`, `${MOSS_UI}/styles/shared/tooltip.css`, `${MOSS_UI}/styles/shared/modal.css`, 'app/style.css'].map((f) => stripImports(readFileSync(resolve(DESKTOP, f), 'utf8')));
+  return page(sheetsCss([...shellSheets(), ...sheets, local('window.css'), local('refusal.css')]), '', outputFiles[0].text);
+}
+
+const live = process.argv.indexOf('--live');
+if (process.argv[1] === fileURLToPath(import.meta.url) && live > 0) {
+  writeFileSync(process.argv[live + 1], buildLiveWindow());
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [file, text] of [[WINDOW_FILE, html], [ANALYTICS_FILE, analyticsHtml]]) {
     writeFileSync(resolve(REPO, file), text);
     console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);

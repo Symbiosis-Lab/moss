@@ -116,7 +116,7 @@ fn publish(root: &Path, manager: &std::sync::Arc<PluginManager>, retry: &[&str],
         let linkedin: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/plugins/linkedin-signals.json")).unwrap();
         let look = super::fixtures::looks(serde_json::from_value(linkedin["recordings"]["draft_load"].clone()).unwrap());
         let opts = SendOptions { retry: &retry, only_source: from_page.then_some(SOURCE), look: Some(&look), ..SendOptions::test("https://example.org", &emit) };
-        after_live(&root, &opts, || Ok(manager)).await
+        after_live(&root, &opts, || Ok(manager)).await.unwrap()
     })
 }
 
@@ -188,7 +188,7 @@ async fn a_linkedin_press_confirmed_by_its_load_lets_the_next_network_open() {
         let emit = |_: &Sent| {};
         let look = super::fixtures::looks(serde_json::from_value(linkedin["recordings"]["published_load"].clone()).unwrap());
         let opts = SendOptions { only_source: Some(SOURCE), look: Some(&look), ..SendOptions::test("https://example.org", &emit) };
-        after_live(&root_, &opts, || Ok(manager_)).await
+        after_live(&root_, &opts, || Ok(manager_)).await.unwrap()
     });
     let shown = async { while pages(&desk).is_empty() { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
     tokio::time::timeout(std::time::Duration::from_secs(10), shown).await.expect("linkedin opens");
@@ -248,7 +248,7 @@ async fn publish_update_never_leaves_silently() {
             let emit = |_: &Sent| {};
             let look = super::fixtures::looks(Vec::new());
             let opts = SendOptions { only_source: Some(SOURCE), only_channel: Some("linkedin"), look: Some(&look), ..SendOptions::test("https://example.org", &emit) };
-            after_live(&root, &opts, || Ok(manager)).await
+            after_live(&root, &opts, || Ok(manager)).await.unwrap()
         })
     };
     let send = publish_linkedin();
@@ -256,7 +256,7 @@ async fn publish_update_never_leaves_silently() {
     manager.cancel_copy("linkedin");
     let sent = ended(send).await;
     assert_eq!(pages(&desk), drafts(&["linkedin"]), "one new draft");
-    assert!(matches!(last(&sent), Some(Outcome::Unconfirmed { editor: true, .. })), "{sent:?}");
+    assert!(matches!(last(&sent), Some(Outcome::Unconfirmed { author_looks: true, .. })), "{sent:?}");
 
     // Publish leaves the copy it could not confirm; what the person sees is its mark.
     let sent = ended(publish_linkedin()).await;
@@ -453,7 +453,7 @@ async fn a_run_with_no_panel_opens_no_editor() {
     std::fs::write(map, serde_json::to_vec(&articles).unwrap()).unwrap();
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
     let emit = |_: &Sent| {};
-    let sent = after_live(root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await;
+    let sent = after_live(root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await.unwrap();
     assert!(!sent.iter().any(|s| matches!(s.outcome, Outcome::Posted { .. } | Outcome::HandedOff { .. } | Outcome::Open { .. })), "{sent:?}");
     let r = record(root, "linkedin");
     assert!(r.state != State::Posted && r.handoff.is_none() && r.remote.is_none(), "{r:?}");

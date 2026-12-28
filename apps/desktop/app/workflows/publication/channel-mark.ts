@@ -80,7 +80,7 @@ export function channelDecision(f: DecisionFacts): Decision {
     case 'saving': return intent.on ? { pressed: true, mark: { lamp: 'pending' }, click: 'off' }
       : { pressed: false, mark: { lamp: 'off' }, click: unsure(choice) || f.editor ? 'enable' : 'turn-on' };
   }
-  const fresh = choice.rest.at === 'goes' && !choice.rest.second && !choice.on;
+  const fresh = !choice.on && (choice.rest.at === 'looks' || (choice.rest.at === 'goes' && !choice.rest.second));
   if (unsure(choice) || (f.editor && fresh)) return { pressed: false, mark: { lamp: 'off' }, click: 'enable' };
   const mark = restingMark(choice, f.edited, signedOut);
   // Only a channel that is on wears a signed-out mark that did not fail, so its click is a turn-off, which never asks.
@@ -111,6 +111,8 @@ function restingMark(choice: ChannelChoice, edited: boolean | null, signedOut?: 
   }
   if (!on) return { lamp: 'off' };
   if (rest.at === 'goes') return goes(rest.second);
+  // It may be out already; the publish looks for it before it posts.
+  if (rest.at === 'looks') return goes();
   if (edit_goes && edited) return goes();
   return { lamp: 'attention', ask: needs(rest, signedOut) };
 }

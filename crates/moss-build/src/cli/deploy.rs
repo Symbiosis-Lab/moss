@@ -350,7 +350,7 @@ pub fn publish(
         let print = |s: &crate::syndication::send::Sent| eprint!("{}", crate::syndication::send::render(std::slice::from_ref(s)));
         let _phase = crate::build::phase::PhaseTrace::start("after_publish");
         let site = folder.to_string_lossy();
-        let (_sent, pictures, visits) = tokio::join!(
+        let (sent, pictures, visits) = tokio::join!(
             crate::syndication::send::after_publish(folder, url, host_ports, &flags.retry_copies, flags.copies_of.as_deref(), &print),
             crate::deploy::remote_pictures::check_published(folder, url),
             crate::plugins::manager::analytics::read_after_publish(&site),
@@ -360,6 +360,8 @@ pub fn publish(
         }
         if let Some(page) = flags.copies_of.as_deref().filter(|p| !crate::syndication::send::is_a_page(folder, p)) {
             eprintln!("--copies-of={page} names no page of this site; no copies sent");
+        } else if let Err(unsent) = sent {
+            eprintln!("no copies sent: {}", unsent.reason);
         }
     }
     report

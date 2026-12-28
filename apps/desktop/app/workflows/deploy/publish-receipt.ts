@@ -741,6 +741,8 @@ export interface PublishScope {
   readonly visit?: number;
   /** The post's chosen channels whose copy a publish would send; the rest stand up to date. */
   readonly copiesDue: readonly string[];
+  /** The page changed since the site was last published; null while moss doesn't know. */
+  readonly edited?: boolean | null;
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
   /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */

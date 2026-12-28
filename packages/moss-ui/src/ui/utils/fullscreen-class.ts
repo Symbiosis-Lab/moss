@@ -91,12 +91,17 @@ export function __resetFullscreenClassForTest(): void {
  * styles them, and `controls-trailing` holds only when some sit trailing.
  *
  * `isMacPlatform()` (kbd-label.ts) answers the own-titlebar half for
- * keyboard-shortcut labels too. Call once at boot in every window: the
+ * keyboard-shortcut labels too. A host without window controls gets none of
+ * them, on every platform. Call once at boot in every window: the
  * launcher, the app shell and the editor.
  */
 export function applyOwnTitlebarClass(
   layout: string | undefined = window.__MOSS_BUTTON_LAYOUT__,
 ): void {
+  if (host.windowControls === 'none') {
+    document.body.classList.remove('own-titlebar', 'controls-trailing', 'platform-linux');
+    return;
+  }
   // Only the Linux host names a layout, so its presence is what says Linux.
   const linux = layout !== undefined;
   const placed = linux ? placeWindowButtons(layout) : undefined;

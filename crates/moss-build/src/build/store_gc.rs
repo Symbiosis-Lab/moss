@@ -281,8 +281,9 @@ impl GenerationWriteLock {
     /// named for it was copied from the same entries. It holds them all when
     /// no copy of it was cut off or shipped bytes that drifted from the
     /// manifest (either leaves the lock file behind, so [`Self::fresh`] is
-    /// false) and every entry is present: each file lands by rename, so a
-    /// present file is whole. The presence check also lets a generation that
+    /// false) and every entry is present. A first copy writes straight to the
+    /// final names, so a cut-off one can leave a short file under one: only
+    /// the lock file it leaves tells. The presence check also lets a generation that
     /// shipped without an evicted `_moss/math/` PNG pick it up on a later seal.
     /// Asked under this lock, so no GC can remove the directory between this
     /// answer and the promotion.

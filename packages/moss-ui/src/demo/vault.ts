@@ -6,6 +6,8 @@
  * Left out on purpose: a rename or a move rewrites no links, and a delete
  * finds no references. Frontmatter is one `key: value` per line, no nesting.
  */
+import { isHttpUrl } from '../ui/shared/url-scheme';
+import { folderHomeTakeover } from '../ui/editor/session/node-class';
 import type {
   DirEntry, EditorFileInfo, EditorReferenceResolution, EngineResult, HeadingState, JsonValue, PagePosition, PageSource, ParsedFrontmatter,
   PickedRef, RenameRefsSummary, RestoreReport, SaveResult, TemplateMeta, TreeNode, UndoResult,
@@ -14,6 +16,9 @@ import type {
 
 const ok = <T>(data: T): EngineResult<T> => ({ status: "ok", data });
 const err = <T>(error: string): EngineResult<T> => ({ status: "error", error });
+
+/** File names that are a folder's home page, the first found winning. */
+const INDEX_STEMS = ["index", "readme", "_index", "main"];
 
 function parentOf(path: string): string {
   const idx = path.lastIndexOf("/");
@@ -33,6 +38,15 @@ function stem(name: string): string {
   const idx = name.lastIndexOf(".");
   return idx <= 0 ? name : name.slice(0, idx);
 }
+
+/** A name as an address has it. */
+const slug = (name: string): string => name.toLowerCase().replaceAll(" ", "-");
+
+/** Whether a file's name makes it its folder's own page (crates/moss-core/src/home.rs, is_home_file). */
+const isHomeName = (path: string, folderName: string): boolean => {
+  const name = slug(stem(baseName(path)));
+  return INDEX_STEMS.includes(name) || name === slug(folderName);
+};
 
 /** The last part of the name, so no name reaches another folder. */
 function sanitizeName(raw: string): string {
@@ -165,13 +179,19 @@ export class Vault {
     return this.files.get(abs)?.mtime ?? this.dirs.get(abs) ?? 0;
   }
 
-  /** The page marked `home: true`, else the one named as its folder, else the first by name. */
+  /** The engine's election (crates/moss-core/src/home.rs): the page marked `home: true`, else an index page, else the one
+   *  named as its folder, else the first by name, which the root does not take: there the app offers to create a home page. */
   private homeOf(dirAbs: string, folderName: string): string | null {
     const { files } = this.directChildren(dirAbs);
     if (files.length === 0) return null;
     for (const f of files) if (this.files.get(f)!.frontmatter.home === true) return f;
-    const selfNamed = files.find((f) => stem(baseName(f)) === folderName);
+    for (const name of INDEX_STEMS) {
+      const index = files.find((f) => stem(baseName(f)).toLowerCase() === name);
+      if (index) return index;
+    }
+    const selfNamed = files.find((f) => isHomeName(f, folderName));
     if (selfNamed) return selfNamed;
+    if (dirAbs === this.root) return null;
     return [...files].sort((a, b) => baseName(a).localeCompare(baseName(b)))[0];
   }
 
@@ -192,7 +212,7 @@ export class Vault {
       node.is_home = f === homeAbs;
       return node;
     });
-    const children = [...dirNodes, ...fileNodes]; // folders-first
+    const children = this.inSiteOrder([...dirNodes, ...fileNodes]);
     const modified = children.length > 0
       ? Math.max(...children.map((c) => c.modified ?? 0))
       : this.dirs.get(abs)!;
@@ -201,6 +221,23 @@ export class Vault {
       publish_date: null, date_source: "none", is_home: false,
       file_id: null, children, hidden: 0,
     };
+  }
+
+  /** The site's own order, as the app's tree lists a folder (crates/moss-core/src/source_edit/tree.rs): the home page,
+   *  then the pages and folders, newest first where half the pages have a date, else by title. */
+  private inSiteOrder(nodes: TreeNode[]): TreeNode[] {
+    const facts = new Map(nodes.map((node) => {
+      const page = node.is_dir ? node.children!.find((c) => c.is_home)?.path : node.path;
+      const fm = page ? this.files.get(page)!.frontmatter : {};
+      return [node, { date: typeof fm.date === "string" ? fm.date : "", label: typeof fm.title === "string" ? fm.title : node.name }];
+    }));
+    const pages = nodes.filter((node) => !node.is_dir && !node.is_home);
+    const dated = pages.filter((node) => facts.get(node)!.date).length;
+    const byDate = dated > 0 && dated * 2 >= pages.length;
+    return nodes.sort((a, b) => {
+      const [x, y] = [facts.get(a)!, facts.get(b)!];
+      return Number(b.is_home) - Number(a.is_home) || (byDate ? y.date.localeCompare(x.date) : 0) || x.label.localeCompare(y.label);
+    });
   }
 
   /** Every page as its file's text, keyed by its path inside the folder: what the page preview renders. */
@@ -256,11 +293,23 @@ export class Vault {
     return rec ? ok(rec.body) : err(`No such file: ${filePath}`);
   }
 
-  /** The page's `title:`, or its filename when it has none; `title: ""` hides it. */
+  /** Whether the page is its folder's own, by its marker or its name. */
+  private isFolderPage(filePath: string, frontmatter: Record<string, JsonValue>): boolean {
+    const parent = parentOf(filePath);
+    return frontmatter.home === true || isHomeName(filePath, parent === this.root ? this.rootName : baseName(parent));
+  }
+
+  /** The page's `title:`, or its filename when it has none. `title: ""` hides it, and so does being the site's home or
+   *  marked `home: true`; a folder's own page shows it unless its text has a heading of its own
+   *  (crates/moss-core/src/heading/state.rs, editor_heading). */
   headingState(filePath: string, frontmatter: JsonValue): HeadingState {
-    const title = (frontmatter as Record<string, JsonValue> | null)?.title;
-    if (typeof title === "string") return { visible: title.trim() !== "", text: title, source: "Title" };
-    return { visible: true, text: stem(baseName(filePath)).replace(/[-_]/g, " "), source: "Filename" };
+    const fm = (frontmatter ?? {}) as Record<string, JsonValue>;
+    const { title } = fm;
+    const atRoot = parentOf(filePath) === this.root;
+    const ownHeading = /^# \S/m.test(this.files.get(filePath)?.body ?? "");
+    const shown = !this.isFolderPage(filePath, fm) || (!atRoot && fm.home !== true && !ownHeading);
+    if (typeof title === "string") return { visible: shown && title.trim() !== "", text: title, source: "Title" };
+    return { visible: shown, text: stem(baseName(filePath)).replace(/[-_]/g, " "), source: "Filename" };
   }
 
   position(filePath: string): PagePosition {
@@ -272,8 +321,7 @@ export class Vault {
   /** Where the built site would have this page or folder. */
   urlOf(path: string): string {
     const dir = this.dirs.has(path) || this.position(path) !== "page" ? (this.dirs.has(path) ? path : parentOf(path)) : path;
-    const slug = dir.slice(this.root.length).replace(/\.md$/, "").toLowerCase().replaceAll(" ", "-");
-    return `${slug}/`;
+    return `${slug(dir.slice(this.root.length).replace(/\.md$/, ""))}/`;
   }
 
   /** The page behind an address; for a folder with none, the home file that would be its page. */
@@ -285,7 +333,7 @@ export class Vault {
     const name = folder && baseName(folder);
     return {
       source_path: page, is_article: page !== null && this.position(page) === "page",
-      takeover: folder && name ? { kind: "folder-home", display: name, field: null, files: [{ dir: folder, name, frontmatter: {} }] } : null,
+      takeover: folder && name ? folderHomeTakeover(folder, name) : null,
     };
   }
 
@@ -302,6 +350,9 @@ export class Vault {
   }
 
   resolveReference(text: string, isEmbed: boolean): EditorReferenceResolution {
+    if (isHttpUrl(text)) {
+      return { target: text, is_embed: isEmbed, kind: { kind: "external", data: { url: text } }, resolved: null, url: null, anchor: null, resolved_path: null, message: null, candidates: [] };
+    }
     const name = text.split("#")[0];
     const page = [...this.files.keys()].find((f) => stem(baseName(f)) === baseName(name)) ?? null;
     return {
@@ -335,9 +386,7 @@ export class Vault {
     if (!rec) return err(`No such file: ${page}`);
     const parent = parentOf(page);
     const dir = this.relative(parent);
-    const folderName = parent === this.root ? this.rootName : baseName(parent);
-    const name = stem(baseName(page)).toLowerCase();
-    if (rec.frontmatter.home === true || ["index", "readme", "_index", "main"].includes(name) || name === folderName.toLowerCase()) {
+    if (this.isFolderPage(page, rec.frontmatter)) {
       return ok({ dir, becomes_folder: false });
     }
     return ok({ dir: dir ? `${dir}/${stem(baseName(page))}` : stem(baseName(page)), becomes_folder: true });
@@ -364,11 +413,11 @@ export class Vault {
       if (made.status === "error") return made;
       dir = made.data;
     }
-    const created = this.createFiles([{ dir, name: kind === "folder" ? clean : withMdExt(clean), frontmatter }]);
+    const created = this.createFiles([{ dir, name: kind === "folder" ? `${clean}.md` : clean, frontmatter }]);
     if (created.status === "error") return created;
     return ok({
       path: this.relative(created.data[0]),
-      reference: kind === "folder" ? `![[${clean}/]]` : `[[${stem(withMdExt(clean))}]]`,
+      reference: kind === "folder" ? `![[${clean}/]]` : `[[${stem(baseName(created.data[0]))}]]`,
       summary: this.summarize(moved),
     });
   }

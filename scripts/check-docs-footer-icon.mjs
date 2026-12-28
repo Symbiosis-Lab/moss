@@ -30,12 +30,15 @@ async function checkFooter(browser, engine, width, { path, name, labels }) {
       const studio = right.querySelector('a:not(.footer-github)');
       const box = node => node.getBoundingClientRect();
       const mid = rect => rect.top + rect.height / 2;
+      // The footer's own edges: the links' paragraph has no box, since its two groups are cells of the footer's grid.
+      const pad = getComputedStyle(el);
+      const start = box(el).left + parseFloat(pad.paddingLeft), end = box(el).right - parseFloat(pad.paddingRight);
       const inset = parseFloat(getComputedStyle(icon, '::after').inset) || 0;
       return {
         labels: Array.from(left.querySelectorAll('a'), a => a.textContent.trim()),
         first: row.firstElementChild === left && right.firstElementChild === icon,
-        startGap: Math.abs(box(left).left - box(row).left),
-        endGap: Math.abs(box(right).right - box(row).right),
+        startGap: Math.abs(box(left).left - start),
+        endGap: Math.abs(box(right).right - end),
         centerDelta: Math.abs(mid(box(icon)) - mid(box(studio))),
         hitSize: Math.min(box(icon).width, box(icon).height) - 2 * inset,
         overflow: document.documentElement.scrollWidth > innerWidth,

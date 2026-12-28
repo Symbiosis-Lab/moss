@@ -2647,6 +2647,16 @@ describe("NavigationManager history reconciliation", () => {
     expect(navManager["history"]._stack).toEqual([home, page, image]);
   });
 
+  test("a rename replaces the page instead of putting the old address behind Back", async () => {
+    const home = "http://localhost:8080/";
+    echo(home);
+    echo(home + "untitled/");
+    navManager.renamePage(home + "untitled/", home + "garden/");
+    echo(home + "garden/");
+    await navManager.goBack();
+    expect(navManager.getCurrentUrl()).toBe(home);
+  });
+
   test("a back_forward echo without pendingNavType moves the index (no truncation)", () => {
     echo("http://localhost:8080/", "navigate");
     echo("http://localhost:8080/b/", "navigate");

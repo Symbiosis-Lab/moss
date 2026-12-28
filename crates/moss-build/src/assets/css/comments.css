@@ -338,31 +338,6 @@ a.comment-author:hover {
   color: var(--moss-error, #c85450);
 }
 
-/* ==========================================================================
-   Comment submit button state transitions
-   Driven by artalk.ts via `form.dataset.state`. The sub-element geometry
-   (position:absolute, opacity:0 baseline) comes from the shared bare
-   `.moss-btn__*` rules in site.css; these rules add the visibility changes.
-   ========================================================================== */
-
-
-/* success — keep the full pill shape (no circle collapse like subscribe) */
-.comment-form[data-state="success"] .moss-btn__label { opacity: 0; }
-.comment-form[data-state="success"] .moss-btn__spinner { opacity: 0; }
-.comment-form[data-state="success"] .moss-btn__check { opacity: 1; transform: scale(1); }
-.comment-form[data-state="success"] .moss-btn__check svg path { stroke-dashoffset: 0; }
-
-/* error — label turns red + shake */
-.comment-form[data-state="error"] .moss-btn__label { color: var(--moss-error, #c85450); }
-.comment-form[data-state="error"] .moss-btn { animation: moss-btn-shake 0.4s ease; }
-@keyframes moss-btn-shake {
-  0%, 100% { transform: translateX(0); }
-  20%       { transform: translateX(-4px); }
-  40%       { transform: translateX(4px); }
-  60%       { transform: translateX(-3px); }
-  80%       { transform: translateX(3px); }
-}
-
 /* Default form slot — collapses when form relocates */
 .comment-form-slot {
   overflow: hidden;
@@ -571,7 +546,6 @@ a.comment-author:hover {
   .comment-float-shell {
     transition: none;
   }
-  .comment-form[data-state="error"] .moss-btn,
   .comment-form--reply {
     animation: none;
   }

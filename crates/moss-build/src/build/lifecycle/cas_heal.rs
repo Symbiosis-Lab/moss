@@ -230,7 +230,7 @@ impl StagedLinks {
         staging_path: &Path,
         local: Option<&Path>,
     ) -> Placement {
-        self.place(oid, staging_path, true, || objects.link_to_inode(oid, staging_path, local))
+        self.place(oid, staging_path, true, crate::build::stat::recording_clock(), || objects.link_to_inode(oid, staging_path, local))
     }
 
     /// Copy `source`, whose bytes hash to `hash` by the producer's own
@@ -238,9 +238,15 @@ impl StagedLinks {
     /// A stat that stops vouching re-copies rather than re-hashing: the hash
     /// is not the CAS's.
     pub(crate) fn copy(&mut self, source: &Path, hash: &str, staging_path: &Path) -> Placement {
-        self.place(hash, staging_path, false, || {
+        self.place(hash, staging_path, false, crate::build::stat::recording_clock(), || {
             crate::build::io_utils::copy_output(source, staging_path).map(|()| None).map_err(|e| e.to_string())
         })
+    }
+
+    /// Record `staging_path`, which a clone of its whole folder has just laid,
+    /// as holding `hash`. `cloned_at` is the clock read before that clone.
+    pub(crate) fn cloned(&mut self, hash: &str, staging_path: &Path, cloned_at: Option<u64>) -> Placement {
+        self.place(hash, staging_path, false, cloned_at, || Ok(None))
     }
 
     fn place(
@@ -248,6 +254,8 @@ impl StagedLinks {
         oid: &str,
         staging_path: &Path,
         renew: bool,
+        // Sampled before the bytes land, like every other record's clock.
+        recorded_at: Option<u64>,
         write: impl FnOnce() -> Result<Option<u64>, String>,
     ) -> Placement {
         use crate::build::io_utils::Presence;
@@ -263,8 +271,6 @@ impl StagedLinks {
             }
             _ => {}
         }
-        // Sampled before the bytes land, like every other record's clock.
-        let recorded_at = crate::build::stat::recording_clock();
         let written_inode = match write() {
             Ok(inode) => inode,
             Err(e) => return Placement::Failed(e),
