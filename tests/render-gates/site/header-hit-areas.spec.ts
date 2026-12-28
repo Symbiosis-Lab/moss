@@ -47,6 +47,7 @@
  *   npx playwright test -c playwright/header-hit-areas.config.ts
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { animationsDone } from "../../support/settled";
 import { gatePort } from "../../../playwright/gate-ports";
 
 async function setTheme(page: Page, theme: "light" | "dark") {
@@ -559,10 +560,9 @@ test(".font-trigger and .font-pill button share the header's own focus-visible r
   await page.locator(".font-trigger").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".font-pill")).toHaveClass(/visible/);
-  // .font-pill's own open transition (opacity/transform) runs 280ms
-  // (site.css); re-focusing a still-animating element mid-transition landed
-  // the focus back on .font-trigger instead in earlier runs of this gate.
-  await page.waitForTimeout(300);
+  // The pill's visibility transitions too: until its first frame is drawn the
+  // pill is still hidden, and a hidden button takes no focus.
+  await animationsDone(page.locator(".font-pill"));
 
   const pillButton = await outlineOf('.font-pill button[data-scale=""]');
   expect(
