@@ -11,7 +11,7 @@ goes_on_to: ["[[Your records]]"]
 cover: false
 ---
 
-A shared cloud folder lets two people edit the same site or one person work on two computers. It includes drafts, settings and reader records.
+Share your website address with readers. Share the folder only with people you trust to run the site. It contains drafts, reader records and the key moss uses to publish.
 
 ## Share the folder
 
@@ -33,8 +33,6 @@ If the page is open, moss merges incoming edits. Where both of you edited the sa
 
 ## Choose a drive
 
-Tested on macOS.
-
 <!-- providers:drives -->
 <ul class="providers">
 <li data-state="tested"><img src="/assets/providers/icloud.svg" alt="" width="20" height="20"><a href="https://www.icloud.com">iCloud Drive</a><span class="state">Tested</span><span class="check">Share with <b>People you choose</b>, set to <b>Can edit</b>. Then right-click the folder and choose <b>Keep Downloaded</b>.</span></li>
@@ -46,4 +44,4 @@ Tested on macOS.
 
 Details: [[Data files]]
 
-Yours isn't here? [Tell us which drive you use](https://www.symbiosis-lab.org/services/help/).
+[Report a problem](https://github.com/Symbiosis-Lab/moss/issues/new/choose)

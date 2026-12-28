@@ -9,13 +9,17 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Plugins]]"]
 ---
 
-An AI agent can work directly in your site folder. You can ask it to put the places you write about on a map, then edit the pages yourself in moss.
-
-Open the folder in Claude Code, Cursor or another local agent. Paste this line.
+Open your site folder in Claude Code, Cursor or another AI coding agent. Paste this line.
 
 `Design a website with moss: mosspub.com/start.md`
 
-The agent installs moss if needed. Open the same folder in moss to preview its edits. Press [[Hosting|Publish]] when you’re ready.
+## An event template
+
+If you run a series of talks, try this request.
+
+`Make a reusable event template in moss with a date and venue. Show me how to add the next event myself. Leave the site unpublished.`
+
+For the next event, open the same folder in moss. Use the arrow at the top right of the editor to [[Templates#Start a page from it|choose the template]]. Enter the title, date and venue. Edit the description, check the preview and press [[Hosting|Publish]] when you’re ready.
 
 ## Before a big change
 

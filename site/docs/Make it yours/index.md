@@ -1,4 +1,5 @@
 ---
+translationKey: docs-section-make-it-yours
 title: Customize
 order: 5
 description: "Change how the site looks and works, by hand or with an AI agent."

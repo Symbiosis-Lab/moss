@@ -1,4 +1,5 @@
 ---
+translationKey: docs-section-data-and-privacy
 title: Data and privacy
 order: 6
 description: "Your visits and subscribers are copied into your folder, and open without moss."

@@ -1,4 +1,5 @@
 ---
+translationKey: docs-configuration
 title: Configuration
 url: configuration
 order: 4

@@ -21,6 +21,8 @@ In moss
 
 Write one question per line. Choose text, email, date or a list of options. Mark required fields with `*` ([[Writing syntax#Form|example]]).
 
+To accept entries only from invited readers, [[Members-only pages#A form for invited readers|limit the page to a list of email addresses]].
+
 ## Read the answers
 
 **moss hosting** emails you each entry. Publish to download new entries to your private `Inbox`.[^tab] Moving an entry onto your site makes it public. Suspected spam goes to `On hold`. Entries in `Rejected` stay private.

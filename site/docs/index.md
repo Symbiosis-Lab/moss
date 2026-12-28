@@ -67,8 +67,8 @@ Or paste this into your AI agent.
 
 [[Bringing a site in|Import from an existing site]], [[How moss works#Open a folder|start from a starter folder]], or [[How moss works#Open a folder|simply start writing]].
 
-- [[How moss works]]
 - [[Folders and pages]]
+- [[Working together]]
 :::
 
 ::: {.docs-start-step}
@@ -76,8 +76,8 @@ Or paste this into your AI agent.
 
 Write in [[Markdown]], or [[The editor#Write|plain text]], with [[Markdown#Write in Obsidian|any editor]]. [[Page blocks#Add a block|Insert sections]] with <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
 
-- [[The editor]]
-- [[Media and files]]
+- [[Links and embeds]]
+- [[Templates]]
 :::
 
 ::: {.docs-start-step}
@@ -85,8 +85,8 @@ Write in [[Markdown]], or [[The editor#Write|plain text]], with [[Markdown#Write
 
 Press [[Hosting#Put your site online|Publish]], sign in by email, and choose a name for your site. Get [[Address|your own domain]] if you want one.
 
-- [[Hosting]]
-- [[Address]]
+- [[Search on your site]]
+- [[Sites in several languages]]
 :::
 
 ::: {.docs-start-step}
@@ -94,16 +94,16 @@ Press [[Hosting#Put your site online|Publish]], sign in by email, and choose a n
 
 Turn on [[Subscribers]] for email newsletters, and add [[Channels]] to send posts to the networks you’re on.
 
-- [[Subscribers]]
-- [[Channels]]
+- [[Comments]]
+- [[Forms]]
 :::
 
 ::: {.docs-start-step}
 ### 5 Customize
 
-[[Themes|Change how your site looks]].
+moss is a local-first framework. [[Themes|Design your site]] and publishing workflow with an AI coding agent. Then write, preview and publish on your own. Run moss on a server with the [[Command line|CLI]], or use it in [VS Code](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/vscode-moss) or [Obsidian](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss).
 
-- [[Themes]]
+- [[Plugins]]
 - [[Build with an AI agent]]
 :::
 ::::

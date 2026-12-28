@@ -11,6 +11,8 @@ cover: false
 
 For pages that share a layout, save one as a template. Each new page starts with the same text and properties.
 
+You can also [[Build with an AI agent#An event template|ask an AI agent to make an event template]].
+
 ## Make one
 
 Keep only the text and properties you want to reuse. Right-click the page name, choose **Save as Template…** and name the template.
