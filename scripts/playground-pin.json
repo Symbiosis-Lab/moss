@@ -1,6 +1,12 @@
 {
   "repo": "Symbiosis-Lab/moss-playground",
-  "tag": "engine-1fc5733c965f",
+  "tag": "engine-fdd9e11cbf52",
   "asset": "moss-playground.tar.gz",
-  "sha256": "de155a4b21f6ceaff7a8c540e013d5a122e6aa6187044cef6f34451532fd8a2c"
+  "sha256": "5fd60504c687b696352b83762fd276f8468349d015d9ffb19401fc2fad7975ab",
+  "built": "2026-12-16",
+  "source": {
+    "commit": "ed01aedd07118cf23c60111979c9d433f6af397f",
+    "patch": "engine-source.patch.br",
+    "patchSha256": "640f9549dce2e25daa24b661f5de3a4d2688a00b759b3d9e558af862e836012d"
+  }
 }

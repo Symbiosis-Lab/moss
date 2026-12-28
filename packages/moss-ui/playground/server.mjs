@@ -1,6 +1,6 @@
 // Test host: sub-path, NO isolation headers, x.br for a browser that accepts br (Caddy `precompressed br`) else on-the-fly gzip, and the docs host's caching (max-age=300, weak ETag, 304 on revalidation: WebKit revalidates the worker script). usage: node server.mjs <port>
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
-const root = path.resolve('dist'), BASE = '/docs/playground/';
+const root = path.resolve(process.argv[3] || 'dist'), BASE = '/docs/playground/';
 const T = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', wasm: 'application/wasm', md: 'text/markdown' };
 const stats = { wire: {}, sent: {} };
 http.createServer((req, res) => {

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { install, readPin, stampProblem } from '../sync-playground.mjs';
+import { engineLine, install, readPin, stampProblem } from '../sync-playground.mjs';
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'sync-playground-'));
@@ -45,8 +45,16 @@ test('a folder from another release fails the check', (t) => {
   assert.match(stampProblem({ ...pin, tag: 't2', sha256: 'f'.repeat(64) }, dest), /holds t1, not the pinned t2/);
 });
 
-test('the pin names a repo, tag, asset and sha256', () => {
+test('the pin names the release and the source its engine was built from', () => {
   const pin = readPin();
   for (const key of ['repo', 'tag', 'asset']) assert.equal(typeof pin[key], 'string', key);
   assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+  assert.match(pin.source.commit, /^[0-9a-f]{40}$/);
+  assert.match(pin.source.patchSha256, /^[0-9a-f]{64}$/);
+  assert.match(engineLine(pin), /^engine built \d{4}-\d\d-\d\d \(\d+ days ago\) from moss [0-9a-f]{12} plus /);
+});
+
+test('the engine line counts whole days since the build', () => {
+  const pin = { built: '2026-12-16', source: { commit: 'a'.repeat(40), patch: 'p.br' } };
+  assert.equal(engineLine(pin, new Date('2027-01-15T10:00:00Z')), 'engine built 2026-12-16 (30 days ago) from moss aaaaaaaaaaaa plus p.br');
 });

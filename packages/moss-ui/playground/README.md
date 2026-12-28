@@ -29,3 +29,11 @@ The engine input is a threaded WASI build of moss-cli with support for external 
 Open [the local playground](http://localhost:8080/docs/playground/). Serve the files in `dist/` together at a directory URL on HTTPS or localhost. Serve the Brotli siblings to clients that accept them. The service worker must have scope over that directory. It supplies isolation headers after one reload for a standalone visit. In a frame the parent must already be cross-origin isolated and allow the same-origin frame to use isolation. Register the playground worker before inserting the frame.
 
 Only use trusted samples on the host origin. Arbitrary author scripts require a separate preview origin.
+
+## Check an installed playground
+
+The window can be newer than the engine beside it. From the repository root, this opens the installed folder in Chromium and WebKit, edits a page and waits for the edit in the rebuilt preview:
+
+```sh
+node packages/moss-ui/playground/check-installed.mjs site/docs/playground
+```

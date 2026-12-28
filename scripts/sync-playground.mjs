@@ -3,10 +3,11 @@
 // and service worker) into site/docs/playground/ from the release scripts/playground-pin.json names.
 //
 //   node scripts/sync-playground.mjs           fetch, verify the sha256, unpack, stamp
-//   node scripts/sync-playground.mjs --check   no network: red unless the stamp matches the pin
+//   node scripts/sync-playground.mjs --check   no network: red unless the stamp matches the pin; prints the engine's age
 //
 // The folder is gitignored: its 40-odd MB live in the dist repo's release, not in moss's history.
 // predeploy-landing.mjs runs --check, so a deploy never ships a missing or stale playground.
+// `source` in the pin is what the engine was built from: a moss commit plus a patch, which is an asset of the same release.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,12 @@ const STAMP = '.pin.json';
 export const readPin = (file = PIN_FILE) => JSON.parse(readFileSync(file, 'utf8'));
 export const assetURL = (pin) => `https://github.com/${pin.repo}/releases/download/${pin.tag}/${pin.asset}`;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// The engine is older than the window around it, so its age is shown. It never fails the check.
+export function engineLine(pin, now = new Date()) {
+  const days = Math.floor((now - new Date(pin.built)) / 86_400_000);
+  return `engine built ${pin.built} (${days} days ago) from moss ${pin.source.commit.slice(0, 12)} plus ${pin.source.patch}`;
+}
 
 // Null when the folder holds exactly the pinned release, else what is wrong and how to fix it.
 export function stampProblem(pin, dest = DEST) {
@@ -57,6 +64,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const problem = stampProblem(pin);
   if (process.argv.includes('--check')) {
     if (problem) { console.error(`sync-playground: ${problem}`); process.exit(1); }
+    console.log(`sync-playground: ${engineLine(pin)}`);
   } else if (problem) {
     const url = assetURL(pin);
     const res = await fetch(url);
