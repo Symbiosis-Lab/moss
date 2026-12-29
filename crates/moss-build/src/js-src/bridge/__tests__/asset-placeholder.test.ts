@@ -64,6 +64,16 @@ function fail(el: HTMLImageElement | HTMLVideoElement): void {
   el.dispatchEvent(new Event("error", { bubbles: false }));
 }
 
+/** A page at the preview server's address: only its own pictures are asked for again. */
+function previewDoc(url = "http://preview.test/page/"): Document {
+  const doc = document.implementation.createHTMLDocument("preview");
+  Object.defineProperty(doc, "URL", { value: url });
+  const base = doc.createElement("base");
+  base.href = url;
+  doc.head.appendChild(base);
+  return doc;
+}
+
 beforeEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-theme");
@@ -71,7 +81,7 @@ beforeEach(() => {
 });
 
 test("a picture still downloading (503) rests three ticks, then restores when its original arrives", async () => {
-  const doc = document.implementation.createHTMLDocument("preview");
+  const doc = previewDoc();
   const img = doc.createElement("img");
   img.src = "/assets/card.webp";
   img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100 } as DOMRect);
@@ -107,7 +117,7 @@ test("a picture still downloading (503) rests three ticks, then restores when it
 });
 
 test("the retry probe skips offscreen images", async () => {
-  const doc = document.implementation.createHTMLDocument("preview");
+  const doc = previewDoc();
   const img = doc.createElement("img");
   img.src = "/assets/offscreen.webp";
   img.getBoundingClientRect = () => ({ left: 1200, top: 0, right: 1300, bottom: 100 } as DOMRect);
@@ -130,7 +140,7 @@ test("the retry probe skips offscreen images", async () => {
 });
 
 test("teardown aborts an in-flight probe and cannot restore its image", async () => {
-  const doc = document.implementation.createHTMLDocument("preview");
+  const doc = previewDoc();
   const img = doc.createElement("img");
   img.src = "/assets/card.webp";
   img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100 } as DOMRect);
@@ -158,12 +168,8 @@ test("teardown aborts an in-flight probe and cannot restore its image", async ()
   expect(img.hasAttribute("data-moss-ph")).toBe(true);
 });
 
-function retryHarness(srcs: string[], answer: (url: string) => Promise<{ ok: boolean; status: number }>, url = "http://preview.test/page/") {
-  const doc = document.implementation.createHTMLDocument("preview");
-  Object.defineProperty(doc, "URL", { value: url });
-  const base = doc.createElement("base");
-  base.href = url;
-  doc.head.appendChild(base);
+function retryHarness(srcs: string[], answer: (url: string) => Promise<{ ok: boolean; status: number }>, url?: string) {
+  const doc = previewDoc(url);
   const images = srcs.map((src) => {
     const img = doc.createElement("img");
     img.setAttribute("src", src);
@@ -177,7 +183,7 @@ function retryHarness(srcs: string[], answer: (url: string) => Promise<{ ok: boo
   const win = {
     fetch, innerWidth: 1000, innerHeight: 1000,
     setInterval: (fn: () => void) => { tick = fn; live++; return 1; },
-    clearInterval: () => { live--; }, setTimeout: () => 2, clearTimeout: () => {},
+    clearInterval: () => { live--; tick = undefined; }, setTimeout: () => 2, clearTimeout: () => {},
   } as unknown as Window;
   const teardown = install(doc, win);
   for (const img of images) img.dispatchEvent(new Event("error"));
@@ -186,7 +192,7 @@ function retryHarness(srcs: string[], answer: (url: string) => Promise<{ ok: boo
 }
 
 test("the retry clock runs only while a picture waits, and not while the page is hidden", async () => {
-  const doc = document.implementation.createHTMLDocument("preview");
+  const doc = previewDoc();
   const img = doc.createElement("img");
   img.src = "/assets/card.webp";
   img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100 } as DOMRect);
@@ -241,8 +247,59 @@ test("a picture that fails again on the same address after a restore is not aske
   teardown();
 });
 
+test("a refused picture is asked for at doubling waits, six times, and a new failure starts over", async () => {
+  const { images, fetch, ticks, teardown, live } = retryHarness(["/assets/gone.png"], async () => ({ ok: false, status: 404 }));
+  const askedAt: number[] = [];
+  for (let t = 1; t <= 60; t++) {
+    const before = fetch.mock.calls.length;
+    await ticks(1);
+    if (fetch.mock.calls.length > before) askedAt.push(t);
+  }
+  expect(askedAt).toEqual([1, 2, 4, 8, 16, 32]);
+  expect(live()).toBe(0);
+
+  restore("/assets/gone.png", images[0].ownerDocument);
+  images[0].setAttribute("src", "/assets/other.png");
+  images[0].dispatchEvent(new Event("error"));
+  await ticks(1);
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/assets/other.png"), expect.anything());
+  teardown();
+});
+
+test("a picture out of the page when its answer arrives is asked for again once it is back", async () => {
+  const answers: Array<(r: { ok: boolean; status: number }) => void> = [];
+  const { images, fetch, ticks, teardown } = retryHarness(["/assets/moved.png"], () => new Promise((r) => { answers.push(r); }));
+  await ticks(1);
+  const body = images[0].parentNode!;
+  images[0].remove();
+  answers[0]({ ok: false, status: 404 });
+  await new Promise((r) => setTimeout(r, 0));
+  body.appendChild(images[0]);
+  await ticks(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  teardown();
+});
+
+test("a picture the server has under an address restore cannot match is asked for once", async () => {
+  const { fetch, ticks, teardown } = retryHarness(["/assets/100%.png"], async () => ({ ok: true, status: 200 }));
+  await ticks(5);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  teardown();
+});
+
+test.each([
+  ["still downloading (503)", async () => ({ ok: false, status: 503 })],
+  ["too slow to answer", async () => { throw new Error("aborted"); }],
+])("a picture %s is never given up", async (_name, answer) => {
+  const { images, fetch, ticks, teardown } = retryHarness(["/assets/cloud.png"], answer);
+  await ticks(40);
+  expect(fetch).toHaveBeenCalledTimes(10);
+  expect(images[0].hasAttribute("data-moss-ph-failed-url")).toBe(true);
+  teardown();
+});
+
 test("every waiting picture on screen shows within a few ticks of the server having it, a 404 included", async () => {
-  const doc = document.implementation.createHTMLDocument("preview");
+  const doc = previewDoc();
   const images = Array.from({ length: 6 }, (_, i) => {
     const img = doc.createElement("img");
     img.src = `/assets/card-${i}.w800.webp`;

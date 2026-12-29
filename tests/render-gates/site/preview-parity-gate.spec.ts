@@ -299,3 +299,40 @@ for (const viewport of VIEWPORTS) {
     expect(diffs, `layout differs after a full scroll pass, static vs preview (${viewport.name})`).toEqual([]);
   });
 }
+
+/** What a reader sees of each work card: its picture, or the theme's tile. */
+async function captureCards(page: Page, base: string) {
+  await gotoReady(page, base, "/");
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("main .moss-card"), (card) => {
+      const cover = card.querySelector<HTMLElement>(".moss-card-cover")!;
+      const img = cover.querySelector("img")!;
+      return {
+        title: card.querySelector(".moss-card-title")!.textContent!.trim(),
+        titleOnCover: getComputedStyle(card.querySelector(".moss-card-title")!).position === "absolute",
+        tileText: getComputedStyle(cover, "::after").content,
+        coverWidth: Math.round(cover.getBoundingClientRect().width),
+        pictureShows: img.naturalWidth > 0 && getComputedStyle(img).opacity !== "0",
+      };
+    }),
+  );
+}
+
+test("work cards show their pictures and poster tiles in the preview as on the site", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const site = await captureCards(page, `http://127.0.0.1:${gatePort("preview-parity-gate:posters-static")}`);
+  expect(site.map((card) => [card.title, card.pictureShows, card.titleOnCover]).sort()).toEqual([
+    ["Night Ferry", false, true],
+    ["Paper Harbor", false, true],
+    ["The Lantern Road", true, false],
+  ]);
+
+  const preview = await captureCards(page, `http://127.0.0.1:${gatePort("preview-parity-gate:posters-preview")}`);
+  await expect(page.locator("main img.moss-img-fallback")).toHaveCount(2);
+  expect(preview).toEqual(site);
+
+  // The theme hides these two pictures, so the waiting grid over them is hidden too.
+  const grids = page.locator("main .moss-blueprint-fallback");
+  await expect(grids).toHaveCount(2);
+  for (const grid of await grids.all()) await expect(grid).toHaveCSS("opacity", "0");
+});

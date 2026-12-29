@@ -202,13 +202,6 @@ export function installBlueprintFallback(
 
     // Canvas host, overlaid on the element's box (not a wrapper — see header).
     const container = createHost(doc);
-    // Follow any rounding the cover applies to the picture.
-    try {
-      const radius = win.getComputedStyle(el).borderRadius;
-      if (radius && radius !== "0px") container.style.borderRadius = radius;
-    } catch {
-      /* getComputedStyle may be unavailable in a test stub */
-    }
     parent.appendChild(container);
 
     const inst: Instance = { container, io: null, ro: null, onResize: null, stopGrid: null };
@@ -220,6 +213,14 @@ export function installBlueprintFallback(
       container.style.top = el.offsetTop + "px";
       container.style.width = el.offsetWidth + "px";
       container.style.height = el.offsetHeight + "px";
+      // Look as the picture does: its rounding, and hidden where a theme hides it.
+      try {
+        const { borderRadius, opacity } = win.getComputedStyle(el);
+        container.style.borderRadius = borderRadius;
+        container.style.opacity = opacity;
+      } catch {
+        /* getComputedStyle may be unavailable in a test stub */
+      }
     };
     sync();
 

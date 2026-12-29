@@ -32,6 +32,8 @@ All notable changes to moss will be documented here.
 - While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
 - The Ghost sign-in form appears as soon as it loads. Before, moss held it back for 15 seconds.
 - Before the first publish, Subscribers says how many readers publishing will add, where it read "0 eligible for email".
+- In the preview, a card whose picture is not there yet looks as it does on the published site when the theme styles it by the picture's file name, such as a title tile for a poster to come. Before, it was a wide empty frame.
+- The preview asks for a missing picture a few times and then stops, and never asks another site. The picture still shows when it arrives.
 
 ### Changed
 

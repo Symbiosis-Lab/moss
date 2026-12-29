@@ -172,3 +172,5 @@ nav-split-pack:words
 nav-split-pack:words-themed
 preview-morph:ui
 preview-morph:preview
+preview-parity-gate:posters-static
+preview-parity-gate:posters-preview

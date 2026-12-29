@@ -3111,6 +3111,57 @@ ${parityFiller(3)}
   },
 };
 
+const posterCard = (title: string, year: number, cover: string) => `---
+title: ${title}
+discipline: Performing
+date: ${year}-01-01
+cover: ${cover}
+description: Touring, ${year}
+---
+`;
+
+/**
+ * A home page whose work cards wait for posters. The author names a file that
+ * does not exist yet, and the theme draws a title tile for every cover whose
+ * address carries that name.
+ */
+export const PREVIEW_POSTER_CARDS: ScratchSiteSpec = {
+  name: "preview-poster-cards",
+  files: {
+    "index.md": `---
+title: Mira Vale
+uid: "ppc001aa"
+children: false
+---
+
+## Work
+
+### Performing
+
+![[/disciplines/Performing/|style:grid,sort:date]]
+`,
+    "work/lantern.svg": PARITY_FIGURE_SVG,
+    "work/The Lantern Road.md": posterCard("The Lantern Road", 2024, "lantern.svg"),
+    "work/Paper Harbor.md": posterCard("Paper Harbor", 2022, "poster-to-come.png"),
+    "work/Night Ferry.md": posterCard("Night Ferry", 2020, "poster-to-come.png"),
+    ".moss/config.toml": `${CONFIG_TOML}
+[terms.disciplines]
+fields = ["discipline"]
+title = "Disciplines"
+`,
+    ".moss/theme/style.css": `
+article > .moss-cards-container .moss-cards { display: flex; gap: 28px; overflow-x: auto; }
+article > .moss-cards-container .moss-card { flex: 0 0 auto; display: block; position: relative; }
+article > .moss-cards-container .moss-card-cover { height: 334px; aspect-ratio: auto; width: fit-content; }
+article > .moss-cards-container .moss-card-cover :is(picture, img) { display: block; height: 100%; width: auto; max-width: none; }
+article > .moss-cards-container .moss-card-cover:has(img[src*="poster-to-come"]) { width: 223px; position: relative; background: #123; }
+article > .moss-cards-container .moss-card-cover:has(img[src*="poster-to-come"]) img { opacity: 0; }
+.moss-card-cover:has(img[src*="poster-to-come"])::after { content: "Poster to come"; position: absolute; left: 18px; bottom: 14px; }
+.moss-card:has(img[src*="poster-to-come"]) .moss-card-title { position: absolute; top: 18px; left: 18px; right: 18px; }
+`,
+  },
+};
+
 // ── Lightbox close/nav ring, GitHub link shape ───────────────────────────────
 // Two controls the first chrome-state audit's fixture never exercised:
 //

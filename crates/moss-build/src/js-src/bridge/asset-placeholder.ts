@@ -57,17 +57,22 @@ import {
   withBust,
 } from "./asset-urls";
 
+/** How many times a picture the server does not have is asked for. */
+const MAX_ASKS = 6;
+
 /**
  * An empty SVG in the element's own shape. It paints nothing: the live grid the
  * preview bridge lays over it and the edge in the injected style are the whole
  * look. It still has to be a real image, because writing it into `src` is the
  * only thing that keeps an engine from drawing its broken-image icon, and its
- * width and height keep the element's box when no stylesheet sizes it.
+ * width and height keep the element's box when no stylesheet sizes it. The
+ * address it stands in for follows as a fragment, which draws nothing, so a
+ * theme rule on the file name (`img[src*="poster"]`) matches as on the site.
  */
-function standIn(el: Element): string {
+function standIn(el: Element, address = ""): string {
   const w = Number(el.getAttribute("width")) || 400;
   const h = Number(el.getAttribute("height")) || 300;
-  return `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' width='${w}' height='${h}'/%3E`;
+  return `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' width='${w}' height='${h}'/%3E#${address}`;
 }
 
 /** Set on a placeheld element — the idempotence guard and the restore selector. */
@@ -92,9 +97,16 @@ const FAILED_URL = "data-moss-ph-failed-url";
 /** Path the last restore swapped in. The same path failing again is final. */
 const RESTORED = "data-moss-ph-restored";
 
-/** An empty src resolves to the page itself, which answers 200 and is no picture. */
-function isPage(url: string, doc: Document): boolean {
-  try { return new URL(url, doc.baseURI).href.split("#")[0] === doc.URL.split("#")[0]; } catch { return false; }
+/**
+ * Can the preview still come to serve this address? Only at the page's own
+ * origin, and not the page itself, which is what an empty src resolves to.
+ */
+function mayArrive(url: string, doc: Document): boolean {
+  try {
+    const page = new URL(doc.URL);
+    const at = new URL(url, doc.baseURI);
+    return at.protocol.startsWith("http") && at.origin === page.origin && at.href.split("#")[0] !== page.href.split("#")[0];
+  } catch { return false; }
 }
 
 /** The <source> children of an enclosing <picture>, or [] when there is none. */
@@ -122,12 +134,13 @@ export function place(el: HTMLImageElement | HTMLVideoElement): void {
     pictureSources(img).flatMap((source) => srcsetUrls(source.getAttribute("srcset") ?? ""))[0] ||
     img.src;
   img.setAttribute(MARK, "1");
-  if (!isPage(chosen, img.ownerDocument) && img.getAttribute(RESTORED) !== normPath(stripBust(chosen))) {
+  if (mayArrive(chosen, img.ownerDocument) && img.getAttribute(RESTORED) !== normPath(stripBust(chosen))) {
     img.setAttribute(FAILED_URL, chosen);
   }
 
   // Stash before touching anything.
-  img.setAttribute(STASH_SRC, img.getAttribute("src") ?? "");
+  const address = img.getAttribute("src") ?? "";
+  img.setAttribute(STASH_SRC, address);
   const ownSrcset = img.getAttribute("srcset");
   if (ownSrcset !== null) {
     img.setAttribute(STASH_SRCSET, ownSrcset);
@@ -144,7 +157,7 @@ export function place(el: HTMLImageElement | HTMLVideoElement): void {
   }
 
   img.classList.add("moss-img-fallback");
-  img.src = standIn(img);
+  img.src = standIn(img, address);
 }
 
 /**
@@ -254,6 +267,7 @@ export function install(doc: Document = document, win: Window = window): () => v
     // <audio> is deliberately absent: there is no surface to placehold, and a
     // missing one still blocks the publish (`refuse_publish`).
     if (target instanceof HTMLImageElement || target instanceof HTMLVideoElement) {
+      turns.delete(target);
       place(target);
       arm();
     }
@@ -263,11 +277,13 @@ export function install(doc: Document = document, win: Window = window): () => v
   // A browser never asks again for an <img> that failed, but in the preview a
   // failure is usually a file on its way: a 404 for a picture asked for before
   // the build promised it, a 503 for an original still downloading. So every
-  // placeheld picture on screen is asked again each second, four at a time,
-  // taking turns, until it answers. A 503 or a timeout rests that picture for
-  // three ticks, so slow cloud reads cannot hold every connection the engine has.
+  // placeheld picture on screen is asked for again, four at a time, taking
+  // turns. A refusal doubles the wait before the next ask, and after MAX_ASKS of them
+  // the clock lets the picture go: one that lands later comes through `restore`.
+  // A 503 or a timeout means it is still coming, so that picture only rests for
+  // three ticks, and slow cloud reads cannot hold every connection the engine has.
   // A picture rests until a tick number; an unanswered probe rests until it answers.
-  const restUntil = new WeakMap<HTMLImageElement, number>();
+  const turns = new WeakMap<Element, { refused: number; until: number }>();
   let tick = 0;
   const active = new Set<AbortController>();
   let disposed = false;
@@ -291,7 +307,7 @@ export function install(doc: Document = document, win: Window = window): () => v
     if (doc.visibilityState === "hidden" || !doc.querySelector(waiting)) { disarm(); return; }
     tick++;
     const images = Array.from(doc.querySelectorAll<HTMLImageElement>(waiting)).filter((img) => {
-      if (!img.isConnected || (restUntil.get(img) ?? 0) > tick) return false;
+      if (!img.isConnected || (turns.get(img)?.until ?? 0) > tick) return false;
       const box = img.getBoundingClientRect();
       // Inclusive: a box that collapsed to 0 × 0 at the page's edge is still on screen.
       return box.bottom >= 0 && box.right >= 0 && box.top <= win.innerHeight && box.left <= win.innerWidth;
@@ -299,21 +315,24 @@ export function install(doc: Document = document, win: Window = window): () => v
     for (let n = 0; n < images.length && active.size < 4; n++, cursor++) {
       const img = images[cursor % images.length];
       const failedUrl = img.getAttribute(FAILED_URL)!;
-      restUntil.set(img, Infinity);
+      const turn = turns.get(img) ?? { refused: 0, until: 0 };
+      turn.until = Infinity;
+      turns.set(img, turn);
       const abort = new AbortController();
       active.add(abort);
       const timeout = win.setTimeout(() => abort.abort(), 4000);
       void win.fetch(failedUrl, { method: "HEAD", cache: "no-store", signal: abort.signal })
         .then((response) => {
-          if (response.status === 503) restUntil.set(img, tick + 4);
-          if (disposed || !response.ok || !img.isConnected || img.getAttribute(FAILED_URL) !== failedUrl) return;
-          restore(normPath(failedUrl), doc);
+          if (disposed || !img.isConnected || img.getAttribute(FAILED_URL) !== failedUrl) { turn.until = 0; return; }
+          if (response.ok) { restore(normPath(failedUrl), doc); return; }
+          if (response.status === 503) { turn.until = tick + 4; return; }
+          turn.until = tick + 2 ** turn.refused++;
+          if (turn.refused === MAX_ASKS) img.removeAttribute(FAILED_URL);
         })
-        .catch(() => { restUntil.set(img, tick + 4); })
+        .catch(() => { turn.until = tick + 4; })
         .finally(() => {
           win.clearTimeout(timeout);
           active.delete(abort);
-          if (restUntil.get(img) === Infinity) restUntil.delete(img);
         });
     }
   };

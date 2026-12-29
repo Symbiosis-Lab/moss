@@ -303,6 +303,47 @@ test('a pending picture paints once the server has it, with no swap event', asyn
   await expectRealBytes(page.locator('#img'), 'the served original must paint');
 });
 
+/** Let `seconds` of the page's clock pass, with room for each answer to arrive. */
+async function pass(page, seconds) {
+  for (let i = 0; i < seconds; i++) {
+    await page.clock.runFor(1000);
+    await page.evaluate(() => fetch('/answered', { cache: 'no-store' }));
+  }
+}
+
+test('a picture that never comes is asked for a few times, then left alone, and still shows when it lands', async ({ page }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.method() === 'HEAD') asked.push(r.url()); });
+  await page.clock.install();
+  const land = await servePending(page, `<img id="img" src="/assets/gone.png" width="800" height="600" alt="">`);
+  await settle(page);
+
+  await pass(page, 45);
+  expect(asked.length).toBeGreaterThan(1);
+  expect(asked.length).toBeLessThan(10);
+  const before = asked.length;
+  await pass(page, 45);
+  expect(asked.length, 'the preview must stop asking').toBe(before);
+
+  land();
+  expect(await restore(page, '/assets/gone.png')).toBe(1);
+  await expectRealBytes(page.locator('#img'), 'a late picture must still paint');
+});
+
+test('a picture the preview does not serve is never asked for again', async ({ page }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.method() === 'HEAD') asked.push(r.url()); });
+  await page.route('https://elsewhere.test/**', (route) => route.fulfill({ status: 404, body: '' }));
+  await page.clock.install();
+  await servePending(page,
+    `<img src="https://elsewhere.test/dead.png" width="80" height="60" alt=""><img src="${BROKEN_SRC}" width="80" height="60" alt="">`);
+  await settle(page);
+  await expect(page.locator('img.moss-img-fallback')).toHaveCount(2);
+
+  await pass(page, 5);
+  expect(asked).toEqual([]);
+});
+
 test('a pending bare <img> paints the real image after restore', async ({ page }) => {
   // The `.thumb.jpg` case the deleted thumb-swap.js used to own on its own.
   const land = await servePending(page,
