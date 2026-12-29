@@ -46,11 +46,4 @@ endpoint = "https://forms.example/f"
 
 A form named `enquiry` posts to `https://forms.example/f/enquiry`. Set `enabled = false` to turn off forms.
 
-To get a page in your private `Inbox` for each new `enquiry`, list the answers it may show by their field IDs. Every other answer stays out of the page.
-
-```toml
-[forms.enquiry]
-publish_fields = ["organisation", "description"]
-```
-
 [[Search on your site#AI and search engines|AI and search engines]] · [[Data files]] · [[Command line]]

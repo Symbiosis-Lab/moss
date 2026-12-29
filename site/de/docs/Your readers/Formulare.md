@@ -26,7 +26,7 @@ Sollen nur eingeladene Personen antworten, [[Geschützte Seiten#Ein Formular fü
 
 ## Antworten lesen
 
-Beim **Hosting mit moss** erhältst du jede Antwort per E-Mail. Veröffentliche die Website, um neue Antworten in deinen Ordner zu laden.[^tab] Soll jede Antwort eine eigene Seite in deinem privaten Ordner `Inbox` bekommen, [[Konfiguration#Formulare|lege fest, welche Angaben sie zeigen darf]]. Verschiebst du eine Seite auf deine Website, wird sie öffentlich. Bei Spamverdacht landet die Antwort in `On hold`. Einträge in `Rejected` bleiben privat.
+Beim **Hosting mit moss** erhältst du jede Antwort per E-Mail. Veröffentliche die Website, um neue Antworten in deinen privaten Ordner `Inbox` zu laden.[^tab] Verschiebst du eine Antwort auf deine Website, wird sie öffentlich. Bei Spamverdacht landet die Antwort in `On hold`. Einträge in `Rejected` bleiben privat.
 
 **Andere Hostinganbieter** benötigen einen [[Konfiguration#Formulare|Endpunkt für Formulare]]. Bis du ihn einrichtest, erscheint das Formular nur in der Vorschau.
 

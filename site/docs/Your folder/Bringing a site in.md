@@ -22,5 +22,5 @@ The preview fills in as moss imports pages, titles, dates, covers and pictures.
 
 ## With more than the public pages
 
-- **Ghost** opens a sign-in page after you name the folder. Sign in to include your readers, drafts and the full text of members’ posts, or choose **Public site only**.
+- **Ghost** opens a sign-in page after you name the folder. Sign in to include drafts and the full text of members’ posts, or choose **Public site only**.
 - **WordPress, Ghost or Douban**. At step 2, press **Choose file…** and select a WordPress or Ghost export or a Douban backup. A WordPress export includes drafts.

@@ -47,11 +47,4 @@ endpoint = "https://forms.example/f"
 
 Ein Formular namens `enquiry` sendet Einträge an `https://forms.example/f/enquiry`. Mit `enabled = false` schaltest du Formulare aus.
 
-Soll jeder neue Eintrag von `enquiry` eine Seite in deinem privaten Ordner `Inbox` bekommen, nenne die Feld-IDs der Angaben, die sie zeigen darf. Alle anderen Angaben erscheinen nicht auf der Seite.
-
-```toml
-[forms.enquiry]
-publish_fields = ["organisation", "description"]
-```
-
 [[Suche auf deiner Website#KI und Suchmaschinen|KI und Suchmaschinen]] · [[Datendateien]] · [[Kommandozeile]]
