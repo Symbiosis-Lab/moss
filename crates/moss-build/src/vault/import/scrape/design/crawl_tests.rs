@@ -575,3 +575,31 @@ async fn a_fluid_footer_cannot_widen_a_fixed_homepage() {
     let saved = read(out.path(), "index.md");
     assert!(saved.contains(":::grid 2 7:5") && !saved.contains("content_width:"), "{saved}");
 }
+
+/// A theme built the way Ghost's own are: `gh-` classes, a 62.5% root size, an
+/// accent set in the page's head and columns drawn by a `gh-canvas` grid.
+#[tokio::test]
+async fn a_ghost_style_theme_gives_the_site_its_colours_type_and_width() {
+    let head = r#"<link rel="stylesheet" href="/assets/built/screen.css"><style>:root { --ghost-accent-color: #9a3412 }</style>"#;
+    let bar = r#"<header class="gh-head"><a class="gh-head-logo" href="/">Tin Letters</a><nav class="gh-head-menu"><a href="/kites/">Kites</a></nav></header>"#;
+    let home = format!(r#"<html><head><title>Tin Letters</title>{head}</head><body class="home-template"><div class="gh-viewport">{bar}
+        <main class="gh-main"><div class="gh-feed"><article class="gh-card post"><a class="gh-card-link" href="/kites/"><h2 class="gh-card-title">On kites</h2></a>
+        <p class="gh-card-excerpt">What a kite asks of the wind and of the hand that holds it.</p></article></div></main></div></body></html>"#);
+    let post = format!(r#"<html><head><title>On kites</title>{head}</head><body class="post-template"><div class="gh-viewport">{bar}
+        <main class="gh-main"><article class="gh-article post"><header class="gh-article-header gh-canvas"><h1 class="gh-article-title">On kites</h1></header>
+        <section class="gh-content gh-canvas"><p>A kite asks for wind, for string, and for a hand that <a href="/">knows when to let go</a> of it.</p><h2>The string</h2>
+        <p>Wax it, wind it, and keep it dry until the morning you need it.</p></section></article></main></div></body></html>"#);
+    let screen = ":root { --content-width: 680px; --font-serif: Lora, serif } html { font-size: 62.5% } \
+        body { font-family: Karla, sans-serif; font-size: 1.8rem; color: #1c1917; background: #fbf7ef } h1, h2, h3 { font-family: var(--font-serif); font-weight: 800 } \
+        .gh-canvas { --gap: 3.6rem; --main: min(var(--content-width, 720px), 100% - var(--gap) * 2); display: grid; \
+        grid-template-columns: [full-start] minmax(var(--gap), 1fr) [main-start] var(--main) [main-end] minmax(var(--gap), 1fr) [full-end] } \
+        .gh-canvas > * { grid-column: main-start / main-end } .gh-content a { color: var(--ghost-accent-color) } .gh-content > p { font-size: 2rem; line-height: 1.6 }";
+    let site = site(&[("/", home), ("/kites/", post)], &[("/assets/built/screen.css", screen)]).await;
+    let out = tempfile::tempdir().unwrap();
+    crawl(&site, out.path()).await;
+    let css = read(out.path(), ".moss/theme/style.css");
+    for value in ["--moss-color-text: #1c1917;", "--moss-color-bg: #fbf7ef;", "--moss-color-accent: #9a3412;", "--moss-font-body: 'Karla'", "--moss-font-heading: 'Lora'",
+        "--moss-font-heading-weight: 800;", "--moss-link-color: var(--moss-color-accent);", "--moss-reading-size-base: 1.25rem;", "--moss-read-leading: 1.6;", "--moss-content-width: calc(34 * var(--moss-reading-size));"] {
+        assert!(css.contains(value), "{value} is missing: {css}");
+    }
+}
