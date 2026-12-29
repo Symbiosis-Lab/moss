@@ -1,7 +1,7 @@
 /**
  * The Copy button: which code has one, where it stands, and what it copies.
  */
-import { test, expect, newPage, type BrowserContext, type Page } from "../../support/browser-test";
+import { test, expect, newPage, type BrowserContext, type BrowserHolder, type Locator, type Page } from "../../support/browser-test";
 
 const BLOCK = `first --line "<a> & b"
 
@@ -21,11 +21,64 @@ async function pasted(page: Page): Promise<string> {
   });
   await page.keyboard.press("ControlOrMeta+V");
   const area = page.locator("#paste-here");
-  await expect(area).not.toHaveValue("");
-  const text = await area.inputValue();
-  await area.evaluate((a) => a.remove());
-  return text;
+  try {
+    await expect(area).not.toHaveValue("", { timeout: 1000 });
+    return await area.inputValue();
+  } finally {
+    await area.evaluate((a) => a.remove());
+  }
 }
+
+/**
+ * A press puts `text` on the clipboard. Tests running side by side can share
+ * the system's one clipboard, so another's copy between press and paste means
+ * pressing again.
+ */
+const copies = (page: Page, press: () => Promise<void>, text: string) =>
+  expect(async () => {
+    await press();
+    expect(await pasted(page)).toBe(text);
+  }).toPass({ timeout: 20_000 });
+
+/**
+ * Presses a button and gives how many milliseconds its "Copied" stood drawn.
+ * The page itself watches every frame: a look from the test's process can come
+ * after the word has gone.
+ */
+async function answerTo(button: Locator, press: () => Promise<void>): Promise<number> {
+  type Watched = HTMLElement & { __drawn: Promise<number> };
+  await button.evaluate((b) => {
+    (b as Watched).__drawn = new Promise((done) => {
+      let since: number | undefined;
+      const look = () => {
+        // Not the frame's own time: after a hold Chromium dates a frame from before it.
+        const now = performance.now();
+        if (getComputedStyle(b, "::after").visibility === "visible") since ??= now;
+        else if (since !== undefined) return done(now - since);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  });
+  await press();
+  return button.evaluate((b) => (b as Watched).__drawn);
+}
+
+/** Long enough to read. The word has 1600 ms, less the wait for its first frame on a busy machine. */
+const READABLE = 1000;
+
+/** The clipboard holds the page while it is asked, as WebKit's does on a busy machine. */
+const holdingClipboard = () => {
+  const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+  Object.defineProperty(navigator.clipboard, "writeText", {
+    configurable: true,
+    value: (text: string) => {
+      const end = performance.now() + 1200;
+      while (performance.now() < end);
+      return write(text);
+    },
+  });
+};
 
 /** The clipboard refuses, but only when the page calls `__refuse`. */
 const refusingClipboard = () => {
@@ -63,13 +116,9 @@ for (const width of [390, 1280]) {
     test("a press puts exactly the source text on the clipboard", async ({ page }) => {
       await page.goto("/");
       await page.locator(".moss-code").hover();
-      await block(page).click();
-      await expect(block(page)).toHaveAttribute("data-copied");
+      await copies(page, () => block(page).click(), BLOCK);
       await expect(page.getByRole("status")).toHaveText("Copied");
-      expect(await pasted(page)).toBe(BLOCK);
-      await line(page).click();
-      await expect(line(page)).toHaveAttribute("data-copied");
-      await expect.poll(() => pasted(page)).toBe(LINE);
+      await copies(page, () => line(page).click(), LINE);
     });
 
     test("Enter and Space press it, and focus shows it", async ({ page }) => {
@@ -78,13 +127,9 @@ for (const width of [390, 1280]) {
       await expect(block(page)).toHaveCSS("opacity", "0");
       await page.locator(".moss-code > pre").focus();
       await expect(block(page)).toHaveCSS("opacity", "1");
-      await block(page).focus();
-      await page.keyboard.press("Enter");
+      await copies(page, () => block(page).press("Enter"), BLOCK);
       await expect(page.getByRole("status")).toHaveText("Copied");
-      expect(await pasted(page)).toBe(BLOCK);
-      await line(page).focus();
-      await page.keyboard.press("Space");
-      await expect.poll(() => pasted(page)).toBe(LINE);
+      await copies(page, () => line(page).press("Space"), LINE);
     });
 
     test("it covers no code, stays put while the block scrolls, and its answer moves nothing", async ({ page }) => {
@@ -116,12 +161,17 @@ for (const width of [390, 1280]) {
 test("the button turns on the press and goes back when the clipboard refuses", async ({ page }) => {
   await page.addInitScript(refusingClipboard);
   await page.goto("/");
-  const shown = () => line(page).evaluate((b) => [getComputedStyle(b, "::before").visibility, getComputedStyle(b, "::after").visibility]);
-  expect(await shown()).toEqual(["visible", "hidden"]);
-  await line(page).click();
-  expect(await shown()).toEqual(["hidden", "visible"]);
-  await page.evaluate(() => (window as unknown as { __refuse: () => void }).__refuse());
-  expect(await shown()).toEqual(["visible", "hidden"]);
+  // In one turn of the page, so the word's own time cannot run out between two looks.
+  const looks = await line(page).evaluate(async (b) => {
+    const shown = () => ["::before", "::after"].map((word) => getComputedStyle(b, word).visibility);
+    const rest = shown();
+    (b as HTMLElement).click();
+    const pressed = shown();
+    (window as unknown as { __refuse: () => void }).__refuse();
+    await Promise.resolve();
+    return [rest, pressed, shown()];
+  });
+  expect(looks).toEqual([["visible", "hidden"], ["hidden", "visible"], ["visible", "hidden"]]);
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
@@ -141,21 +191,33 @@ test("selecting across a block and a line copies neither word", async ({ page })
   expect(selected).not.toContain("Cop");
 });
 
-test("on a touch screen the button shows at rest, 44 px both ways", async ({ holder }) => {
+/** The page on a phone; `init` runs before its scripts. */
+async function onPhone(holder: BrowserHolder, init: () => void = () => {}): Promise<Page> {
   const context = await holder.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
   await grantClipboard(context);
   const page = await newPage(context);
+  await page.addInitScript(init);
   await page.goto(test.info().project.use.baseURL!);
+  return page;
+}
+
+test("on a touch screen the button shows at rest, 44 px both ways", async ({ holder }) => {
+  const page = await onPhone(holder);
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
   for (const button of [block(page), line(page)]) {
     await expect(button).toHaveCSS("opacity", "1");
     const box = (await button.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
-    await button.tap();
-    await expect(button).toHaveAttribute("data-copied");
+    expect(await answerTo(button, () => button.tap())).toBeGreaterThan(READABLE);
   }
-  await context.close();
+  await page.context().close();
+});
+
+test("a tap is answered long enough to read when the clipboard holds the page", async ({ holder }) => {
+  const page = await onPhone(holder, holdingClipboard);
+  expect(await answerTo(block(page), () => block(page).tap())).toBeGreaterThan(READABLE);
+  await page.context().close();
 });
 
 test("without scripts there is no button, and one click selects the whole line", async ({ holder }) => {
