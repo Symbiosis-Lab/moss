@@ -1,6 +1,7 @@
 // The embed popover's hold-to-peek and its hint. jsdom has no pointer travel, so only a browser can say the
 // pointer is never over neither for long enough to close it, and that a plain hover opens nothing.
 import { expect, test } from '../../support/browser-test';
+import { settle } from './first-paint';
 import type { Page } from '@playwright/test';
 
 const open = (page: Page) => page.locator('.moss-popover').count();
@@ -87,19 +88,23 @@ test('a peek takes no focus and stays on its line with Cmd released', async ({ p
 });
 
 test('crossing from the line to the popover on a slow diagonal never closes it', async ({ page }) => {
+  // On the page's own clock each step rests longer than the grace, however fast the machine: a gap on the way closes it.
+  await page.clock.install();
   const line = await peek(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   const pop = (await page.locator('.moss-popover').boundingBox())!;
   const from = { x: line.x + 10, y: line.y + 2 };
   const to = { x: pop.x + pop.width - 20, y: pop.y + pop.height - 20 };
-  const steps = 60;
+  const steps = 30;
   for (let i = 1; i <= steps; i++) {
     await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
-    await page.waitForTimeout(25);
+    await page.clock.runFor(300);
     expect(await open(page), `step ${i}`).toBe(1);
   }
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   expect(await open(page)).toBe(1);
   await page.mouse.move(pop.x + pop.width + 200, pop.y + pop.height + 100, { steps: 5 });
+  await page.clock.runFor(600);
   await expect(page.locator('.moss-popover')).toHaveCount(0);
 });
 
@@ -614,16 +619,16 @@ test.describe('a card opened on a row that is out of the window', () => {
       const top = v.coordsAtPos(from, 1)!.top;
       window.scrollBy(0, side === 'above' ? top + 400 : top - innerHeight - 400);
     }, where);
-    await page.waitForTimeout(150);
+    await settle(page);
     await page.keyboard.press('ControlOrMeta+Shift+Y');
     const card = page.locator('.moss-popover[data-mode="pinned"]');
     await expect(card).toHaveCount(1);
-    await page.waitForTimeout(300);
-    const seen = await card.evaluate((el) => { const r = el.getBoundingClientRect(); return { opacity: getComputedStyle(el).opacity, top: r.top, bottom: r.bottom, within: innerHeight, focused: el.contains(document.activeElement) }; });
-    test.info().annotations.push({ type: 'card', description: JSON.stringify(seen) });
-    expect(seen.opacity, 'the card is not left unseen').toBe('1');
-    expect(seen.top, 'the card is inside the window').toBeGreaterThanOrEqual(0);
-    expect(seen.bottom).toBeLessThanOrEqual(seen.within);
-    expect(seen.focused, 'focus is in the card').toBe(true);
+    await expect(async () => {
+      const seen = await card.evaluate((el) => { const r = el.getBoundingClientRect(); return { opacity: getComputedStyle(el).opacity, top: r.top, bottom: r.bottom, within: innerHeight, focused: el.contains(document.activeElement) }; });
+      expect(seen.opacity, 'the card is not left unseen').toBe('1');
+      expect(seen.top, 'the card is inside the window').toBeGreaterThanOrEqual(0);
+      expect(seen.bottom).toBeLessThanOrEqual(seen.within);
+      expect(seen.focused, 'focus is in the card').toBe(true);
+    }).toPass({ timeout: 5000 });
   });
 });

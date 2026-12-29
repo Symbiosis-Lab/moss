@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '../../support/browser-test';
+import { animationsDone } from '../../../../../tests/support/settled';
 import { buildSync } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -251,21 +252,33 @@ for (const theme of ['light', 'dark'] as const) {
       // title's JS timer and the SVG's CSS transitions have independent clocks;
       // requiring their intermediate states in one remote poll races WebKit.
       //
-      // The check's opacity transition is only 100ms, which a loaded runner's
-      // frame cadence can step clean over (WebKitGTK on CI: the
-      // 250ms ring and the title fade were caught, the opacity never was). So
-      // its mid-flight value is read by pausing that transition at its own
-      // midpoint through the Web Animations API — a value that exists whatever
-      // the frame rate — instead of hoping a rAF lands inside the window.
+      // A loaded machine can draw no frame for longer than the ring's 250ms or
+      // the check's 100ms transition lasts. So their mid-flight values are read
+      // by pausing each transition at its own midpoint through the Web
+      // Animations API — a value that exists whatever the frame rate — instead
+      // of hoping a rAF lands inside the window.
       const { samples, mid } = await page.evaluate(() => new Promise<{
-        samples: { on: number; x: number; y: number }[];
-        mid: { found: boolean; opacity: number; fading: boolean };
+        samples: { x: number; y: number }[];
+        mid: { ring: number; opacity: number; fading: boolean };
       }>((resolve) => {
         const row = document.querySelector('[data-row="live"]')!;
         const svg = document.querySelector('[data-row="live"] svg.mark')!;
-        const check = svg.querySelector('.mark-check')!;
-        const samples: { on: number; x: number; y: number }[] = [];
-        const mid = { found: false, opacity: NaN, fading: false };
+        const samples: { x: number; y: number }[] = [];
+        const mid = { ring: NaN, opacity: NaN, fading: false };
+        /** The value halfway through the transition of `property`, which then runs on; NaN when it snaps. */
+        const halfway = (selector: string, property: 'opacity' | 'stroke-dasharray') => {
+          const style = getComputedStyle(svg.querySelector(selector)!);
+          // Reading a computed value flushes style, which is what starts the
+          // transition; only then does getAnimations() have it to return.
+          style.getPropertyValue(property);
+          const transition = svg.querySelector(selector)!.getAnimations().find((a) => (a as CSSTransition).transitionProperty === property);
+          if (!transition) return NaN;
+          transition.pause();
+          transition.currentTime = Number(transition.effect!.getComputedTiming().duration) / 2;
+          const value = Number.parseFloat(style.getPropertyValue(property));
+          transition.play();
+          return value;
+        };
         let start: number;
         function frame(now: number) {
           start ??= now;
@@ -278,10 +291,7 @@ for (const theme of ['light', 'dark'] as const) {
           // mark moving.
           const rowRect = row.getBoundingClientRect();
           const rect = svg.getBoundingClientRect();
-          samples.push({
-            on: Number.parseFloat(getComputedStyle(svg.querySelector('.mark-ring')!).strokeDasharray),
-            x: rect.x - rowRect.x, y: rect.y - rowRect.y,
-          });
+          samples.push({ x: rect.x - rowRect.x, y: rect.y - rowRect.y });
           if (now - start < 600) requestAnimationFrame(frame);
           else resolve({ samples, mid });
         }
@@ -293,25 +303,15 @@ for (const theme of ['light', 'dark'] as const) {
           // `.fading`). The class goes on synchronously with the morph, so it
           // is read here; its removal is asserted with the settled state below.
           mid.fading = document.querySelector('.moss-modal-title')!.classList.contains('fading');
-          // Reading a computed value flushes style, which is what starts the
-          // transition; only then does getAnimations() have it to return.
-          getComputedStyle(check).opacity;
-          const transition = check.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'opacity');
-          if (transition) {
-            mid.found = true;
-            transition.pause();
-            transition.currentTime = Number(transition.effect!.getComputedTiming().duration) / 2;
-            mid.opacity = Number.parseFloat(getComputedStyle(check).opacity);
-            // Let it land: the settled assertions below expect opacity 1.
-            transition.finish();
-          }
+          mid.ring = halfway('.mark-ring', 'stroke-dasharray');
+          mid.opacity = halfway('.mark-check', 'opacity');
         });
       }));
       // One run should list every failing assertion, so mid-flight and settled
       // checks report together.
-      expect.soft(samples.some(({ on }) => on > RING_C * 0.75 && on < RING_C)).toBe(true);
-      expect(mid.found, 'the check mark must fade through a real opacity transition, not snap').toBe(true);
-      expect.soft(mid.opacity).toBeGreaterThan(0);
+      expect.soft(mid.ring, 'the ring must close through a real transition, not snap').toBeGreaterThan(RING_C * 0.75);
+      expect.soft(mid.ring).toBeLessThan(RING_C);
+      expect.soft(mid.opacity, 'the check mark must fade through a real opacity transition, not snap').toBeGreaterThan(0);
       expect.soft(mid.opacity).toBeLessThan(1);
       expect.soft(mid.fading, 'the title must enter its fade-through with the morph').toBe(true);
       for (const sample of samples) {
@@ -322,8 +322,8 @@ for (const theme of ['light', 'dark'] as const) {
       // Settled: the ring closed, the check landed, the title swapped and
       // faded back in — and the mark's own box never moved relative to its
       // row, because only stroke properties changed.
-      await page.waitForTimeout(500);
       await expect(mark(page)).toHaveAttribute('data-state', 'done');
+      await animationsDone(mark(page), { subtree: true });
       const [endOn, endOff] = await dasharray(ring(page));
       expect.soft(endOn).toBeCloseTo(RING_C, 1);
       expect.soft(endOff).toBeCloseTo(0, 1);

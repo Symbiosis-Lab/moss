@@ -194,24 +194,26 @@ describe("the run sheet follows the run", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("a network's page still open in the panel is the hand-over: a refused copy opens no sheet over it", () => {
-    openSheetWithEmail();
-    PublishReceiptModal.getOpen()!.close();
-    noteEmail({ kind: "sent", recipients: 300 });
-    noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "auth" }] });
-    returnRunSheet(false, true);
-    expect(PublishReceiptModal.getOpen()).toBeNull();
-  });
-
   it("when the last network's turn is over the sheet shows what was sent, though every copy went well or was left unconfirmed", () => {
     for (const state of ["posted", "not-confirmed"] as const) {
       openSheetWithEmail();
       PublishReceiptModal.getOpen()!.close();
       noteCopies({ kind: "new", copies: [{ channel: "xcom", name: "X", state }] });
-      returnRunSheet(false, false, true);
+      returnRunSheet(false, true);
       expect(PublishReceiptModal.getOpen(), state).not.toBeNull();
       PublishReceiptModal.getOpen()!.close();
     }
+  });
+
+  it("a send refused because the article is not on the site brings the sheet back with what to do", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteCopies({ kind: "new", copies: [copyFromSent("linkedin", "LinkedIn", { unsent: "not_published" })] });
+    returnRunSheet(false, true);
+    const row = document.querySelector<HTMLElement>('[data-row="copy-linkedin"]');
+    expect(row?.textContent).toContain("Publish the site to send this");
+    expect(row?.querySelector("svg.mark")?.getAttribute("data-state")).toBe("attention");
+    expect(copiesHeadline({ kind: "new", copies: [copyFromSent("linkedin", "LinkedIn", { unsent: "not_published" })] })).toBe("0 of 1 sent · LinkedIn needs you");
   });
 
   it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {

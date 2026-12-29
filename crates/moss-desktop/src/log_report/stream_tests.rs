@@ -971,6 +971,7 @@ async fn a_test_builds_batches_are_never_read_as_a_release() {
 #[test]
 fn a_planted_title_reaches_neither_a_crash_report_nor_the_stream() {
     const TITLE: &str = "Leaving the harbour";
+    const FAILED_DEPLOY: &str = "deploy.summary outcome=error target=plugin total=12ms";
     let shared: &'static Shared = Box::leak(Box::default());
     shared.start_capture(shared.generation());
     let ring = std::sync::Arc::new(crate::diagnostics::DiagRing::new(100));
@@ -985,6 +986,9 @@ fn a_planted_title_reaches_neither_a_crash_report_nor_the_stream() {
         log_at(&*logger, Warn, "moss", format_args!("site config has no title"));
         log_at(&*logger, Info, "moss", format_args!("Document opened: ~/Site/{}.md", std::hint::black_box(TITLE)));
         log_at(&*logger, Info, DEPLOY, format_args!("push_site ok: url=https://mira.example/{}", std::hint::black_box(TITLE)));
+        log_at(&*logger, Info, DEPLOY, format_args!("{FAILED_DEPLOY} error={}", std::hint::black_box(TITLE)));
+        log_at(&*logger, Info, DEPLOY, format_args!("{FAILED_DEPLOY} refusal_kind=mira.example"));
+        log_at(&*logger, Info, DEPLOY, format_args!("{FAILED_DEPLOY}"));
         log_at(&*logger, Info, BUILD, format_args!("build.summary outcome=ok trigger=full total=12ms"));
         log_at(&*logger, Info, "plugin", format_args!("[plugin console] {}", std::hint::black_box(TITLE)));
         for line in ["write POST", "read GET", "not-read", "closed published"] {
@@ -1002,5 +1006,6 @@ fn a_planted_title_reaches_neither_a_crash_report_nor_the_stream() {
         assert!(!text.contains("substack"), "a send's lines stay in the local log: {reader}: {text}");
         assert!(text.contains("at moss::build::pages:42 site config has no title"), "{reader}: {text}");
         assert!(text.contains("build.summary outcome=ok"), "{reader}: {text}");
+        assert!(text.contains(FAILED_DEPLOY), "{reader}: {text}");
     }
 }

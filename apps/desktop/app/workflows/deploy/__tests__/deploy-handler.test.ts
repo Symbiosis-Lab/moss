@@ -3438,7 +3438,7 @@ describe("DeployHandler", () => {
       publishReceipt.PublishReceiptModal.getOpen()?.close();
     });
 
-    test("a channel-only send that ends with a network's page open in the panel opens no sheet over it", async () => {
+    test("an article posted without a picture while LinkedIn's page is open: closing the page brings the sheet that names the picture", async () => {
       vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
       (commands as any).getDeploymentStatus.mockResolvedValue({
         status: "ok",
@@ -3446,18 +3446,65 @@ describe("DeployHandler", () => {
       });
       (commands as any).sendCopies.mockResolvedValue({
         status: "ok",
-        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "held", why: "signed_out", reason: "signed out of linkedin" }]),
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "posted", url: "https://www.linkedin.com/pulse/1", missing: ["pic1.png"] }]),
       });
-      (commands as any).browserPanelOpen.mockResolvedValue({ title: "Browser" });
+      const panelOpen = (commands as any).browserPanelOpen;
+      panelOpen.mockClear();
+      panelOpen.mockResolvedValue({ title: "Browser" });
+      const settle = () => new Promise((r) => setTimeout(r, 0));
 
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
       mockButton.click();
-      await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
-      await vi.waitFor(() => { expect((commands as any).browserPanelOpen).toHaveBeenCalled(); });
-      await new Promise((r) => setTimeout(r, 20));
-      (commands as any).browserPanelOpen.mockResolvedValue(null);
+      await vi.waitFor(() => { expect(panelOpen).toHaveBeenCalled(); });
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+
+      // Another page took the panel: still nothing over it.
+      fireMossEvent("ActionPanelClosed");
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+
+      panelOpen.mockResolvedValue(null);
+      fireMossEvent("ActionPanelClosed");
+      await vi.waitFor(() => { expect(publishReceipt.PublishReceiptModal.getOpen()).not.toBeNull(); });
+      expect(document.querySelector('[data-row="copy-linkedin"]')?.textContent).toContain("pic1.png");
+
+      // It comes back once, not at every later close.
+      publishReceipt.PublishReceiptModal.getOpen()!.close();
+      fireMossEvent("ActionPanelClosed");
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+    });
+
+    test.each(["due", "open"])("a sheet %s when the folder is switched does not show over the other site", async (when) => {
+      vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands as any).sendCopies.mockResolvedValue({
+        status: "ok",
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "posted", url: "https://www.linkedin.com/pulse/1", missing: ["pic1.png"] }]),
+      });
+      const panelOpen = (commands as any).browserPanelOpen;
+      panelOpen.mockClear();
+      panelOpen.mockResolvedValue(when === "due" ? { title: "Browser" } : null);
+      const settle = () => new Promise((r) => setTimeout(r, 0));
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      mockButton.click();
+      await vi.waitFor(() => { expect(panelOpen).toHaveBeenCalled(); });
+      await settle();
+      expect(publishReceipt.PublishReceiptModal.getOpen() !== null).toBe(when === "open");
+
+      deployHandler.updateFolderPath("/another/site");
+      panelOpen.mockResolvedValue(null);
+      fireMossEvent("ActionPanelClosed");
+      await settle();
       expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
     });
 
@@ -3833,6 +3880,18 @@ describe("DeployHandler", () => {
 
       expect(mockButton.disabled).toBe(true);
       expect(mockButton.getAttribute("data-tooltip")).toContain("Publish your site first");
+    });
+
+    test("with only a channel on and settings that cannot be read, the button names the settings, not an unpublished site", async () => {
+      (commands as any).getDeploymentStatus.mockResolvedValue({ status: "error", error: "duplicate key `linkedin` in table `channels`" });
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"] });
+
+      await vi.waitFor(() => {
+        expect(mockButton.getAttribute("data-tooltip")).toBe("moss couldn’t read this site’s settings.");
+      });
+      expect(mockButton.disabled).toBe(true);
     });
 
     test("enables button when website unchecked + syndicators checked + prior deployment exists", async () => {
@@ -6890,7 +6949,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(noteEmail).toHaveBeenCalledWith({ kind: "sent", recipients: 5 });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/hello.md", copies: [expect.objectContaining({ channel: "matters", state: "posted", url: "https://matters.town/a/1" })] });
-      expect(ret).toHaveBeenCalledWith(true, false, true);
+      expect(ret).toHaveBeenCalledWith(true, true);
     });
 
     test("Skip email settles the Newsletter row as skipped", async () => {
@@ -7191,7 +7250,7 @@ describe("DeployHandler", () => {
       });
 
       expect(mockRunPanelSwap).toHaveBeenCalledTimes(1);
-      expect(ret).toHaveBeenLastCalledWith(false, false, true);
+      expect(ret).toHaveBeenLastCalledWith(false, true);
       // Confirm email composer was never opened (would indicate site 1 fired wrongly).
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });
@@ -7416,7 +7475,7 @@ describe("DeployHandler", () => {
       mockGetEmailIconState.mockReturnValue(false);
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website"], isOnArticle: false });
-      await vi.waitFor(() => { expect((deployHandler as any).unlistenEmailResult).not.toBeNull(); });
+      await vi.waitFor(() => { expect((deployHandler as any).listeners.length).toBeGreaterThan(0); });
 
       eventBus.emit<import("@symbiosis-lab/moss-ui/ui/context/event-bus").FirstPublishCompleteEvent>(
         Events.FIRST_PUBLISH_COMPLETE,
@@ -7459,7 +7518,7 @@ describe("DeployHandler", () => {
       // syndicatorsOnly + no deployment yet keeps the Publish button disabled, so
       // wait on the init wiring instead (FIRST_PUBLISH fires via eventBus, not the
       // button — it sets cachedHasDeployment itself).
-      await vi.waitFor(() => { expect((deployHandler as any).unlistenEmailResult).not.toBeNull(); });
+      await vi.waitFor(() => { expect((deployHandler as any).listeners.length).toBeGreaterThan(0); });
 
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");
 
@@ -7514,7 +7573,7 @@ describe("DeployHandler", () => {
       });
       // syndicatorsOnly + no deployment yet keeps the Publish button disabled, so
       // wait on the init wiring instead (FIRST_PUBLISH fires via eventBus).
-      await vi.waitFor(() => { expect((deployHandler as any).unlistenEmailResult).not.toBeNull(); });
+      await vi.waitFor(() => { expect((deployHandler as any).listeners.length).toBeGreaterThan(0); });
 
       const abortShipSpy = vi.spyOn(deployHandler as any, "abortShip");
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");

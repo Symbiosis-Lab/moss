@@ -367,12 +367,19 @@ test.describe('when it shows', () => {
     // Narrowing the window passes through each state once, in this order.
     const seen: Record<string, number> = { beside: 1280 };
     let last = 'beside';
-    for (let w = 1270; w >= 700; w -= 10) {
+    const narrowTo = async (w: number) => {
       await resize(page, w, 720);
       const s = await state();
       expect(['beside', 'over', 'off'].indexOf(s), `${s} at ${w}px after ${last}`).toBeGreaterThanOrEqual(['beside', 'over', 'off'].indexOf(last));
-      seen[s] = w;
-      last = s;
+      return s;
+    };
+    for (let w = 1240; w >= 680; w -= 40) {
+      if (await narrowTo(w) === last) { seen[last] = w; continue; }
+      // The state changed inside this step: find where, to 10px.
+      for (let fine = w + 30; fine >= w; fine -= 10) {
+        last = await narrowTo(fine);
+        seen[last] = fine;
+      }
     }
     // Beside down to about 1110px on a default page; anywhere near it is the claim.
     expect(seen.beside).toBeGreaterThan(1024);

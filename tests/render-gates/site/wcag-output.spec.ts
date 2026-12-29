@@ -4,6 +4,7 @@
 // criteria over the real cascade in both themes and at phone width; the
 // checks after it cover what axe does not judge.
 import { test, expect, type Locator, type Page } from '../../support/browser-test';
+import { settle } from './first-paint';
 import { createRequire } from 'node:module';
 import type { AxeResults } from 'axe-core';
 import { gatePort } from '../../../playwright/gate-ports';
@@ -113,6 +114,8 @@ test('a code block too wide for a phone scrolls from the keyboard', async ({ pag
   // WebKit does not arrow-scroll a focused overflow box at all; focus is the
   // part moss owns.
   if (browserName === 'webkit') return;
+  // Chromium drops an arrow key that arrives before the frame the focus asked for.
+  await settle(page);
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => pre.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });
