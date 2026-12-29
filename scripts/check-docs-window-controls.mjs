@@ -85,9 +85,8 @@ const windowState = figure => figure.evaluate(el => {
   };
 });
 
-// What the reader does to the page around the window, and to the page inside it.
+// The page's theme reaches the window, and the preview follows the editor's scroll.
 async function checkReader(page, figure, shell, name) {
-  const url = page.url();
   const start = await windowState(figure);
   for (const theme of [start.themes[0] === 'dark' ? 'light' : 'dark', start.themes[0]]) {
     await page.evaluate(() => window.toggleTheme());
@@ -108,6 +107,13 @@ async function checkReader(page, figure, shell, name) {
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 150);
   await page.waitForTimeout(1500);
   assert((await windowState(figure)).scrollY > top, name + ' the preview did not follow the editor scroll');
+}
+
+// On How moss works, whose sample folder has more than one page.
+async function checkPreviewLink(page, figure, shell, name) {
+  const url = page.url();
+  const start = await windowState(figure);
+  const preview = shell.frameLocator('#moss-preview-iframe');
   const href = await preview.locator('a[href]').evaluateAll((links, shown) =>
     links.find(a => a.origin === location.origin && a.pathname !== shown && a.offsetWidth)?.getAttribute('href'), start.shown);
   assert(href, name + ' the preview has no link to another page');
@@ -159,7 +165,7 @@ async function checkControls(name) {
     await mid();
     for (const press of [
       () => shell.frameLocator('#moss-docs-editor').locator('.cm-line').first().click(),
-      () => shell.frameLocator('#moss-preview-iframe').locator('h1').first().click(),
+      () => shell.frameLocator('#moss-preview-iframe').locator('article p').first().click(),
       () => shell.locator('.moss-publish-button').click(),
     ]) {
       if (await figure.getAttribute('data-phase') === 'stopped') { await marker.click(); await mid(); }
@@ -183,6 +189,9 @@ async function checkControls(name) {
       }
     }
     assert.equal(await read(), frozen);
+    await goto('/docs/your-folder/how-moss-works/');
+    await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
+    await checkPreviewLink(page, figure, shell, name);
     await goto('/docs/playground/?scene=write-and-preview');
     await page.waitForFunction(() => window.__playground?.builds.some(build => build.pages === 8), null, { timeout: 60000 });
     assert.equal(await page.evaluate(() => window.__playground.scene), undefined);
