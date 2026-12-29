@@ -81,8 +81,11 @@ impl Identity {
         true
     }
 
+    /// Whether `url` is the committed document. Fragments are left out: a page
+    /// that routes by hash while loading reports its load under another one.
     pub fn is_current(&self, instance: u64, url: &str) -> bool {
-        instance != 0 && self.instance == instance && self.committed.as_deref() == Some(url)
+        fn document(url: &str) -> &str { url.split('#').next().unwrap_or(url) }
+        instance != 0 && self.instance == instance && self.committed.as_deref().map(document) == Some(document(url))
     }
 }
 

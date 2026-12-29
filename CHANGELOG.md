@@ -30,6 +30,7 @@ All notable changes to moss will be documented here.
 - Opening the font sizes on an article with the keyboard puts you on the current size, and closing them returns you to the button. Before, the focus stayed on the button, which was hidden. Escape also closes sizes opened with the mouse.
 - An empty folder opens with the starter choices again, whether you open it or make it as a new site. Before, a Mac showed only a blank home page until you pressed the edit button.
 - While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
+- The Ghost sign-in form appears as soon as it loads. Before, moss held it back for 15 seconds.
 
 ### Changed
 
