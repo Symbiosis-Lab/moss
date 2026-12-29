@@ -36,6 +36,7 @@ All notable changes to moss will be documented here.
 - The preview asks for a missing picture a few times and then stops, and never asks another site. The picture still shows when it arrives.
 - When the LinkedIn or Substack editor leaves out part of an article's text, moss says about how many characters are missing and offers Try again. Before, it called the draft filled, and the article could go out cut short. On X this covers only a draft moss fills in X's editor; a draft X makes from the whole article at once, the usual case, is not checked yet.
 - On a Mac, with the file list focused, Command-A and Edit > Select All select the files in the list, and Command-C no longer copies text from the page behind it.
+- In a folder with no `sort:` setting, pages that share an `order:` number now list dated pages first, newest first; before, they went by their address. Such pages can change places on the next build. To keep an order of your own, give each a different number.
 
 ### Changed
 
