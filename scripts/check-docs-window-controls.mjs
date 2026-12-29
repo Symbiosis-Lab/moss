@@ -108,7 +108,10 @@ async function checkReader(page, figure, shell, name) {
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 150);
   await page.waitForTimeout(1500);
   assert((await windowState(figure)).scrollY > top, name + ' the preview did not follow the editor scroll');
-  await preview.locator('nav a[href]').first().click();
+  const href = await preview.locator('a[href]').evaluateAll((links, shown) =>
+    links.find(a => a.origin === location.origin && a.pathname !== shown && a.offsetWidth)?.getAttribute('href'), start.shown);
+  assert(href, name + ' the preview has no link to another page');
+  await preview.locator(`a[href="${href}"]:visible`).first().click();
   await page.waitForFunction(shown => {
     const pane = document.querySelector('figure[data-phase] iframe').contentWindow.__docsWindow.previewFrame;
     return pane.contentWindow.location.pathname !== shown;
@@ -129,11 +132,11 @@ async function checkControls(name) {
     await goto('/docs/write/editor/');
     await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
     await page.locator('moss-demo-marker[name=versions] button').click();
-    const right = page.locator('.moss-demo__pointer[data-button="right"]:visible .moss-demo__pointer-dot').first();
-    await right.waitFor();
+    await page.locator('.moss-demo__pointer[data-button="right"]:visible').first().waitFor();
     await page.waitForFunction(() => {
-      const dot = document.querySelector('[data-button="right"] .moss-demo__pointer-dot');
-      return dot && getComputedStyle(dot).borderStyle === 'dotted' && getComputedStyle(dot).backgroundColor === 'rgba(0, 0, 0, 0)';
+      const pointer = document.querySelector('.moss-demo__pointer[data-button="right"]');
+      return pointer && getComputedStyle(pointer, '::before').borderStyle === 'dotted' &&
+        getComputedStyle(pointer.querySelector('.moss-demo__right')).display === 'block';
     });
     if (process.env.DOCS_SHOTS) await page.screenshot({ path: process.env.DOCS_SHOTS + '/right-' + name + '.png' });
     // Exercise a preview where the site's inline click handler is unavailable.

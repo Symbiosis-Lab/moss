@@ -118,9 +118,9 @@ The two elements talk only through events on `document`: a marker dispatches `mo
 
 ## The pointer
 
-The scripted pointer is a small dot so readers can distinguish it from their own arrow. A press dips the dot and sends a fading ring outward. In the writing window, the driver checks which control is beneath the dot as it moves. The player applies the editor’s open or selected styling, sends pointer events for the press and releases its temporary styles on exit or takeover. The press lands before the menu action removes the row.
+The scripted pointer is a large arrow in the site's accent green, so readers can distinguish it from their own. A press dips the arrow and sends a fading ring outward from its tip. In the writing window, the driver checks which control is beneath the arrow's tip as it moves. The player applies the editor’s open or selected styling, sends pointer events for the press and releases its temporary styles on exit or takeover. The press lands before the menu action removes the row.
 
-A right-click must teach the reader to right-click, and colour cannot: a colour code needs a legend, fails colour-blind readers, and the site's accent green already means Stop. A right-click means "a menu opens here", and the sign people already know for a menu is three stacked dots. The driver only records which button was pressed (`data-button="left|right"` on the pointer at press time); how that looks is CSS alone. A right-click is therefore marked by shape: for the press and the hold after it, the solid dot becomes a hollow dotted circle, a little larger so its dots read as dots, while the same solid ring goes out. Treatments built on colour, a half ring, a mouse glyph, splitting the dot into the three-dot menu sign, and a second dotted ring were tried and rejected as unclear.
+A right-click must teach the reader to right-click, and colour cannot: a colour code needs a legend, fails colour-blind readers, and the site's accent green already means Stop. The driver only records which button was pressed (`data-button="left|right"` on the pointer at press time); how that looks is CSS alone. A right-click is therefore marked by shape: for the press and the hold after it, a dotted circle surrounds the arrow's tip and a mouse with its right button filled appears beside it.
 
 ## Pace
 

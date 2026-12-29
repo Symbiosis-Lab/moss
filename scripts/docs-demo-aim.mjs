@@ -49,7 +49,7 @@ export async function watchAim(page, tag) {
     const record = (target) => {
       const { step, verb, name } = aim.current;
       aim.current.seen = true;
-      const dot = pointerEl.querySelector('.moss-demo__pointer-dot').getBoundingClientRect();
+      const dot = pointerEl.getBoundingClientRect();
       const x = dot.left + dot.width / 2;
       const y = dot.top + dot.height / 2;
       const box = target && boxOf(target);

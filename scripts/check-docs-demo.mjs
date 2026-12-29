@@ -270,24 +270,17 @@ async function checkVersionsDiffShowsOwnText(browser, engine) {
   });
 }
 
-// The right-click look (docs/reference/docs-demo.md, "The pointer"): the pointer dot must read solid through
-// the whole glide and dwell that precede a right-click's press, and switch to the hollow dotted
-// look only once the press itself lands — never earlier, and never not at all. Regression guard
-// for a bug where `press()`'s own animation cleanup cancelled the CSS `moss-demo-hollow` keyframe
-// the instant it started (it and the dip/ring Web Animations API animations all showed up in the
-// same `element.getAnimations()` sweep), so the hollow look never rendered a single frame — found
-// by sampling this same computed style every ~30ms against a real build. "versions"'s
-// first step is a `context` (right-click) with a 600ms dwell and a long (reveals: 10) hold, wide
-// enough to sample several points on each side of the press reliably.
-async function checkRightClickHollowTiming(browser, engine) {
+// The right-click look (docs/reference/docs-demo.md, "The pointer"): the dotted ring must be absent
+// through the glide and dwell, and appear once the press lands. "versions" opens with a right-click
+// whose dwell and hold are long enough to sample both sides of the press.
+async function checkRightClickRingTiming(browser, engine) {
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const samples = await page.evaluate(() => new Promise((resolve) => {
-      const dot = document.querySelector('.moss-demo__pointer-dot');
-      const pointer = document.querySelector('.moss-demo__pointer');
+      const pointer = document.querySelector('moss-editor-demo .moss-demo__pointer');
       const out = [];
       const timer = setInterval(() => {
-        out.push({ button: pointer.dataset.button ?? null, borderStyle: getComputedStyle(dot).borderStyle });
+        out.push({ button: pointer.dataset.button ?? null, borderStyle: getComputedStyle(pointer, '::before').borderStyle });
       }, 30);
       document.querySelector('moss-demo-marker[name="versions"] button').click();
       setTimeout(() => { clearInterval(timer); resolve(out); }, 2200);
@@ -295,11 +288,11 @@ async function checkRightClickHollowTiming(browser, engine) {
     const pressIndex = samples.findIndex((s) => s.button === 'right');
     assert(pressIndex > 0, `[${engine}] never observed the right-click press (data-button="right") while sampling: ${JSON.stringify(samples)}`);
     const beforePress = samples.slice(0, pressIndex);
-    assert(beforePress.every((s) => s.borderStyle === 'solid'),
-      `[${engine}] the hollow look appeared before the press, during glide/dwell: ${JSON.stringify(beforePress)}`);
+    assert(beforePress.every((s) => s.borderStyle !== 'dotted'),
+      `[${engine}] the dotted ring appeared before the press, during glide/dwell: ${JSON.stringify(beforePress)}`);
     const atOrAfterPress = samples.slice(pressIndex);
     assert(atOrAfterPress.some((s) => s.borderStyle === 'dotted'),
-      `[${engine}] the hollow look never appeared after the right-click press: ${JSON.stringify(atOrAfterPress)}`);
+      `[${engine}] the dotted ring never appeared after the right-click press: ${JSON.stringify(atOrAfterPress)}`);
   });
 }
 
@@ -837,7 +830,7 @@ const CHECKS = [
   checkContextMenuFollowsLocale,
   checkFixturesFrameDifferentProjects,
   checkVersionsDiffShowsOwnText,
-  checkRightClickHollowTiming,
+  checkRightClickRingTiming,
   checkLoadFailureRetries,
   checkTakesTheRightHalf,
   checkStickyLayout,
