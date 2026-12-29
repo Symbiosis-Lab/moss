@@ -14,7 +14,7 @@ import { formatSendSummary } from "./audience-display";
 import { commands, type EmailAudience, type Subscriber } from "../../bindings";
 import { info } from "@symbiosis-lab/moss-ui/ui/log";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
-import { countDeliverable, pruneLeftOut } from "./audience-display";
+import { countDeliverable } from "./audience-display";
 
 export interface ComposerContext {
   projectPath: string;
@@ -238,7 +238,6 @@ export async function gatherComposerContext(
     const readers = await readersOfASend(projectPath);
     if (readers) {
       subscribers = readers;
-      leftOut = pruneLeftOut(subscribers, leftOut);
       // Count deliverable for the path-derived scope (empty = all subscribers).
       audienceCount = countDeliverable(subscribers, articleScope).total;
     }

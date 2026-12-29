@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scopeToHumanName, isDeliverable, countDeliverable, formatSendSummary, netAudience, pruneLeftOut } from '../audience-display';
+import { scopeToHumanName, isDeliverable, countDeliverable, formatSendSummary, netAudience } from '../audience-display';
 
 const EA = [{ scope: 'en', lang: 'English' }, { scope: 'zh-hans', lang: '简体中文' }];
 
@@ -100,15 +100,5 @@ describe('netAudience', () => {
   it('counts legacy rows in every scope and reaches zero when everyone is left out', () => {
     const all = new Set(subs.map((s) => s.email));
     expect(netAudience(subs, 'zh-hans', all)).toEqual({ gross: 2, total: 0, leftOut: ['c@example.com', 'e@example.com'] });
-  });
-});
-
-describe('pruneLeftOut', () => {
-  const subs = [
-    { email: 'a@example.com', status: 'confirmed', scope: 'en' },
-    { email: 'b@example.com', status: 'unsubscribed', scope: 'en' },
-  ];
-  it('keeps only addresses that are still deliverable subscribers, lower-cased and unique', () => {
-    expect(pruneLeftOut(subs, ['A@Example.com', 'a@example.com', 'b@example.com', 'gone@example.com'])).toEqual(['a@example.com']);
   });
 });

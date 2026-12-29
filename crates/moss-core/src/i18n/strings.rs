@@ -205,7 +205,8 @@ pub fn t(lang: Language, key: &str) -> &'static str {
 
         // RSS / Subscribe
         "subscribe" => ["Subscribe", "Abonnieren", "订阅", "訂閱"],
-        "members_subscribers" => ["Subscribers only.", "Nur für Abonnenten.", "仅供订阅者阅读。", "僅供訂閱者閱讀。"],
+        "members_subscribers" => ["Subscribers only. Enter your email to sign in or subscribe.", "Nur für Abonnenten. Geben Sie Ihre E-Mail ein, um sich anzumelden oder zu abonnieren.", "仅供订阅者阅读。输入邮箱即可登录或订阅。", "僅供訂閱者閱讀。輸入電子郵件即可登入或訂閱。"],
+        "members_continue" => ["Continue", "Weiter", "继续", "繼續"],
         "members_list" => ["Only people on the list can read this. Sign in with your email.", "Nur für Personen auf der Liste. Melden Sie sich mit Ihrer E-Mail an.", "仅供名单上的人阅读。请用邮箱登录。", "僅供名單上的人閱讀。請用信箱登入。"],
         "members_list_other" => ["The email you signed in with isn’t on the list. Sign in with another.", "Die E-Mail, mit der Sie angemeldet sind, steht nicht auf der Liste. Melden Sie sich mit einer anderen an.", "你登录用的邮箱不在名单上。请换一个邮箱登录。", "你登入用的信箱不在名單上。請換一個信箱登入。"],
         "sign_in" => ["Sign in", "Anmelden", "登录", "登入"],

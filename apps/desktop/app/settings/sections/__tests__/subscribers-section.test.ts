@@ -457,7 +457,7 @@ describe('readers the newsletter service left out', () => {
     expect(panel.rows()).toHaveLength(3001);
     expect(panel.rows()).not.toContain('reader@example.com');
     expect(panel.summary()).toBe('');
-  });
+  }, 30_000); // 3,001 drawn rows pass the default 5 s on a CI runner
 
   it.each(['undeliverable', 'malformed', 'site_limit', 'retry_exhausted'])('for %s are not waiting, and a reader under way still is', async (reason) => {
     const rows = [sub('a@example.test'), sub('refused@example.test', 'queued'), sub('waits@example.test', 'queued')];

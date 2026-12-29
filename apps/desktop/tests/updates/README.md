@@ -34,7 +34,7 @@ This directory contains mock files for testing the auto-update functionality dur
    ```json
    "updater": {
      "endpoints": [
-       "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest.json"
+       "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest-v2.json"
      ],
      ...
    }

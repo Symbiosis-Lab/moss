@@ -118,15 +118,6 @@ export function netAudience(
   return { gross: eligible.length, total: eligible.length - leftOut.length, leftOut };
 }
 
-/** Drops addresses that are no longer deliverable subscribers, lower-cased and de-duplicated. */
-export function pruneLeftOut(
-  subs: Array<DeliverableSubscriber & { email: string }>,
-  list: readonly string[],
-): string[] {
-  const live = new Set(subs.filter(isDeliverable).map((s) => s.email.toLowerCase()));
-  return [...new Set(list.map((a) => a.toLowerCase()))].filter((a) => live.has(a));
-}
-
 /**
  * Build the post-send confirmation message string.
  *

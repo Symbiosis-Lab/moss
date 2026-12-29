@@ -36,7 +36,8 @@ async function serve(context: BrowserContext, session: 200 | 401 = 200, reader =
       if (session === 401) headers['set-cookie'] = '__Host-moss_subscribed=; Max-Age=0; Path=/; Secure';
       return route.fulfill({ status: session, headers, body: JSON.stringify({ signed_in: session === 200 }) });
     }
-    if (url.pathname === '/_moss/account/start') return route.fulfill({ status: 202, body: '' });
+    if (url.pathname === '/_moss/account/start') return route.fulfill({ status: 202, contentType: 'application/json', body: '{"sent":true,"match":42}' });
+    if (url.pathname === '/_moss/account/pending') return route.fulfill(reader.signedIn ? { status: 200, contentType: 'application/json', body: '{"signed_in":true}' } : { status: 204 });
     let rel = decodeURIComponent(url.pathname);
     if (rel.endsWith('/')) rel += 'index.html';
     const gated = path.join(GATED, rel);
@@ -156,7 +157,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-test('a tab waiting for the sign-in link shows the members-only page once the link signs in another tab', async ({ page, context }) => {
+test('a tab waiting for the sign-in link shows the members-only page once the host signs it in', async ({ page, context }) => {
   expect(fs.existsSync(path.join(GATED, 'apply/index.html'))).toBe(true);
   const reader = { signedIn: false };
   await serve(context, 200, reader);
@@ -165,12 +166,9 @@ test('a tab waiting for the sign-in link shows the members-only page once the li
   await form.locator('input[type="email"]').fill('reader@example.org');
   await form.getByRole('button').click();
   await expect(form.getByText('Check your email.')).toBeVisible();
-  // The mailed link opens in a second tab of this browser, where the host signs the reader in.
+  // The mailed link is pressed somewhere this page cannot see, and the host answers its next ask.
   reader.signedIn = true;
-  const linked = await context.newPage();
-  await linked.goto(ORIGIN + '/apply/', { waitUntil: 'load' });
-  await expect(linked.getByText(SIGNED_IN_WORDS)).toBeVisible();
-  await expect(page.getByText(SIGNED_IN_WORDS)).toBeVisible();
+  await expect(page.getByText(SIGNED_IN_WORDS)).toBeVisible({ timeout: 10_000 });
 });
 
 test('a signed-in reader not on the list is told so and can sign in with another email', async ({ page, context }) => {

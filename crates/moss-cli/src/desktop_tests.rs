@@ -274,25 +274,18 @@ fn a_signed_clean_tarball_installs() {
 }
 
 #[test]
-fn both_updater_keys_are_pinned() {
-    let keys = decoded_keys(UPDATER_KEYS).expect("every updater key decodes");
-    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-    for id in ["78A8A7FB6895BF72", "5951B58424939C3D"] {
-        assert_eq!(
-            signature::verify(ARTIFACT, &signature::signature_claiming(id), &keys),
-            Err(signature::SignatureError::Invalid),
-            "{id} is not an updater key"
-        );
-    }
-}
-
-#[test]
-fn the_app_s_updater_key_is_one_install_trusts() {
+fn only_the_app_s_updater_key_is_trusted() {
     let conf: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../moss-desktop/tauri.conf.json"
     )))
     .expect("tauri.conf.json parses");
     let key = conf["plugins"]["updater"]["pubkey"].as_str().expect("an updater pubkey");
-    assert!(UPDATER_KEYS.contains(&key));
+    assert_eq!(UPDATER_KEYS, [key]);
+
+    let keys = decoded_keys(UPDATER_KEYS).expect("the updater key decodes");
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let verdict = |id| signature::verify(ARTIFACT, &signature::signature_claiming(id), &keys);
+    assert_eq!(verdict("5951B58424939C3D"), Err(signature::SignatureError::Invalid));
+    assert_eq!(verdict("78A8A7FB6895BF72"), Err(signature::SignatureError::UnknownKey), "the key up to 0.15.32 is retired here");
 }

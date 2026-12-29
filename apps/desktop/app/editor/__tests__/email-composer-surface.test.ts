@@ -252,7 +252,7 @@ describe("email composer surface", () => {
     expect(emailDraftSaveMock.mock.calls[0][2]).toBe("Edited before teardown");
   });
 
-  test("the draft's left-out list survives a save; the send carries only the part in the chosen audience", async () => {
+  test("the draft's left-out list survives a save, and the send carries all of it", async () => {
     sendOk();
     const subscribers = [
       { email: "a@x.com", scope: "en", status: "confirmed" as const, subscribedAt: "" },
@@ -263,15 +263,49 @@ describe("email composer surface", () => {
     const { handle } = mount(ctx());
     editInput("subject", "Edited");
     handle.destroy();
-    // The dormant zh address is kept in the draft...
     expect(emailDraftSaveMock.mock.calls[0][5]).toEqual(["a@x.com", "z@x.com"]);
 
     document.body.innerHTML = "";
     mount(ctx());
     clickSendThroughRecap();
     await drain();
-    // ...but a send to English carries only the English one.
-    expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["a@x.com"]);
+    expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["a@x.com", "z@x.com"]);
+  });
+
+  describe("a reader left out while the service holds them", () => {
+    const subscribers = [
+      { email: "a@x.com", scope: "en", status: "confirmed" as const, subscribedAt: "" },
+      { email: "held@x.com", scope: "en", status: "held" as const, subscribedAt: "" },
+    ];
+    const ctx = () => baseCtx({ audienceCount: 1, subscribers, leftOut: ["held@x.com"] });
+
+    test("stays left out when the draft is edited, saved and sent, and in the estimate", async () => {
+      sendOk();
+      const { handle } = mount(ctx());
+      editInput("subject", "Edited");
+      handle.destroy();
+      expect(emailDraftSaveMock.mock.calls[0][5]).toEqual(["held@x.com"]);
+
+      document.body.innerHTML = "";
+      mount(ctx());
+      clickSendThroughRecap();
+      await drain();
+      expect(vi.mocked(commands.emailSendDays).mock.calls.at(-1)![2]).toEqual(["held@x.com"]);
+      expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["held@x.com"]);
+    });
+
+    test("gives no warning when the earlier send had left them out", async () => {
+      emailSendDraftMock.mockResolvedValueOnce({
+        status: "ok",
+        data: { recipient_count: 1, send_id: "s", deduped: true, left_out: ["held@x.com"] },
+      });
+      mount(ctx());
+      clickSendThroughRecap();
+      await drain();
+      const banner = document.querySelector('[data-role="composer-banner"]')!.textContent;
+      expect(banner).toContain("already sent earlier");
+      expect(banner).not.toContain("left-out list was not applied");
+    });
   });
 
   test("destroy without edits does not save", () => {

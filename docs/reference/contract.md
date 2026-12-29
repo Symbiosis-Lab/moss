@@ -2388,7 +2388,7 @@ Private body
 **HTML:**
 
 ```html
-<div class="moss-members"><p id="moss-members-lead-5d1e0c2a-0">Subscribers only.</p><div class="moss-subscribe">...</div></div>
+<div class="moss-members"><p id="moss-members-lead-5d1e0c2a-0">Subscribers only. Enter your email to sign in or subscribe.</p><div class="moss-subscribe">...</div></div>
 ```
 
 ### `.moss-subscribe`

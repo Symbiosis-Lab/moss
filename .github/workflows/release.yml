@@ -3,7 +3,7 @@
 # A release is cut by merging the release pull request to `main`: every build
 # leg runs, and create-release, the one job that runs after all of them,
 # leaves a DRAFT release with the installers, the command-line binaries,
-# latest.json and SHA256SUMS. A failed leg leaves no release.
+# update manifests and SHA256SUMS. A failed leg leaves no release.
 #
 # The draft is what a person tries, and publishing it ships those same files
 # with no second build. GitHub creates the tag at that moment. Until then a
@@ -22,7 +22,7 @@
 #   gh workflow run release.yml --ref vX.Y.Z-rc.N
 #
 # It builds version X.Y.Z, signs and notarizes it like a release, and leaves a
-# draft PRERELEASE without latest.json, so installed apps are never offered it.
+# draft PRERELEASE without update manifests, so installed apps are never offered it.
 #
 # A dry run builds every leg unsigned, on any branch, and uploads the files a
 # release would publish as a run artifact, with no tag and no release:
@@ -87,7 +87,6 @@ jobs:
       last_release: ${{ steps.keys.outputs.last_release }}
       trusted_pubkey: ${{ steps.keys.outputs.trusted_pubkey }}
       trusted_key_id: ${{ steps.keys.outputs.trusted_key_id }}
-      next_key_id: ${{ steps.keys.outputs.next_key_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -129,36 +128,27 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
 
       # Installed apps accept only updates signed with the key in the
-      # tauri.conf.json they shipped with: the last published release's, not
-      # necessarily the one here (the key the release after this signs with).
+      # tauri.conf.json they shipped with: the last published release's. A
+      # release that names another key strands every app that installs it unless
+      # that key is proven to sign, so this stops there.
       - name: The updater key installed apps trust
         id: keys
         env:
           GH_TOKEN: ${{ github.token }}
-          # The one published release whose tag has no desktop config, and the
-          # key its apps trust (78A8A7FB6895BF72). Delete once a release with
-          # the config is published.
-          UNTRACKED_RELEASE: v0.15.32
-          UNTRACKED_RELEASE_PUBKEY: dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK
         run: |
           set -euo pipefail
           # The id minisign prints: bytes 2-9 of the key line as a little-endian u64.
           key_id() { printf '%s' "$1" | base64 -d | sed -n 2p | base64 -d | od -An -v -tx8 -j2 -N8 | tr -d ' \n' | tr a-f A-F; }
           LAST=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           CONF="$LAST:$APP/tauri.conf.json"
-          if git cat-file -e "$CONF" 2>/dev/null; then
-            TRUSTED=$(git show "$CONF" | jq -er .plugins.updater.pubkey)
-          elif [ "$LAST" = "$UNTRACKED_RELEASE" ]; then
-            TRUSTED=$UNTRACKED_RELEASE_PUBKEY
-          else
-            echo "::error::$CONF is missing: cannot tell which updater key installed apps trust"; exit 1
-          fi
-          NEXT=$(jq -er .plugins.updater.pubkey "$APP/tauri.conf.json")
+          git cat-file -e "$CONF" || { echo "::error::$CONF is missing: cannot tell which updater key installed apps trust"; exit 1; }
+          TRUSTED=$(git show "$CONF" | jq -er .plugins.updater.pubkey)
+          [ "$(jq -er .plugins.updater.pubkey "$APP/tauri.conf.json")" = "$TRUSTED" ] \
+            || { echo "::error::$APP/tauri.conf.json names an updater key $LAST does not trust"; exit 1; }
           {
             echo "last_release=$LAST"
             echo "trusted_pubkey=$TRUSTED"
             echo "trusted_key_id=$(key_id "$TRUSTED")"
-            echo "next_key_id=$(key_id "$NEXT")"
           } | tee -a "$GITHUB_OUTPUT"
 
       # The file says what must first be true outside this repository.
@@ -463,7 +453,8 @@ jobs:
 
       - name: Make and sign the update bundles
         env:
-          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
+          TAURI_SIGNING_OLD_KEY_BASE64: ${{ needs.prepare.outputs.version == '0.15.37' && secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 || '' }}
           UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: |
           set -euo pipefail
@@ -493,6 +484,7 @@ jobs:
             moss-x86_64.dmg
             ${{ env.APP_DIR }}/*.app.tar.gz
             ${{ env.APP_DIR }}/*.app.tar.gz.sig
+            ${{ env.APP_DIR }}/*.app.tar.gz.old-key.sig
           retention-days: 1
           if-no-files-found: error
 
@@ -616,21 +608,10 @@ jobs:
 
       - name: Sign the update artifacts
         env:
-          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
+          TAURI_SIGNING_OLD_KEY_BASE64: ${{ needs.prepare.outputs.version == '0.15.37' && secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 || '' }}
           UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: bash scripts/sign-update.sh target/release-optimized/bundle/deb/moss_*_amd64.deb target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
-
-      # tauri.conf.json's pubkey is the key the next releases sign with, and an
-      # app built from this one trusts only it. Proves its secret signs before
-      # any app ships trusting it; runs only while that key is not yet trusted.
-      - name: Prove the next updater key signs
-        if: needs.prepare.outputs.next_key_id != needs.prepare.outputs.trusted_key_id
-        env:
-          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
-          UPDATER_KEY_ID: ${{ needs.prepare.outputs.next_key_id }}
-        run: |
-          printf 'next updater key probe\n' > "$RUNNER_TEMP/next-key-probe"
-          bash scripts/sign-update.sh "$RUNNER_TEMP/next-key-probe"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -638,8 +619,10 @@ jobs:
           path: |
             target/release-optimized/bundle/deb/moss_*_amd64.deb
             target/release-optimized/bundle/deb/moss_*_amd64.deb.sig
+            target/release-optimized/bundle/deb/moss_*_amd64.deb.old-key.sig
             target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
             target/release-optimized/bundle/appimage/moss_*_amd64.AppImage.sig
+            target/release-optimized/bundle/appimage/moss_*_amd64.AppImage.old-key.sig
           retention-days: 1
           if-no-files-found: error
 
@@ -762,7 +745,8 @@ jobs:
       - name: Sign the update artifact
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
+          TAURI_SIGNING_OLD_KEY_BASE64: ${{ needs.prepare.outputs.version == '0.15.37' && secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 || '' }}
           UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: bash scripts/sign-update.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe
 
@@ -772,6 +756,7 @@ jobs:
           path: |
             target/release-optimized/bundle/nsis/moss_*_x64-setup.exe
             target/release-optimized/bundle/nsis/moss_*_x64-setup.exe.sig
+            target/release-optimized/bundle/nsis/moss_*_x64-setup.exe.old-key.sig
             moss-windows-x86_64.exe
           retention-days: 1
           if-no-files-found: error
@@ -827,7 +812,7 @@ jobs:
 
       # Every published file is staged under the name a person sees on the
       # releases page, with no version in it, so /releases/latest/download/<name>
-      # keeps working. The .sig files are not published: latest.json carries
+      # keeps working. The .sig files are not published: the manifests carry
       # each signature.
       - name: Stage the release files under their published names
         run: |
@@ -851,57 +836,80 @@ jobs:
           stage "$APP_DIR/moss-aarch64.app.tar.gz" update-mac-apple-silicon.app.tar.gz
           stage "$APP_DIR/moss-x86_64.app.tar.gz" update-mac-intel.app.tar.gz
 
-      # The manifest installed apps poll. darwin-universal stays forever:
+      # The manifests installed apps poll. 0.15.36 and later ask for
+      # latest-v2.json, earlier ones for latest.json. Apps up to 0.15.32 trust
+      # another key than 0.15.35. 0.15.37's own release starts with 0.15.36's
+      # latest.json, for apps on 0.15.35; every later release carries 0.15.37's,
+      # signed with the older key. update-turns.yml swaps the two by date.
+      # darwin-universal stays forever:
       # clients up to 0.11.7 read nothing else. Linux has one key per
       # installer, so a .deb install is never offered an AppImage. Windows and Linux
       # take the plain installer files: the app's updater is built without `zip`, so
       # a .zip or .tar.gz there would stop every installed app from updating.
-      - name: Write the update manifest (latest.json)
+      - name: Write the update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          SIGS=("$APP_DIR/moss.app.tar.gz.sig" "$APP_DIR/moss-aarch64.app.tar.gz.sig" "$APP_DIR/moss-x86_64.app.tar.gz.sig" "$SETUP_EXE.sig" "$DEB.sig" "$APPIMAGE.sig")
-          for F in "${SIGS[@]}"; do
-            [ -f "$F" ] && continue
-            if [ "$DRY_RUN" = true ]; then echo "unsigned dry run: no latest.json"; exit 0; fi
-            echo "::error::missing updater signature $F: a release cannot ship without latest.json"; exit 1
-          done
-          PUB_DATE=$(git log -1 --format=%cI "$GITHUB_SHA" | sed 's/+00:00/Z/')
-          BASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
-          jq -n --arg version "$VERSION" --arg notes "See release notes on GitHub" --arg pub_date "$PUB_DATE" \
-            --arg sig_universal "$(cat "${SIGS[0]}")" --arg url_universal "$BASE_URL/update-mac.app.tar.gz" \
-            --arg sig_aarch64 "$(cat "${SIGS[1]}")" --arg url_aarch64 "$BASE_URL/update-mac-apple-silicon.app.tar.gz" \
-            --arg sig_x86_64 "$(cat "${SIGS[2]}")" --arg url_x86_64 "$BASE_URL/update-mac-intel.app.tar.gz" \
-            --arg sig_win "$(cat "${SIGS[3]}")" --arg url_win "$BASE_URL/moss-windows-setup.exe" \
-            --arg sig_deb "$(cat "${SIGS[4]}")" --arg url_deb "$BASE_URL/moss-linux.deb" \
-            --arg sig_appimage "$(cat "${SIGS[5]}")" --arg url_appimage "$BASE_URL/moss-linux.AppImage" \
-            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {
-                "darwin-universal": {signature: $sig_universal, url: $url_universal},
-                "darwin-aarch64": {signature: $sig_aarch64, url: $url_aarch64},
-                "darwin-x86_64": {signature: $sig_x86_64, url: $url_x86_64},
-                "windows-x86_64-nsis": {signature: $sig_win, url: $url_win},
-                "linux-x86_64-deb": {signature: $sig_deb, url: $url_deb},
-                "linux-x86_64-appimage": {signature: $sig_appimage, url: $url_appimage}
-              }}' > "$RUNNER_TEMP/latest.json"
-          cat "$RUNNER_TEMP/latest.json"
-          # A candidate's manifest proves its signatures but is never
+          # manifest <signature extension> <file>
+          manifest() {
+            SIGS=("$APP_DIR/moss.app.tar.gz.$1" "$APP_DIR/moss-aarch64.app.tar.gz.$1" "$APP_DIR/moss-x86_64.app.tar.gz.$1" "$SETUP_EXE.$1" "$DEB.$1" "$APPIMAGE.$1")
+            for F in "${SIGS[@]}"; do
+              [ -f "$F" ] && continue
+              if [ "$DRY_RUN" = true ]; then echo "unsigned dry run: no manifests"; exit 0; fi
+              echo "::error::missing updater signature $F: a release cannot ship without its manifests"; exit 1
+            done
+            PUB_DATE=$(git log -1 --format=%cI "$GITHUB_SHA" | sed 's/+00:00/Z/')
+            BASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+            jq -n --arg version "$VERSION" --arg notes "See release notes on GitHub" --arg pub_date "$PUB_DATE" \
+              --arg sig_universal "$(cat "${SIGS[0]}")" --arg url_universal "$BASE_URL/update-mac.app.tar.gz" \
+              --arg sig_aarch64 "$(cat "${SIGS[1]}")" --arg url_aarch64 "$BASE_URL/update-mac-apple-silicon.app.tar.gz" \
+              --arg sig_x86_64 "$(cat "${SIGS[2]}")" --arg url_x86_64 "$BASE_URL/update-mac-intel.app.tar.gz" \
+              --arg sig_win "$(cat "${SIGS[3]}")" --arg url_win "$BASE_URL/moss-windows-setup.exe" \
+              --arg sig_deb "$(cat "${SIGS[4]}")" --arg url_deb "$BASE_URL/moss-linux.deb" \
+              --arg sig_appimage "$(cat "${SIGS[5]}")" --arg url_appimage "$BASE_URL/moss-linux.AppImage" \
+              '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {
+                  "darwin-universal": {signature: $sig_universal, url: $url_universal},
+                  "darwin-aarch64": {signature: $sig_aarch64, url: $url_aarch64},
+                  "darwin-x86_64": {signature: $sig_x86_64, url: $url_x86_64},
+                  "windows-x86_64-nsis": {signature: $sig_win, url: $url_win},
+                  "linux-x86_64-deb": {signature: $sig_deb, url: $url_deb},
+                  "linux-x86_64-appimage": {signature: $sig_appimage, url: $url_appimage}
+                }}' > "$2"
+            cat "$2"
+          }
+          manifest sig "$RUNNER_TEMP/latest-v2.json"
+          command -v minisign >/dev/null || { sudo apt-get update -q && sudo apt-get install -y minisign; }
+          if [ "$VERSION" = 0.15.37 ]; then
+            manifest old-key.sig "$RUNNER_TEMP/latest-0.15.37.json"
+            bash scripts/frozen-update-manifest.sh 0.15.36 "$RUNNER_TEMP/latest.json"
+          else
+            bash scripts/frozen-update-manifest.sh 0.15.37 "$RUNNER_TEMP/latest.json"
+          fi
+          # A candidate's manifests prove their signatures but are never
           # published: installed apps must not be offered it.
           if [ "$PRERELEASE" = true ]; then
-            echo "prerelease $TAG: latest.json is not uploaded to the release"
+            echo "prerelease $TAG: no manifest is uploaded to the release"
           else
-            cp "$RUNNER_TEMP/latest.json" release/latest.json
+            cp "$RUNNER_TEMP"/latest*.json release/
           fi
 
       # Also fails on a URL naming an unstaged file or a version not above the
       # last release.
-      - name: Check the update files against the key installed apps trust
+      - name: Check the update files against the keys installed apps trust
         env:
           TRUSTED_PUBKEY: ${{ needs.prepare.outputs.trusted_pubkey }}
           LAST_RELEASE: ${{ needs.prepare.outputs.last_release }}
         run: |
           set -euo pipefail
-          if [ ! -f "$RUNNER_TEMP/latest.json" ]; then echo "unsigned dry run: nothing to check"; exit 0; fi
-          command -v minisign >/dev/null || { sudo apt-get update -q && sudo apt-get install -y minisign; }
-          scripts/verify-update-manifest.sh "$RUNNER_TEMP/latest.json" release "$TRUSTED_PUBKEY" "$LAST_RELEASE"
+          if [ ! -f "$RUNNER_TEMP/latest-v2.json" ]; then echo "unsigned dry run: nothing to check"; exit 0; fi
+          DIR=release
+          if [ "$PRERELEASE" = true ]; then DIR=$RUNNER_TEMP; fi
+          scripts/verify-update-manifest.sh "$DIR/latest-v2.json" release "$TRUSTED_PUBKEY" "$LAST_RELEASE"
+          if [ "$VERSION" = 0.15.37 ]; then
+            scripts/verify-update-manifest.sh "$DIR/latest-0.15.37.json" release "$(cat scripts/updater-keys/up-to-0.15.32.pub)" "$LAST_RELEASE"
+          fi
+          [ -f "$DIR/latest.json" ] || { echo "::error::latest.json is missing: apps up to 0.15.35 could not update"; exit 1; }
 
       # Over the files a person or script downloads, by bare name, so
       # `shasum -a 256 -c SHA256SUMS` works from any folder holding them. The CLI
@@ -929,7 +937,7 @@ jobs:
 
       - name: Keep the dry run's files
         if: env.DRY_RUN == 'true' || env.PRERELEASE == 'true'
-        run: cp "$RUNNER_TEMP/latest.json" release/ 2>/dev/null || true
+        run: cp "$RUNNER_TEMP"/latest*.json release/ 2>/dev/null || true
 
       - if: env.DRY_RUN == 'true' || env.PRERELEASE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

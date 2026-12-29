@@ -199,14 +199,16 @@ describe('the draft body comes from Rust, frontmatter-free', () => {
     expect(mocks.emailDraftGetOrSeed).toHaveBeenCalledWith('/proj', 'posts/a.md');
   });
 
-  it('drops left-out addresses that are no longer deliverable subscribers; keeps them if the list failed to load', async () => {
+  it('keeps every left-out address, whatever the list says of the reader', async () => {
     mocks.emailDraftGetOrSeed.mockResolvedValue({
       status: 'ok',
-      data: { subject: '', preview: '', body: '', left_out: ['a@x.com', 'gone@x.com'] },
+      data: { subject: '', preview: '', body: '', left_out: ['held@x.com', 'gone@x.com'] },
     });
-    expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).leftOut).toEqual(['a@x.com']);
-    mocks.emailListSubscribers.mockResolvedValue(err);
-    expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).leftOut).toEqual(['a@x.com', 'gone@x.com']);
+    mocks.emailListSubscribers.mockResolvedValue({
+      status: 'ok',
+      data: [{ email: 'held@x.com', scope: '', status: 'held', subscribedAt: '' }],
+    });
+    expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).leftOut).toEqual(['held@x.com', 'gone@x.com']);
   });
 });
 

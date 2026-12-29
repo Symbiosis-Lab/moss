@@ -7,38 +7,6 @@ All notable changes to moss will be documented here.
 ### Fixed
 
 - A change no page shows can be published by itself: who may subscribe, the reply-to address, a form or comment setting, a picture replaced under the same name. Before, moss showed a check mark and Publish did nothing, so a site switched to invite-only stayed open to new sign-ups.
-- An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
-- The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
-- A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
-- Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
-- Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
-- `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
-- Subscribers says which addresses of an import were not added, and why. Before, such a reader was shown as waiting, and the line that names them did not appear.
-- A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
-- Keep the last paragraph in view when editing a page with a long list of child pages below it.
-- When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
-- A dialog no longer opens with a blue line under its title.
-- Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
-- A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
-- `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
-- When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
-- A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
-- A tag or author that only drafts name no longer appears on the published site. Before, it got a public page of its own and was named in the tag or author list, the sitemap, `llms.txt` and the site's search; the draft's own title and text were never published. The next publish removes those pages. A draft with `tag_page:` or `author_page:` stands for its tag or author once it is published; until then the generated page stays.
-- After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
-- When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
-- A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
-- moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
-- A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder, and the build and the editor name the page and its full path. This takes back a change of 0.15.35, which left such links blank. If several pages have the name, moss shows the nearest one and names the others. Paths starting with `./`, `../` or `/` still look only there.
-- A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
-- A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
-- When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
-- A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
-- Edit paragraph in the preview's menu opens the paragraph you clicked, even right after you add lines above it. Before, the cursor could land where that paragraph used to be.
-- When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
-- `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
-- A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.
-- Importing from Ghost 6 now brings over every member of a site with more than 100. Before, the import stopped and said the reader list was incomplete. A member or comment added or deleted while Ghost is being read no longer makes the import miss or double another one.
-- A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
 - On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
 - In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
 - A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
@@ -59,6 +27,52 @@ All notable changes to moss will be documented here.
 - When moss cannot read a site's settings, the publish button says so. Before, with only channels turned on, it asked you to publish your site first.
 - Sending an article to a channel before the article is on your published site now opens the summary, which says to publish the site first. Before, nothing was sent and nothing was said.
 
+### Changed
+
+- Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
+- Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
+- When a footer's words end in a paragraph, such as a row of links or a copyright line, moss's mark sits on that line instead of on a row of its own below it. A long paragraph wraps beside the mark and never runs under it. In such a footer a form or buttons above the paragraph take a row of their own. Other footers are unchanged.
+- `moss guide` opens on a short page that says which case a folder is in and names the section to read for each request. The `example` topic is now `first-site`, building and checking moved to a new `build` topic, and a heading with a list number ("4. Fallback taste") also opens without it.
+- `moss guide --find <word>` prints the matching headings with their word counts and no text from them; open one with `moss guide "<heading>"`. A sign-up form, a closing picture, a folder drawn as a list and callouts each have a section of their own, and "Shortcodes", "Places" and "The nav bar" open on a list of their parts. Every section `moss guide` names for a request, and `moss guide` itself, now fits in about 4 KB: "Events", "Members pages", "Multilingual sites", "Request forms", "Embedding media and pages" and others open on a short part and list the rest, and "Publishing a moss site" is one section per case. "The site's name, icon and look as data" now says the name is the home page's `title:`.
+
+## [0.15.37] - 2026-12-25
+
+### Fixed
+
+- Readers you bring over from Ghost can sign in on a post for subscribers with their email address, without subscribing again, on sites hosted by moss. This doesn't apply to readers who unsubscribed.
+- moss 0.15.32 and older can update itself again, to this version, from three days after 0.15.36 came out.
+- An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
+- The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
+- A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
+- Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
+- Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
+- On a Mac, `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
+- A reader you left out of a newsletter stays left out if moss was still holding them back when you wrote it. Before, they could get the letter once they were released.
+- Subscribers says which addresses of an import were not added, and why. Before, such a reader was shown as waiting, and the line that names them did not appear.
+- A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
+- Keep the last paragraph in view when editing a page with a long list of child pages below it.
+- When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
+- A dialog no longer opens with a blue line under its title.
+- Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
+- A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
+- `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
+- When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
+- A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
+- A tag or author that only drafts name no longer appears on the published site. Before, it got a public page of its own and was named in the tag or author list, the sitemap, `llms.txt` and the site's search; the draft's own title and text were never published. The next publish removes those pages. A draft with `tag_page:` or `author_page:` stands for its tag or author once it is published; until then the generated page stays.
+- After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
+- When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
+- A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
+- moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
+- A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
+- When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
+- A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
+- Edit paragraph in the preview's menu now finds the paragraph in most cases after you add lines above it. It can still put the cursor on the wrong line now and then.
+- When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
+- `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
+- A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.
+- Importing from Ghost 6 now brings over every member of a site with more than 100. Before, the import stopped and said the reader list was incomplete. A member or comment added or deleted while Ghost is being read no longer makes the import miss or double another one.
+- A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
+
 ### New
 
 - Each markdown copy of a page opens with your site's menu and language links, so a reader of the copies can get around the site.
@@ -69,13 +83,18 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
-- Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
+- Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. In 0.15.35 and 0.15.36 each new entry became an inbox page with every answer except those in email and phone fields. Such pages keep their answers after the update, so remove private ones before you move a page out of the inbox. Update moss on every computer that publishes the site. `title` now takes a field ID, not a question's wording.
 - On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
-- Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
-- Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
-- When a footer's words end in a paragraph, such as a row of links or a copyright line, moss's mark sits on that line instead of on a row of its own below it. A long paragraph wraps beside the mark and never runs under it. In such a footer a form or buttons above the paragraph take a row of their own. Other footers are unchanged.
-- `moss guide` opens on a short page that says which case a folder is in and names the section to read for each request. The `example` topic is now `first-site`, building and checking moved to a new `build` topic, and a heading with a list number ("4. Fallback taste") also opens without it.
-- `moss guide --find <word>` prints the matching headings with their word counts and no text from them; open one with `moss guide "<heading>"`. A sign-up form, a closing picture, a folder drawn as a list and callouts each have a section of their own, and "Shortcodes", "Places" and "The nav bar" open on a list of their parts. Every section `moss guide` names for a request, and `moss guide` itself, now fits in about 4 KB: "Events", "Members pages", "Multilingual sites", "Request forms", "Embedding media and pages" and others open on a short part and list the rest, and "Publishing a moss site" is one section per case. "The site's name, icon and look as data" now says the name is the home page's `title:`.
+
+## [0.15.36] - 2026-12-25
+
+### Fixed
+
+- Links and embeds work again on sites where several pages share a name, such as the same page in several languages. 0.15.35 left them blank. Each one now leads to the nearest page of that name, in the same language where there is one. If links are missing on a site you published with 0.15.35, publish it once more.
+- When a page does not settle which of several same-named notes is meant, the build and the editor say which one is shown and how to choose another.
+- A `[[/address/]]` link to an address a page sets with `url:` works again.
+- A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder. If several pages have the name, moss shows the nearest one. The build and the editor name the page shown and any others.
+- moss asks for updates at a new address, so that a later version can reach every older one. moss 0.15.32 and older cannot install 0.15.36 by themselves; the version after it can.
 
 ## [0.15.35] - 2026-12-22
 

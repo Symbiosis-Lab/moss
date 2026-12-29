@@ -115,7 +115,7 @@ async fn first_output() -> (tempfile::TempDir, MossPaths, PathBuf) {
     (site, mp, output)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 fn inode(path: &Path) -> u64 {
     std::os::unix::fs::MetadataExt::ino(&std::fs::symlink_metadata(path).unwrap())
 }
@@ -140,7 +140,8 @@ fn assert_true_copy(mp: &MossPaths, output: &Path) {
     assert_eq!(files_in(output), public);
 }
 
-#[cfg(unix)]
+// Only a Mac keeps the generation record that proves a file unchanged; elsewhere every file is copied again.
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_nobody_touched_is_not_copied_again() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
