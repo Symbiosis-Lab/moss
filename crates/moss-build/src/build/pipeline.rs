@@ -1682,7 +1682,8 @@ fn build_inner(
     }
 
     crate::build::phase::record_value("output_unchanged", usize::from(!has_output_changes));
-    let is_empty = project_structure.total_files == 0;
+    // Not the scan's count, which includes the icon marker moss writes itself.
+    let is_empty = crate::editor::resolve::takeover::site_is_empty(Path::new(folder_path));
 
     // The gate, decided and emitted BEFORE the "complete" progress event.
     //

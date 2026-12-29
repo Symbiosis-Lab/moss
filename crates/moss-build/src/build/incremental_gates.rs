@@ -425,12 +425,12 @@ pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mu
 
 /// What a build that ended at its entry reports: the generation it kept, and
 /// the problems its seal reported, again.
-fn unchanged_at_entry(config: &PipelineConfig, port: Option<u16>, problems: &[String]) -> PassOutcome {
+fn unchanged_at_entry(config: &PipelineConfig, port: Option<u16>, problems: &[String], is_empty: bool) -> PassOutcome {
     for line in problems {
         crate::build::cli_output::cli_warn!("{line}");
     }
     crate::build::phase::record_value("unchanged_at_entry", 1);
-    PassOutcome { message: format!("Unchanged since the last build.\n{}", super::generated_message(config, port)), owed: false, is_empty: false, port }
+    PassOutcome { message: format!("Unchanged since the last build.\n{}", super::generated_message(config, port)), owed: false, is_empty, port }
 }
 
 /// What a build that stopped at its entry still owes its caller: the kept
@@ -458,17 +458,18 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
     let verdict = backfill::for_seal(&paths, Some(manifest)).await;
     config.host.announcer.adopt_sealed(sealed.clone()).await;
     config.host.announcer.publish_change_set(config.source(), verdict.map(|set| set.with_removed(removed))).await;
+    let is_empty = crate::editor::resolve::takeover::site_is_empty(config.source());
     if config.start_server {
         if !matches!(pass.plugins, crate::build::PluginMode::SlotsOnly) {
             let domain = crate::build::site_config::get_domain_config(folder).unwrap_or_default();
             crate::build::features::sync::start_background_sync(folder.to_string(), domain, config.host.events.clone(), &*config.host.spawner);
         }
-        super::emit_build_complete(&config.progress, port, false, None);
+        super::emit_build_complete(&config.progress, port, is_empty, None);
     }
     if let Some(note) = crate::build::scan::sort_inference::unlinked_note(sealed.unlinked_folders()) {
         crate::build::cli_output::log_note!("{note}");
     }
-    Some(unchanged_at_entry(config, port, &inputs.problems))
+    Some(unchanged_at_entry(config, port, &inputs.problems, is_empty))
 }
 
 /// The passes a stopped build still owes the site, since they read from

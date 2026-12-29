@@ -232,11 +232,15 @@ impl Vault {
     /// The app's folder open: a build with no events that opens a preview
     /// and keeps its process. Returns its message.
     async fn open(&self) -> String {
+        self.open_reporting(crate::build::null_sink()).await
+    }
+
+    async fn open_reporting(&self, progress: crate::build::ProgressSink) -> String {
         let mut host = self.host();
         host.launch_server = Some(Arc::new(|_, _| Box::pin(async { Ok(47_312) })));
         let message = run_pipeline(PipelineConfig {
             root: crate::vault::paths::VaultRoot::resolve(&self.folder),
-            progress: crate::build::null_sink(),
+            progress,
             plugins: PluginMode::Skip,
             watch: false,
             start_server: true,
@@ -1087,4 +1091,41 @@ async fn a_one_shot_build_whose_background_work_failed_is_recorded_as_failed() {
     let _ = vault.try_build_with(host, true).await;
 
     assert!(crate::system::build_records::records().last_build_failed(vault.folder.to_str().unwrap()));
+}
+
+/// What each completed progress update of one open says about emptiness.
+#[derive(Default)]
+struct Emptiness(std::sync::Mutex<Vec<bool>>);
+
+impl crate::build::ports::reporter::BuildReporter for Emptiness {
+    fn report(&self, event: &crate::build::progress::PipelineEvent) {
+        if let crate::build::progress::PipelineEvent::Progress { completed: true, is_empty: Some(empty), .. } = event {
+            self.0.lock().unwrap().push(*empty);
+        }
+    }
+}
+
+/// The app opens its editor on the starters when an open reports an empty
+/// folder. The files the system and moss itself leave there do not count, and
+/// an open that finds nothing changed still has to say so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_open_of_an_empty_folder_reports_it_empty() {
+    let vault = Vault::new();
+    std::fs::remove_file(vault.folder.join("index.md")).unwrap();
+    // Written here too, so the test means the same where moss draws no icon.
+    for marker in ["Icon\r", ".DS_Store"] {
+        std::fs::write(vault.folder.join(marker), "").unwrap();
+    }
+    let mut stopped_at_entry = false;
+    for open in 1..=3 {
+        let heard = Arc::new(Emptiness::default());
+        stopped_at_entry |= vault.open_reporting(heard.clone()).await.starts_with("Unchanged since the last build.");
+        settle(&vault.mp).await;
+        let heard = heard.0.lock().unwrap().clone();
+        assert!(!heard.is_empty() && heard.iter().all(|empty| *empty), "open {open} reported {heard:?}");
+    }
+    assert!(stopped_at_entry, "no open took the unchanged path");
+    for shipped in ["Icon\r", ".DS_Store", ".ds-store"] {
+        assert!(!vault.mp.staging_dir().join(shipped).exists(), "{shipped:?} reached the site");
+    }
 }
