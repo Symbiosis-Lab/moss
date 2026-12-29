@@ -263,11 +263,12 @@ export class DemoFrameElement extends HTMLElement {
    * / runPlayback) with `preventScroll` so it never becomes a second source of motion here. */
   async settleView(signal) {
     if (getComputedStyle(this).position === 'sticky') return; // wide layout: already in view
+    const headerRoom = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     const inView = () => {
-      const { top, bottom } = this.getBoundingClientRect();
-      const { innerHeight } = window;
-      // A panel taller than the screen is in view once it covers it.
-      return (top >= -1 && bottom <= innerHeight + 1) || (top <= 1 && bottom >= innerHeight - 1);
+      const { top, bottom, height } = this.getBoundingClientRect();
+      const shown = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+      // A panel taller than the room below the header never shows whole; filling that room is enough.
+      return shown >= Math.min(height, window.innerHeight - headerRoom) - 1;
     };
     if (inView()) return;
     const from = window.scrollY;
