@@ -32,6 +32,8 @@ Beim Hosting mit moss prüft moss vor der Veröffentlichung, ob deine Kopie aktu
 
 Ist die Seite geöffnet, führt moss eure Änderungen zusammen. Wenn ihr dieselben Zeilen bearbeitet, behält moss deine Fassung. Die andere findest du per Rechtsklick auf die Seite unter **Versions…**.
 
+Legt der Cloud-Speicher eine zweite Kopie an, etwa `About 2` neben `About`, hält moss die Kopie von deiner Website fern. Übernimm, was du brauchst, in das Original und lösche die Kopie, oder klicke auf **Als eigene Seite veröffentlichen**.
+
 ## Cloudspeicher wählen
 
 <!-- providers:drives -->

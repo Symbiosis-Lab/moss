@@ -31,6 +31,8 @@ moss hosting checks that your copy is up to date before publishing. Other hosts 
 
 If the page is open, moss merges incoming edits. Where both of you edited the same lines, moss keeps yours. Right-click the page and choose **Versions…** to see theirs.
 
+If the drive leaves a second copy, such as `About 2` beside `About`, moss keeps the copy off your site. Move what you need into the original and delete the copy, or press **Publish it as its own page**.
+
 ## Choose a drive
 
 <!-- providers:drives -->
