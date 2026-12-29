@@ -112,43 +112,6 @@ moss-analytics-demo {
   }
 }
 
-/* The whole moss window, one frame: the editor and the page preview side by side with the app's
-   divider between them, stacked on a narrow screen. Until the frame is live, the page's still of
-   the window lies over it, so the box is the same size before and after. */
-moss-window-demo {
-  position: relative;
-  display: block;
-  font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
-  color: var(--moss-color-text);
-}
-
-moss-window-demo .moss-demo__frame-wrap {
-  height: min(75vh, 600px);
-}
-
-moss-window-demo .moss-demo__still {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
-  border-radius: 12px;
-}
-
-moss-window-demo[data-live] .moss-demo__still {
-  display: none;
-}
-
-/* Stacked, both panes fit on a phone's screen together. */
-@media (max-width: 700px) {
-  moss-window-demo .moss-demo__frame-wrap {
-    height: min(84svh, 760px);
-  }
-}
-
 /* An unupgraded `a[href^="#scene="]` (docs/reference/docs-demo.md, "Markdown markers"): without
    JavaScript there is no marker to click and no frame to open, so the plain link a no-script
    reader would otherwise see renders as nothing rather than a dead ▶ that does nothing. The

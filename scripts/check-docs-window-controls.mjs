@@ -76,6 +76,46 @@ async function checkWindow(page, figure, shell, name) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
+const windowState = figure => figure.evaluate(el => {
+  const win = el.querySelector('iframe').contentWindow;
+  const { editorFrame, previewFrame } = win.__docsWindow;
+  return {
+    themes: [win.document, editorFrame.contentDocument, previewFrame.contentDocument].map(doc => doc.documentElement.dataset.theme),
+    shown: previewFrame.contentWindow.location.pathname, scrollY: previewFrame.contentWindow.scrollY,
+  };
+});
+
+// What the reader does to the page around the window, and to the page inside it.
+async function checkReader(page, figure, shell, name) {
+  const url = page.url();
+  const start = await windowState(figure);
+  for (const theme of [start.themes[0] === 'dark' ? 'light' : 'dark', start.themes[0]]) {
+    await page.evaluate(() => window.toggleTheme());
+    await page.waitForTimeout(500);
+    const { themes } = await windowState(figure);
+    assert(themes.every(t => t === theme), name + ' the docs page theme did not reach the window ' + themes);
+  }
+  const editor = shell.frameLocator('#moss-docs-editor').locator('.cm-content');
+  await editor.locator('.cm-line').first().click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\n\n' + Array.from({ length: 60 }, (_, i) => 'Paragraph ' + (i + 1) + ' of a long page.').join('\n\n'));
+  const preview = shell.frameLocator('#moss-preview-iframe');
+  await preview.getByText('Paragraph 60 of a long page.').waitFor({ state: 'attached' });
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.waitForTimeout(1500);
+  const top = (await windowState(figure)).scrollY;
+  await editor.hover();
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 150);
+  await page.waitForTimeout(1500);
+  assert((await windowState(figure)).scrollY > top, name + ' the preview did not follow the editor scroll');
+  await preview.locator('nav a[href]').first().click();
+  await page.waitForFunction(shown => {
+    const pane = document.querySelector('figure[data-phase] iframe').contentWindow.__docsWindow.previewFrame;
+    return pane.contentWindow.location.pathname !== shown;
+  }, start.shown);
+  assert.equal(page.url(), url, name + ' a link in the preview moved the docs page');
+}
+
 async function checkControls(name) {
   const browser = await engines[name].launch();
   try {
@@ -106,6 +146,7 @@ async function checkControls(name) {
     const figure = page.locator('figure[data-phase]');
     const shell = figure.frameLocator('iframe');
     await checkWindow(page, figure, shell, name);
+    await checkReader(page, figure, shell, name);
     await marker.click();
     const mid = () => shell.frameLocator('#moss-docs-editor').locator('.cm-grip-lifted').first().waitFor({ timeout: 60000 });
     await mid();
@@ -113,8 +154,15 @@ async function checkControls(name) {
     assert.equal(await figure.getAttribute('data-phase'), 'stopped');
     await marker.click();
     await mid();
-    await shell.locator('.moss-publish-button').click();
-    assert.equal(await figure.getAttribute('data-phase'), 'stopped');
+    for (const press of [
+      () => shell.frameLocator('#moss-docs-editor').locator('.cm-line').first().click(),
+      () => shell.frameLocator('#moss-preview-iframe').locator('h1').first().click(),
+      () => shell.locator('.moss-publish-button').click(),
+    ]) {
+      if (await figure.getAttribute('data-phase') === 'stopped') { await marker.click(); await mid(); }
+      await press();
+      assert.equal(await figure.getAttribute('data-phase'), 'stopped');
+    }
     const read = () => figure.evaluate(el => el.querySelector('iframe').contentWindow.__docsWindow.editorFrame.contentWindow.__editor.text);
     const frozen = await read();
     const note = shell.locator('.docs-window-refusal');

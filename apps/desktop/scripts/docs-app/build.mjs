@@ -1,8 +1,7 @@
-// Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
-// (window.ts) from the shell markup and stylesheets moss ships; and site/home/ui/app-analytics.html, the
-// Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes both;
-// with `--live <file>` it writes only the window around a site built in the page (live-window.ts).
-// scripts/check-demo-fresh.mjs imports buildWindow() and buildAnalytics() and compares.
+// Builds the app surfaces the docs show live from the shell markup and stylesheets moss ships:
+// site/home/ui/app-analytics.html, the Analytics tab (analytics.ts), and with `--live <file>` instead,
+// the window around a site built in the page (live-window.ts).
+// scripts/check-demo-fresh.mjs imports buildAnalytics() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -12,7 +11,6 @@ import { allSheets, DESKTOP, dividerHtml, docsMarkup, extractBalanced, indexHtml
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
-export const WINDOW_FILE = 'site/home/ui/app-window.html';
 export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
 const previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
@@ -43,8 +41,6 @@ const bundle = (entry, define = {}) => buildSync({
   metafile: true,
   write: false,
 });
-const { outputFiles, metafile } = bundle('window.ts', { __SHELL_HTML__: JSON.stringify(windowHtml(shell())) });
-const script = outputFiles[0].text;
 
 const sheetsCss = (sheets) => buildSync({
   stdin: { contents: sheets.join('\n'), loader: 'css' },
@@ -53,7 +49,6 @@ const sheetsCss = (sheets) => buildSync({
   write: false,
 }).outputFiles[0].text;
 const local = (f) => readFileSync(resolve(HERE, f), 'utf8');
-const css = sheetsCss([...shellSheets(), local('window.css'), local('refusal.css')]);
 
 const page = (css, body, script) => `<!doctype html>
 <html lang="en" data-theme="light" data-chrome-theme="light">
@@ -72,7 +67,6 @@ ${body}<script>window.__TAURI__={core:{}};</script>
 </body>
 </html>
 `;
-const html = page(css, '', script);
 
 // The Analytics tab: moss's modal, toast and map sheets over the shell's.
 const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
@@ -84,20 +78,12 @@ const analyticsHtml = page(
   analyticsBuild.outputFiles[0].text,
 );
 
-/** The pages, and every repo file each is built from: the bundle's inputs, the shell markup, the
+/** The page, and every repo file it is built from: the bundle's inputs, the shell markup, the
  *  stylesheets and their fonts, and this script. A workspace package's files are named where they
  *  live in the repo; a published dependency is pinned by the lockfile instead. */
 const inputsOf = (...metas) => metas.flatMap((m) => Object.keys(m.inputs)).filter((p) => !p.includes('node_modules/.pnpm/')).map((p) => relative(REPO, resolve(process.cwd(), p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/'));
 const OWN = (...files) => files.map((f) => relative(REPO, resolve(HERE, f)));
 
-export function buildWindow() {
-  const repoPath = (p) => relative(REPO, resolve(REPO, 'apps/desktop', p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/');
-  const inputs = inputsOf(metafile);
-  const sources = [...new Set([...inputs, ...SHEET_SOURCES.map(repoPath), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'refusal.css')])].sort();
-  return { html, sources };
-}
-
-/** The Analytics page, and the repo files it is built from, as buildWindow() names them. */
 export function buildAnalytics() {
   const sheets = ANALYTICS_SHEETS.map((f) => relative(REPO, resolve(DESKTOP, f)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/'));
   const sources = [...new Set([...inputsOf(analyticsBuild.metafile), ...sheets, ...SHEET_SOURCES.map((p) => relative(REPO, resolve(REPO, 'apps/desktop', p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/')), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'analytics.css')])].sort();
@@ -115,14 +101,11 @@ const live = process.argv.indexOf('--live');
 if (process.argv[1] === fileURLToPath(import.meta.url) && live > 0) {
   writeFileSync(process.argv[live + 1], buildLiveWindow());
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [file, text] of [[WINDOW_FILE, html], [ANALYTICS_FILE, analyticsHtml]]) {
-    writeFileSync(resolve(REPO, file), text);
-    console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);
-  }
-  // check-demo-fresh compares these commits with the same source sets on develop.
+  writeFileSync(resolve(REPO, ANALYTICS_FILE), analyticsHtml);
+  console.log(`wrote ${ANALYTICS_FILE} (${Math.round(analyticsHtml.length / 1024)} KB)`);
+  // check-demo-fresh compares this commit with the same source set on develop.
   const manifest = JSON.parse(readFileSync(resolve(REPO, MANIFEST), 'utf8'));
-  const windowSources = [...new Set([...buildWindow().sources, ...buildAnalytics().sources])];
-  manifest.app_window_source = { ...manifest.app_window_source, commit: lastChange('HEAD', windowSources) };
+  manifest.app_analytics_source = { ...manifest.app_analytics_source, commit: lastChange('HEAD', buildAnalytics().sources) };
   writeFileSync(resolve(REPO, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`window last changed in ${manifest.app_window_source.commit.slice(0, 10)}`);
+  console.log(`Analytics last changed in ${manifest.app_analytics_source.commit.slice(0, 10)}`);
 }

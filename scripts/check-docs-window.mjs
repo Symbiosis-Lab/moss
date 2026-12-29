@@ -94,7 +94,7 @@ async function check(browser, engine, lang, phone, colorScheme) {
     if (msg.type() === 'error') console.error(engine, lang, msg.text().slice(0, 320));
   });
   page.on('request', request => {
-    if (/playground\/|\.wasm|app-window\.html/.test(request.url())) requests.push(request.url());
+    if (/playground\/|\.wasm/.test(request.url())) requests.push(request.url());
   });
   const overview = process.env.ARTICLE !== 'editor';
   const path = (lang === 'en' ? '' : lang + '/') + (overview ? 'docs/your-folder/how-moss-works/' : 'docs/write/editor/');
@@ -134,7 +134,8 @@ async function check(browser, engine, lang, phone, colorScheme) {
       await page.keyboard.type('hello');
       await page.waitForFunction(() => {
         const win = document.querySelector('figure[data-phase] iframe').contentWindow;
-        return win.__docsWindow.editorFrame.contentWindow.__editor.text.includes('hello');
+        const { editorFrame, previewFrame } = win.__docsWindow;
+        return editorFrame.contentWindow.__editor.text.includes('hello') && previewFrame.contentDocument?.body?.innerText.includes('hello');
       });
     }
     await page.waitForTimeout(1000);

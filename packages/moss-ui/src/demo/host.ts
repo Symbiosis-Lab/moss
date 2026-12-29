@@ -40,11 +40,10 @@ document.addEventListener('editor:file-renamed', (e) => follow((e as CustomEvent
 const focus = HTMLElement.prototype.focus;
 HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options, preventScroll: true }); };
 
-// What the docs page's preview pane renders from (site/home/ui/demo/surfaces/window.js): the
-// folder's texts, read again after every command the editor sends.
+// What the window around the editor builds the site from: the folder's texts.
 const engineEvents = inPageBus();
 Object.assign(window, { __mossDemoFolder: {
-  root: vault.root, rootName: vault.rootName, texts: () => vault.texts(),
+  texts: () => vault.texts(),
   // A title can resolve as missing while the writer is still typing its new page.
   sitePromoted(generation_id: string) {
     engineEvents.emit('moss-event', { kind: 'SitePromoted', payload: { generation_id } } satisfies MossEvent);

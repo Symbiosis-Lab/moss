@@ -29,28 +29,6 @@ body.divider-dragging iframe {
   pointer-events: none;
 }
 
-/* Too narrow for two panes: the editor above, the page below, as on a phone. */
-body.docs-window-stacked {
-  --action-panel-width: 0px !important;
-}
-body.docs-window-stacked .moss-docs-editor {
-  inset: 0 0 auto 0;
-  width: 100%;
-  height: 50%;
-  border-bottom: 1px solid var(--moss-border-light);
-}
-body.docs-window-stacked .moss-preview-container {
-  top: 50% !important;
-  height: 50% !important;
-}
-body.docs-window-stacked .moss-titlebar,
-body.docs-window-stacked .moss-webview-divider,
-body.docs-window-stacked .moss-device-toggle,
-body.docs-window-stacked .moss-control-panel,
-body.docs-window-stacked .moss-publish-button {
-  display: none !important;
-}
-
 /* Reflect the shell's two curves about the seam and the opposite pane edge. */
 .moss-divider-bump-svg.toward-editor {
   transform: translateX(-100%) scaleX(-1);

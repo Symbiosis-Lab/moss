@@ -26,6 +26,9 @@ Then prove the pages a reader gets, against a real build:
 ```bash
 target/debug/moss-cli build site
 node scripts/check-docs-demo.mjs http://127.0.0.1:PORT/   # every scene plays, in both engines
+node scripts/check-docs-window.mjs http://127.0.0.1:PORT/          # the window on How moss works (ARTICLE=editor: The editor)
+node scripts/check-docs-window-controls.mjs http://127.0.0.1:PORT/ # a reader using the window
+node scripts/check-docs-links.mjs http://127.0.0.1:PORT/           # the window on Links and embeds
 node scripts/check-docs-media.mjs                          # every image, video and demo on the Get Started pages
 ```
 

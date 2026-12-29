@@ -5,12 +5,8 @@
     "commit": "cff0dbbf1017ee1224dedc67a6c4ad865bd66115",
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
-  "app_window_source": {
+  "app_analytics_source": {
     "commit": "6faf64a540b64e7d366a6f7fcde6b5a7750106ad",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
-  },
-  "engine_source": {
-    "commit": "edef6a4cad4b2096a4595696860b6cc7696e9f17",
-    "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"
   }
 }

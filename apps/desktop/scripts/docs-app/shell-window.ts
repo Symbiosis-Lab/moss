@@ -2,7 +2,7 @@
 // left of the divider. In the app the divider moves two native webviews; here `set_divider_position` is
 // answered with the shell's own CSS inset, so the shipped drag code runs unchanged. Every other command is
 // refused (answers.ts), and a refusal, here or posted by a pane, says beside the control just pressed what
-// it needs (refusal.ts). window.ts shows sample pages in it, live-window.ts a site built in the page.
+// it needs (refusal.ts). live-window.ts shows a site built in the page in it.
 import { answer, invoke } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import './answers';
 import { noteRefusals } from './refusal';
@@ -30,10 +30,10 @@ export const editorFrame = document.getElementById('moss-docs-editor') as HTMLIF
 export const previewFrame = document.getElementById('moss-preview-iframe') as HTMLIFrameElement;
 
 /** Where the split sits: kept from the last drag, else the middle. */
-export const clampSplit = (px: number): number =>
+const clampSplit = (px: number): number =>
   Math.round(Math.max(MOBILE_WIDTH, Math.min(innerWidth - MOBILE_WIDTH, px)));
 
-export function place(px: number): void {
+function place(px: number): void {
   applyPreviewTiling(false, px);
   updateDividerPosition(px);
 }
@@ -60,7 +60,7 @@ for (const frame of [editorFrame, previewFrame]) frame.addEventListener('load', 
 
 /** Each control asks for what the app does on its press, and is refused. A command the app sends over IPC keeps
  *  its name; a control the app handles in its own page sends `in_app_page`, which no IPC command answers. */
-export function refusePresses(controls: [selector: string, command: string][]): void {
+function refusePresses(controls: [selector: string, command: string][]): void {
   for (const [selector, command] of controls) {
     document.querySelector(selector)?.addEventListener('click', () => {
       invoke(command).catch(() => {});
