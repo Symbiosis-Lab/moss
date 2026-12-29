@@ -161,6 +161,7 @@ GATES_BUILD=(
   subscribed-state
   subscribe-questions
   subscribe-bodyless
+  press-kept
   theme-bot-check
   type-defaults
   diagrams
