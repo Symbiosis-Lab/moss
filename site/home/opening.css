@@ -1,0 +1,25 @@
+/* The sign-up under the title: the same moss form as the close, on the light ground. */
+.opening-more { max-width: 620px; margin: 24px auto 0; opacity: var(--opening-more, 1); visibility: var(--opening-seen, visible); }
+.opening-lede { max-width: 32em; margin: 0 auto 26px; color: var(--text2); font-size: 18px; line-height: 1.5; text-wrap: balance; }
+.opening-signup { position: relative; max-width: 400px; margin: 0 auto; text-align: left; pointer-events: auto; }
+.opening-note { margin: 8px 0 0; color: var(--text2); font-size: 13px; line-height: 1.4; }
+.opening-signup:has([data-state="error"], [data-state="success"], [data-confirm]) .opening-note, html:is(:not([data-signup-wired]), [data-moss-subscribed]) .opening-note { visibility: hidden; }
+.opening-signup .static-signup-note { inset-block-start: 0; margin: 0; }
+/* Whatever scrolls to the form, a link or moss's own focus on a refused address (an inline margin),
+   must stop at the top of the page: further down the form has faded with the title. */
+#beta-form, #beta-email { scroll-margin-block-start: 200vh !important; }
+.opening-signup .signup { --moss-color-accent: var(--accent); --moss-color-bg: var(--bg); --moss-color-muted: var(--text2); --moss-color-text-secondary: var(--text2); --moss-error: #b3403a; --moss-focus-ring: var(--accent); --moss-subscribe-status-size: 15px; }
+.opening-signup .signup .moss-input { color: var(--text); border-bottom-color: var(--moss-field-edge, #8d867e); }
+.opening-signup .signup .moss-input::placeholder { color: #6b655f; }
+.opening-signup .signup .moss-btn { color: var(--bg); background: var(--text); border-color: var(--text); }
+.opening-signup .signup .moss-btn:hover, .opening-signup .signup[data-state="success"] .moss-btn { background: var(--accent); border-color: var(--accent); }
+.opening-signup .signup[data-state="error"] .moss-btn__label { color: var(--bg); }
+@media (max-width: 900px) {
+  .opening-more { margin: 20px 0 0; opacity: 1; visibility: visible; }
+  .opening-lede { margin: 0 0 22px; font-size: 17px; text-wrap: pretty; }
+  .opening-signup { max-width: 480px; margin: 0; }
+  .opening-signup .signup .moss-input { font-size: 16px; }
+}
+@media (max-width: 360px) { .opening-lede { display: none; } }
+/* With no script driving the scroll, nothing fades. */
+html:is(:not(.js), [data-static]) .opening-more { opacity: 1; visibility: visible; }

@@ -33,11 +33,12 @@ async function htmlOnly(browser, locale) {
   const state = await page.evaluate(() => {
     const footer = document.querySelector('#footer').getBoundingClientRect();
     const close = document.querySelector('#five-headline').getBoundingClientRect();
-    const note = document.querySelector('.static-signup-note');
-    return { scrollable: document.documentElement.scrollHeight > innerHeight, footer: footer.height > 0, close: close.height > 0, note: !!note && getComputedStyle(note).display !== 'none', form: getComputedStyle(document.querySelector('#beta-form')).visibility };
+    const shown = (el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility === 'visible';
+    const notes = [...document.querySelectorAll('.static-signup-note')], forms = [...document.querySelectorAll('.signup')];
+    return { scrollable: document.documentElement.scrollHeight > innerHeight, footer: footer.height > 0, close: close.height > 0, notes: notes.filter(shown).length, forms: forms.filter(shown).length };
   });
   assert(state.scrollable && state.footer && state.close, `${locale || 'en'} html-only: page is not end-to-end scrollable: ${JSON.stringify(state)}`);
-  assert(state.note && state.form === 'hidden', `${locale || 'en'} html-only: signup fallback is not honest: ${JSON.stringify(state)}`);
+  assert(state.notes === 2 && state.forms === 0, `${locale || 'en'} html-only: signup fallback is not honest: ${JSON.stringify(state)}`);
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   assert(await page.evaluate(() => document.querySelector('#footer').getBoundingClientRect().top < innerHeight), `${locale || 'en'} html-only: footer cannot be reached`);
   await page.close();

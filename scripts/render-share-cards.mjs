@@ -10,9 +10,9 @@ import { loadPlaywright, resolveBaseURL, whenReady } from './landing-harness.mjs
 
 const OUT = new URL('../site/assets/brand/', import.meta.url).pathname;
 const CARDS = [['', 'share-en.png'], ['zh-hans/', 'share-zh-hans.png'], ['zh-hant/', 'share-zh-hant.png']];
-// Only the hero and the mark: the stage and the copy below it are cut, and the
+// Only the title and the mark: the sign-up, the stage and the copy below it are cut, and the
 // pair is lowered to sit in the middle of a 1200x630 card.
-const CARD_STYLE = '.language-picker, .page, #col { opacity: 0 !important; } #intro .intro-in { top: 150px !important; }';
+const CARD_STYLE = '.language-picker, .page, #col, .opening-more { opacity: 0 !important; } #intro .intro-in { top: 150px !important; }';
 
 const { chromium } = await loadPlaywright();
 const { baseURL, close } = await resolveBaseURL(process.argv[2]);

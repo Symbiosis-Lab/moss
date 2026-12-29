@@ -306,6 +306,9 @@ function updateOpening() {
   const introScale = .4 + .1 * clamp01((innerHeight - 720) / 480);
   SCALE = baseScale * (1 - (1 - introScale) * stageIntroP);
   setRootVar('--s', String(SCALE));
+  // the sentence and sign-up under the title leave with it, and take no press or focus once gone
+  setRootVar('--opening-more', String(smooth(.55, .95, titleP)));
+  setRootVar('--opening-seen', titleP > .55 ? 'visible' : 'hidden');
   // reduced motion: no ink, the opening simply fades as the copy arrives under it
   if (!reduce) titleDissolve(1 - titleP);
   else openingTitle.style.opacity = titleP < 1 ? String(smooth(.7, 1, titleP)) : '';
@@ -2001,7 +2004,7 @@ function closingRestY() {
   const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
   if (mobileLayout()) return max;
   const top = scrollY + document.querySelector('#five h2').getBoundingClientRect().top;
-  const bottom = scrollY + document.querySelector('#beta-email').getBoundingClientRect().bottom;
+  const bottom = scrollY + document.querySelector('#beta input[type="email"]').getBoundingClientRect().bottom;
   const centered = (top + bottom - innerHeight) / 2;
   const withFormVisible = Math.max(centered, bottom - innerHeight + 56);
   return Math.round(Math.max(0, Math.min(max, withFormVisible)));

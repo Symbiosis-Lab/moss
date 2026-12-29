@@ -105,22 +105,20 @@
 
     // The sign-up itself is moss's subscribe form (home/subscribe.js); the
     // landing only says which newsletter the reader joins.
-    const scope = document.querySelector('#beta-form input[name="scope"]');
-    if (scope) scope.value = subscriptionScope();
+    document.querySelectorAll('.signup input[name="scope"]').forEach((scope) => { scope.value = subscriptionScope(); });
     // subscribe.js exports nothing: its global is declared (and so present) once the script has run.
     if ('mossSubscribe' in window) document.documentElement.dataset.signupWired = 'true';
     // The visit counter counts a click on [data-track]; on success the button
     // only resets the form, so that click is not a sign-up.
-    const form = document.querySelector('#beta-form');
-    const button = form?.querySelector('button[type="submit"]');
-    if (form && button) {
+    document.querySelectorAll('.signup button[type="submit"]').forEach((button) => {
+      const { form } = button;
       const track = button.dataset.track;
       form.addEventListener('click', () => {
         if (form.dataset.state !== 'success') return;
         delete button.dataset.track;
         setTimeout(() => { button.dataset.track = track; });
       }, true);
-    }
+    });
 
     document.querySelectorAll('a[href="#downloads"]').forEach((link) => {
       link.addEventListener('click', (event) => {

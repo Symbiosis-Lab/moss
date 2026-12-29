@@ -54,6 +54,7 @@
 <!-- landing-discovery:end -->
 <link rel="stylesheet" href="home/subscribe-form.css">
 <link rel="stylesheet" href="home/prompt.css">
+<link rel="stylesheet" href="home/opening.css">
 <style>
   :root {
     --bg: #faf8f5; --text: #2c2825; --text2: #5d5853; --border: #e5e1da; --accent: #2d5a2d;
@@ -371,7 +372,7 @@
      to the measured desktop composition. The script supplies these variables
      after it knows the viewport and copy heights. */
   #intro { pointer-events: none; display: grid; place-items: start center; min-height: 108svh; padding: 0 32px; text-align: center; }
-  #intro .intro-in { position: sticky; top: 25svh; }
+  #intro .intro-in { position: sticky; z-index: 3; top: 15svh; }
   #intro h1 { margin: 0 auto; font-family: var(--heading); font-weight: 400; max-width: 18ch; font-size: clamp(48px, min(6.2vw, 10svh), 92px); line-height: .98; letter-spacing: -.045em; font-variant-ligatures: none; text-wrap: balance; opacity: 1; }
   #title-gl { position: absolute; display: none; pointer-events: none; }
   .page { margin-top: -42svh; }
@@ -434,7 +435,7 @@
      own resting values (the gap, the status line) weigh at least as much and
      come later, so they win. */
   /* moss sizes the field and button as one reading line, 1.75 x this; 44px tall. */
-  .signup { align-self: end; --moss-reading-size: calc(44px / 1.75); --moss-color-accent: #8aa778; --moss-color-bg: #101110; --moss-color-muted: rgba(255,255,255,.75); --moss-error: #f08c84; --moss-subscribe-status-size: 13px; line-height: 1.4; --moss-focus-ring: #8aa778; }
+  .signup { align-self: end; --moss-reading-size: calc(44px / 1.75); --moss-color-accent: #8aa778; --moss-color-bg: #101110; --moss-color-muted: rgba(255,255,255,.75); --moss-color-text-secondary: rgba(255,255,255,.75); --moss-error: #f08c84; --moss-subscribe-status-size: 13px; line-height: 1.4; --moss-focus-ring: #8aa778; }
   .signup.moss-subscribe-form[data-moss-hosted] { gap: 8px; }
   .signup.moss-subscribe-form .moss-subscribe-status { position: absolute; inset: calc(100% + 8px) 0 auto; margin: 0; }
   .signup[data-state="success"] .moss-subscribe-status { position: static; }
@@ -459,15 +460,15 @@
     #five h2 { margin-bottom: 28px; }
   }
 
-  /* a small phone keeps the title, its line and scene 1's art on one screen */
+  /* a small phone keeps the title, the sign-up and scene 1's art on one screen */
   @media (max-width: 360px) {
     html #intro { padding: 76px 24px 16px; }
   }
   @media (max-width: 900px) {
     body::before { opacity: 1; }
-    #intro { min-height: 0; justify-items: start; padding: 88px 34px 32px; }
+    #intro { min-height: 0; justify-items: stretch; padding: 88px 34px 24px; text-align: left; }
     #intro .intro-in { position: static; }
-    #intro h1 { text-align: left; font-size: clamp(34px, 11vw, 58px); opacity: 1; }
+    #intro h1 { font-size: clamp(34px, 11vw, 58px); opacity: 1; }
     .page { position: relative; display: block; width: 100%; margin-top: 0; padding: 0 16px; }
     #col { margin-top: 0; position: absolute; inset: 0; height: auto; z-index: 0; pointer-events: none; }
     #copy { position: relative; z-index: 1; min-width: 0; }
@@ -513,7 +514,12 @@
 <nav class="language-picker nav-lang-toggle" aria-label="語言"><a class="nav-lang-link" hreflang="en" lang="en" aria-label="English" href="/">EN</a><span aria-hidden="true">/</span><span class="nav-lang-current" lang="zh-hant" aria-label="繁體中文">繁</span><span aria-hidden="true">/</span><a class="nav-lang-link" hreflang="zh-hans" lang="zh-hans" aria-label="简体中文" href="/zh-hans/">简</a><span aria-hidden="true">/</span><a class="nav-lang-link" lang="de" hreflang="de" href="/de/">Deutsch</a></nav>
 
 
-<header id="intro"><div class="intro-in"><h1>你創作，<br>青苔送達</h1></div></header>
+<header id="intro"><div class="intro-in"><h1>你創作，<br>青苔送達</h1>
+  <div class="opening-more">
+    <p class="opening-lede">在資料夾裡寫。按一下就送到你的網站、訂閱者的信箱和你常用的社群平台。</p>
+    <div class="opening-signup"><p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span></form><p class="opening-note">不定期一封，來自青苔團隊的消息。</p></div>
+  </div>
+</div></header>
 <div class="page">
   <div id="col"><div id="vis"><div id="stage"><div id="cell">
     <!-- Scene 1's plates: built by JS (buildPlates(), in this page's script,
@@ -625,7 +631,7 @@
     </div>
     <section id="beta" aria-labelledby="beta-title" tabindex="-1">
       <div><h3 id="beta-title">取得更新</h3><p>不定期一封，來自青苔團隊的消息。</p></div>
-      <p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div></form>
+      <p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="closing-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="closing-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="closing-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit-end"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span></form>
     </section>
     <footer id="footer">
       <nav aria-label="頁尾"><a href="/zh-hant/docs/on-the-web/search/#ai-與搜尋引擎">AI 訓練</a><span aria-hidden="true">·</span><a href="/zh-hant/privacy/">隱私權</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="在 GitHub 查看青苔" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
