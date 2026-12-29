@@ -27,6 +27,7 @@ All notable changes to moss will be documented here.
 - When moss cannot read a site's settings, the publish button says so. Before, with only channels turned on, it asked you to publish your site first.
 - Sending an article to a channel before the article is on your published site now opens the summary, which says to publish the site first. Before, nothing was sent and nothing was said.
 - A press on Copy, on a code block or a heading's mark, shows "Copied" long enough to read. Before, a slow clipboard used that time up, so on a busy computer the word could be gone before it was seen.
+- Opening the font sizes on an article with the keyboard puts you on the current size, and closing them returns you to the button. Before, the focus stayed on the button, which was hidden. Escape also closes sizes opened with the mouse.
 
 ### Changed
 

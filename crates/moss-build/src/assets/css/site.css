@@ -4172,6 +4172,8 @@ article .moss-place-locator.moss-align-end {
 }
 .font-pill.visible {
   visibility: visible;
+  /* Shown at once: until an eased visibility draws its first frame, the sizes cannot take the focus. */
+  transition-duration: 150ms, 0s, 280ms;
   opacity: 1;
   transform: scaleX(1);
 }

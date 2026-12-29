@@ -560,9 +560,6 @@ test(".font-trigger and .font-pill button share the header's own focus-visible r
   await page.locator(".font-trigger").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".font-pill")).toHaveClass(/visible/);
-  // The pill's visibility transitions too: until its first frame is drawn the
-  // pill is still hidden, and a hidden button takes no focus.
-  await animationsDone(page.locator(".font-pill"));
 
   const pillButton = await outlineOf('.font-pill button[data-scale=""]');
   expect(
@@ -570,6 +567,68 @@ test(".font-trigger and .font-pill button share the header's own focus-visible r
     ".font-pill button's ring must match .nav-theme-btn's exactly",
   ).toEqual(reference);
 });
+
+// The article scrolls under this viewport, so a scroll can close the sizes.
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`the keyboard opens the font sizes on the current one and returns to the button (motion: ${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await page.goto("/field-reports/long-form-dispatch/", { waitUntil: "load" });
+    const trigger = page.locator(".font-trigger");
+    const pill = page.locator(".font-pill");
+    const standard = pill.locator('[data-scale=""]');
+    const large = pill.locator('[data-scale="large"]');
+
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(standard).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(pill).not.toHaveClass(/visible/);
+    await expect(trigger).toBeFocused();
+
+    // Choosing keeps the sizes open to try another; the next open starts on the choice.
+    await page.keyboard.press("Enter");
+    await expect(standard).toBeFocused();
+    await large.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveClass(/scale-large/);
+    await expect(large).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(large).toBeFocused();
+
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await expect(pill).not.toHaveClass(/visible/);
+    await expect(trigger).toBeFocused();
+  });
+
+  test(`a pointer uses the font sizes without a focus ring, and Escape closes them (motion: ${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await page.goto("/field-reports/long-form-dispatch/", { waitUntil: "load" });
+    await page.locator(".font-trigger").click();
+    const pill = page.locator(".font-pill");
+    await expect(pill).toHaveClass(/visible/);
+    await animationsDone(pill);
+    await expect(pill.locator(":focus")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(pill).not.toHaveClass(/visible/);
+
+    await page.locator(".font-trigger").click();
+    await pill.locator('[data-scale="large"]').click();
+    await expect(page.locator("html")).toHaveClass(/scale-large/);
+    await expect(pill).toHaveClass(/visible/);
+
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await expect(pill).not.toHaveClass(/visible/);
+    await expect(page.locator(".font-anchor :focus-visible")).toHaveCount(0);
+  });
+}
 
 /** Tab until `sel` holds focus, so it is the keyboard's (`:focus-visible`). */
 async function tabTo(page: Page, sel: string, tab: string): Promise<void> {
