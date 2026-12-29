@@ -92,6 +92,8 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
   const typeInto = async (name, text) => {
     const doc = frame.contentDocument;
     findTarget(doc, name).focus({ preventScroll: true });
+    // Focusing an unfocused editor puts the browser's caret at the start of the page.
+    api.revealEnd();
     for (const ch of text) {
       signal.throwIfAborted();
       doc.execCommand('insertText', false, ch);
@@ -120,10 +122,7 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
       api.append(ch);
       if (!instant) await delay(74);
     }
-    if (bracket >= 0) {
-      api.revealEnd();
-      return typeInto('link.title', text.slice(bracket));
-    }
+    if (bracket >= 0) return typeInto('link.title', text.slice(bracket));
     const words = text.trim().split('\n').at(-1).replaceAll('*', '');
     await until('preview text', () => built() && preview.contentDocument?.body?.innerText.includes(words));
     showEnd();
