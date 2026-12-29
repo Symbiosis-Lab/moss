@@ -38,6 +38,7 @@ All notable changes to moss will be documented here.
 - On a Mac, with the file list focused, Command-A and Edit > Select All select the files in the list, and Command-C no longer copies text from the page behind it.
 - In a folder with no `sort:` setting, pages that share an `order:` number now list dated pages first, newest first; before, they went by their address. Such pages can change places on the next build. To keep an order of your own, give each a different number.
 - **A link's card opens even when you point at it early.** It used to stay away until you moved the pointer, if moss had not looked the link up yet.
+- **Scroll the editor to the top and the preview is at the top.** It could stop a little short, with the page's heading out of view.
 
 ### Changed
 

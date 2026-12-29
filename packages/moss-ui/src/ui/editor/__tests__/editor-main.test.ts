@@ -2194,7 +2194,7 @@ describe('scroll sync always-on', () => {
     const { scroller } = await loadWithRealScroller();
     scroller.dispatchEvent(new Event('keydown'));
 
-    listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+    listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3, hand: true });
 
     expect(syncsDuring(() => scroller.dispatchEvent(new Event('scroll')))).toEqual([]);
   });
@@ -2376,7 +2376,7 @@ describe('scroll sync always-on', () => {
         caretMoved();
         release(content);
         vi.advanceTimersByTime(60);
-        listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 40, atBottom: true });
+        listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 40, atBottom: true, hand: true });
         scroller.dispatchEvent(new Event('scroll'));
       });
       expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line')).toHaveLength(1);
@@ -2403,7 +2403,7 @@ describe('scroll sync always-on', () => {
     test('the scroll the editor makes to follow the preview is not the person scrolling it', async () => {
       const { scroller, caretMoved } = await loadWithRealScroller();
       syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
-      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3, hand: true });
       expect(syncsDuring(() => scroller.dispatchEvent(new Event('scroll')))).toEqual([]);
     });
   });

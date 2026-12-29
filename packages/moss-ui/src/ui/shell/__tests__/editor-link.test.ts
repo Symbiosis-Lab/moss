@@ -251,7 +251,7 @@ describe('EditorLink', () => {
 
   test('an explicit editor click wins during preview scroll settling without admitting an echo', () => {
     const { preview } = link();
-    post({ type: 'moss-scroll-position', line: 40, atBottom: true });
+    post({ type: 'moss-scroll-position', line: 40, atBottom: true, hand: true });
     const sync = { type: 'source-line', line: 9, onlyIfOffscreen: true };
     host.bus.emit('scroll-sync:editor-to-preview', sync);
     expect(preview.scrollToSourceLine).not.toHaveBeenCalled();
@@ -267,6 +267,13 @@ describe('EditorLink', () => {
     host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 4 });
     host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 30, atBottom: true });
     expect(preview.scrollToSourceLine).toHaveBeenLastCalledWith(30, null, false, true, true);
+  });
+
+  test("the editor's last scroll of a burst goes through though its previous one has just been sent", () => {
+    const { preview } = link();
+    host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 9 });
+    host.bus.emit('scroll-sync:editor-to-preview', { type: 'source-line', line: 1, atTop: true });
+    expect(preview.scrollToSourceLine).toHaveBeenLastCalledWith(1, null, true, false, false);
   });
 
   test('the edited flag goes to the claim, and a request that loses it moves nothing', () => {

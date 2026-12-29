@@ -3254,8 +3254,8 @@ onHoldChange(applyHold);
  * Which pane sets the position both panes show. The preview leads by default,
  * and the editor follows it. The editor takes the lead only when the user works
  * in it — a wheel or trackpad scroll, a pointer press (a scrollbar drag is
- * one), or a key — and hands it back the moment anything arrives from the
- * preview, the editor is opened on a document, or its window loses focus.
+ * one), or a key — and hands it back when a person scrolls the preview, the
+ * editor is opened on a document, or its window loses focus.
  * Following means going where the preview is, not only moving when it moves:
  * see `followPreviewPosition`.
  *
@@ -3496,7 +3496,9 @@ function onPreviewScroll({ line, atTop, atBottom, answering, hand }: { line?: nu
   // happened here while it was in flight: the user starting to work in the
   // editor, or the editor moving on to another document.
   const path = currentFilePath();
-  if (answering !== undefined && (lead !== 'preview' || !path || answering !== toAbsolute(path, projectRoot ?? ''))) return;
+  // Any other report no hand made (the tail of a smooth scroll this editor asked
+  // for, a layout shift) leaves the lead with the person in the editor.
+  if (answering === undefined ? !hand && lead === 'editor' : lead !== 'preview' || !path || answering !== toAbsolute(path, projectRoot ?? '')) return;
   followPreview();
   // The person moved the preview: the caret's line is news again, though it is the line last sent.
   if (hand) lastCaretSyncLine = 0;

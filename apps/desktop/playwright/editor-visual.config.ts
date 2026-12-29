@@ -39,7 +39,7 @@ export default defineConfig({
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      testMatch: /(near-name-row|hold|comment-moderation|reveal-position)\.spec\.ts$/,
+      testMatch: /(near-name-row|hold|comment-moderation|reveal-position|editor-top)\.spec\.ts$/,
     },
   ],
   webServer: {

@@ -29,10 +29,12 @@ import { isPointPick, POINT_OPEN } from '../preview/marks/preview-point';
  * `pageSwitch`: scroll sync and source targets wait while the frame settles on
  * a new page. `fieldReveal`: a preview click reveals the chip, and the chip
  * opening would reveal the preview element back; the direction the user did
- * not ask for yields for the round trip. `scrollSync`: one side's scroll does
- * not echo back from the other, and a click's reveal is not scrolled away.
+ * not ask for yields for the round trip. `editorScroll` and `previewScroll`:
+ * that side's scroll is the echo of a move the other made, and is not passed
+ * on. A side never waits on its own last scroll: the one that reaches the edge
+ * is the last of its burst, and nothing sends it again.
  */
-const SETTLE_MS = { pageSwitch: 300, fieldReveal: 600, scrollSync: 400 } as const;
+const SETTLE_MS = { pageSwitch: 300, fieldReveal: 600, editorScroll: 400, previewScroll: 400 } as const;
 type Hold = keyof typeof SETTLE_MS;
 type EditorScroll = { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean; deliberate?: boolean };
 
@@ -72,7 +74,7 @@ export class EditorLink {
   disconnect(): void { this.unsubscribePage?.(); this.unsubscribePage = null; }
 
   /** When each hold ends (`Date.now()` ms). */
-  private readonly holdUntil: Record<Hold, number> = { pageSwitch: 0, fieldReveal: 0, scrollSync: 0 };
+  private readonly holdUntil: Record<Hold, number> = { pageSwitch: 0, fieldReveal: 0, editorScroll: 0, previewScroll: 0 };
   private flashedFieldSelector: string | null = null;
 
   constructor(private readonly host: EditorLinkHost) {
@@ -175,7 +177,7 @@ export class EditorLink {
       if (data?.type === 'moss-scroll-position') this.scrollEditorToPreview(data);
       else if (data?.type === 'moss-source-target') this.onSourceTarget(data);
       else if (isPointPick(data)) {
-        this.hold('scrollSync');
+        this.hold('previewScroll');
         // The keyboard stays in the preview, where the arrows walk on from the pick.
         this.open({ ...data.target, focus: false, from: 'point' });
       }
@@ -250,7 +252,7 @@ export class EditorLink {
     // has open (a rebuild after the user created and opened a new file). Its
     // scroll restore must not move the editor, but a click on it still counts.
     if (page.isReload && this.waitingOn !== page.urlPath) {
-      this.hold('scrollSync');
+      this.hold('previewScroll');
       return;
     }
     this.hold('pageSwitch');
@@ -295,7 +297,7 @@ export class EditorLink {
   /** `edited`: the request follows a change to the text, which leaves a place the person scrolled to. */
   private scrollPreviewToEditor(msg: EditorScroll): void {
     // A click or keyboard move can follow another gesture before its scroll settles.
-    if (this.host.editorIsFullWidth() || (!msg.deliberate && this.held('scrollSync'))) return;
+    if (this.host.editorIsFullWidth() || (!msg.deliberate && this.held('editorScroll'))) return;
     const preview = this.host.preview();
     const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen, edited } = msg;
     // The active page's source resolves after navigation and is null meanwhile;
@@ -312,7 +314,7 @@ export class EditorLink {
       }
     }
     if (preview && !preview.claimScrollForEditor(edited === true)) return;
-    this.hold('scrollSync');
+    this.hold('previewScroll');
     preview?.scrollToSourceLine(line, anchorId ?? null, atTop ?? false, atBottom ?? false, onlyIfOffscreen ?? false);
     preview?.setLastEditorPosition(line, anchorId ?? null, atTop ?? false, atBottom ?? false);
   }
@@ -331,8 +333,8 @@ export class EditorLink {
     // The page says whose scroll it was; the restore after a load and a smooth scroll we asked for are no one's.
     // Noted even inside the hold, which keeps the editor still for the echo of its own request, not the person's turn.
     if (data.hand === true) this.host.preview()?.holdScrollForUser();
-    if (this.held('scrollSync')) return;
-    this.hold('scrollSync');
+    if (this.held('previewScroll')) return;
+    if (data.hand === true) this.hold('editorScroll');
     uiHost.bus.emit('scroll-sync:preview-to-editor', {
       type: 'source-line',
       line: data.line,
@@ -373,7 +375,7 @@ export class EditorLink {
         // A block over several lines carries its last one, so the whole source of what was clicked lights.
         const endLine = target.kind === 'body-line' ? (target.endLine ?? target.line) : target.endLine;
         // Each gesture scrolls its line into view; the preview's report of a scroll just before it can arrive after, and would move the line away.
-        this.hold('scrollSync');
+        this.hold('previewScroll');
         if (interaction === 'select' && target.text) uiHost.bus.emit('editor:select-text', { text: target.text, startLine, endLine });
         else if (interaction === 'dblclick') this.host.openTarget(target);
         else if (interaction === 'click') uiHost.bus.emit('editor:reveal-line', { startLine, endLine });
