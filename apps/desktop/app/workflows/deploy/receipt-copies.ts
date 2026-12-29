@@ -88,7 +88,7 @@ export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' 
 
 /** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
 const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held', 'needs-site']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email']);
 
 /** Whether the copies' rows start open: something went wrong or is missing, or a copy waits in the author's hands. */
@@ -179,6 +179,7 @@ function copyMark(s: CopyState): MarkState {
     case 'uncertain':
     case 'not-confirmed':
     case 'held':
+    case 'needs-site':
     case 'deleted':
       return 'attention';
     default:

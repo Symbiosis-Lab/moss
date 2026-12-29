@@ -888,7 +888,7 @@ export function returnRunSheet(announceDone: boolean, sendEnded = false): void {
     return;
   }
   // The last network's turn is over: what was sent shows, however each copy ended.
-  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'not-confirmed', 'handoff', 'scheduled'].includes(x.state))) {
+  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'handoff', 'scheduled'].includes(x.state))) {
     openRunSheet();
     return;
   }

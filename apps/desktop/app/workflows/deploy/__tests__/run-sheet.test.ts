@@ -205,6 +205,17 @@ describe("the run sheet follows the run", () => {
     }
   });
 
+  it("a send refused because the article is not on the site brings the sheet back with what to do", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteCopies({ kind: "new", copies: [copyFromSent("linkedin", "LinkedIn", { unsent: "not_published" })] });
+    returnRunSheet(false, true);
+    const row = document.querySelector<HTMLElement>('[data-row="copy-linkedin"]');
+    expect(row?.textContent).toContain("Publish the site to send this");
+    expect(row?.querySelector("svg.mark")?.getAttribute("data-state")).toBe("attention");
+    expect(copiesHeadline({ kind: "new", copies: [copyFromSent("linkedin", "LinkedIn", { unsent: "not_published" })] })).toBe("0 of 1 sent · LinkedIn needs you");
+  });
+
   it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {
     openSheetWithEmail();
     PublishReceiptModal.getOpen()!.close();
