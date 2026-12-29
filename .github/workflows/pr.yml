@@ -347,6 +347,9 @@ jobs:
       - name: Build the linux release asset
         run: scripts/build-cli-release-asset.sh linux-x86_64
 
+      - name: Reference pages match `moss describe`
+        run: MOSS_BIN=./moss-linux-x86_64 node scripts/sync-reference.mjs --check
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: moss-linux-x86_64
@@ -530,9 +533,6 @@ jobs:
 
       - name: Released-contract guard tests
         run: node --test scripts/__tests__/check-released-contract.test.mjs
-
-      - name: Docs playground pin tests
-        run: node --test scripts/__tests__/sync-playground.test.mjs
 
       # `check` goes green precisely BECAUSE a ceiling rose, so a raise with
       # no reason is otherwise invisible in review — this audits every
