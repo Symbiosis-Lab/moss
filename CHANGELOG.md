@@ -31,6 +31,7 @@ All notable changes to moss will be documented here.
 - An empty folder opens with the starter choices again, whether you open it or make it as a new site. Before, a Mac showed only a blank home page until you pressed the edit button.
 - While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
 - The Ghost sign-in form appears as soon as it loads. Before, moss held it back for 15 seconds.
+- Before the first publish, Subscribers says how many readers publishing will add, where it read "0 eligible for email".
 
 ### Changed
 

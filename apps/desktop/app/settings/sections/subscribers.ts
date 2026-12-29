@@ -7,7 +7,7 @@
 import type { UnlistenFn } from '../../platform/listen';
 import { commands } from '../../bindings';
 import { mossConfirm } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
-import type { NotAdded, Subscriber } from '../../bindings';
+import type { NotAdded, ReadersWait, Subscriber } from '../../bindings';
 import type { SettingsSection } from './base-section';
 import { AttentionRefreshScheduler, type RefreshReason } from '@symbiosis-lab/moss-ui/ui/shared/attention-refresh';
 import { mountAddForm } from './subscribers-add-form';
@@ -85,6 +85,8 @@ export class SubscribersSection implements SettingsSection {
   private readEpoch = 0;
   /** Until the first question about waiting readers, which also has the site asked again. */
   private opened = true;
+  /** Readers the first publish will add, as last answered. */
+  private atPublish = 0;
   private stopPointerWatch: (() => void) | null = null;
   /** `[members] reply_to`; empty means replies reach the login email. */
   private replyTo = '';
@@ -434,14 +436,23 @@ export class SubscribersSection implements SettingsSection {
     return this.subscribers.filter((s) => !(savedOnly(s) && this.notAdded?.emails.has(s.email.toLowerCase())));
   }
 
-  private listView(): { filtered: Subscriber[]; audience: string; summary: string } {
+  private listView(): { filtered: Subscriber[]; audience: string; summary: string; atPublish: boolean } {
     const listed = this.listed();
     const count = countDeliverable(listed, '').total;
+    // Readers only saved here are not a count of none: they are still to be added.
+    const atPublish = count === 0 && this.atPublish > 0;
     return {
       filtered: this.currentFilter === 'all' ? listed : listed.filter((s) => s.scope === this.currentFilter),
-      audience: count === listed.length ? String(count) : t('subscribers.eligible_count', { count }),
-      summary: this.summary(listed),
+      audience: atPublish ? this.readersWaiting('at_publish', this.atPublish)
+        : count === listed.length ? String(count) : t('subscribers.eligible_count', { count }),
+      summary: this.summary(listed, atPublish),
+      atPublish,
     };
+  }
+
+  private readersWaiting(when: ReadersWait, count: number): string {
+    const words = `subscribers.${when}` as const;
+    return t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
   }
 
   private updateList(): void {
@@ -520,10 +531,11 @@ export class SubscribersSection implements SettingsSection {
     // The import's record does not hear of a reader added by hand, by paste or from a CSV.
     const added = new Set(this.subscribers.filter((s) => !savedOnly(s)).map((s) => s.email.toLowerCase()));
     this.showNotAdded(not_added.filter((r) => !added.has(r.email.toLowerCase())));
-    slot.hidden = count === 0;
-    if (slot.hidden) return;
-    const words = `subscribers.${when}` as const;
-    slot.querySelector('p')!.textContent = t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
+    this.atPublish = when === 'at_publish' ? count : 0;
+    this.updateList();
+    // Before the first publish the heading says it, so the line below does not.
+    slot.hidden = count === 0 || this.listView().atPublish;
+    if (!slot.hidden) slot.querySelector('p')!.textContent = this.readersWaiting(when, count);
   }
 
   private showNotAdded(readers: NotAdded[]): void {
@@ -643,11 +655,11 @@ export class SubscribersSection implements SettingsSection {
       </select>`;
   }
 
-  private summary(listed: Subscriber[]): string {
-    const parts = this.isMultiLang ? this.siteLangs.map(scope =>
+  private summary(listed: Subscriber[], atPublish = false): string {
+    const parts = this.isMultiLang && !atPublish ? this.siteLangs.map(scope =>
       `${this.scopeLabel(scope)} ${countDeliverable(listed, scope).total.toLocaleString()}`) : [];
     for (const [status, icon] of Object.entries(STATUS_ICONS)) {
-      if (!icon.locked) continue;
+      if (!icon.locked || (atPublish && icon.locked === 'local')) continue;
       const n = listed.filter(s => s.status === status).length;
       if (n) parts.push(`${t(icon.tooltipKey)} ${n.toLocaleString()}`);
     }
