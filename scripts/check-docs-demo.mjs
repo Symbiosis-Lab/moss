@@ -120,7 +120,10 @@ async function withPlainPage(browser, path, viewport, fn) {
 }
 
 // The iframe is lazy, and WebKit starts it only once it is near the viewport.
+// A page with a live window reloads itself once to become isolated, which replaces the panel.
 async function waitEditorReady(page, timeout = 15000) {
+  await page.waitForFunction((panel) => document.querySelector(`:is(${panel}) iframe`)
+    && (crossOriginIsolated || !document.querySelector('figure[data-phase="loading"]')), PANEL, { timeout });
   await page.locator(PANEL).scrollIntoViewIfNeeded();
   await page.waitForFunction((panel) => {
     const frame = document.querySelector(`:is(${panel}) iframe`);
