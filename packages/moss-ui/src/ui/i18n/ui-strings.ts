@@ -2092,6 +2092,8 @@ const EN = {
   'app.reload': "Reload",
   'progress.working': "Working…",
   'progress.stop_import': "Stop",
+  'progress.usual_wait': "Usually about {seconds} seconds",
+  'progress.longer_than_usual': "Taking longer than usual",
   // [static-html]
   'toolbar.edit_page': "Edit page",
   'toolbar.open_editor': "Open editor",
@@ -4168,6 +4170,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.reload': 'Neu laden',
     'progress.working': 'Wird bearbeitet …',
     'progress.stop_import': 'Anhalten',
+    'progress.usual_wait': 'Meist etwa {seconds} Sekunden',
+    'progress.longer_than_usual': 'Dauert länger als üblich',
     'toolbar.edit_page': 'Seite bearbeiten',
     'toolbar.open_editor': 'Editor öffnen',
     'toolbar.nav_forward': 'Vor',
@@ -6249,6 +6253,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.reload': "重新载入",
     'progress.working': "处理中……",
     'progress.stop_import': "停止",
+    'progress.usual_wait': "通常约需 {seconds} 秒",
+    'progress.longer_than_usual': "用时比平时长",
     // [static-html]
     'toolbar.edit_page': "编辑页面",
     'toolbar.open_editor': "打开编辑器",
@@ -8344,6 +8350,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.reload': "重新載入",
     'progress.working': "處理中……",
     'progress.stop_import': "停止",
+    'progress.usual_wait': "通常約需 {seconds} 秒",
+    'progress.longer_than_usual': "用時比平時長",
     // [static-html]
     'toolbar.edit_page': "編輯頁面",
     'toolbar.open_editor': "開啟編輯器",

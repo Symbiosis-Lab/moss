@@ -1,8 +1,13 @@
 import type { ActionPanelOpened, PanelTaskWire } from "@symbiosis-lab/moss-ui";
 import { host } from "@symbiosis-lab/moss-ui/ui/host";
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
-import { OverlaySlot } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
-import { applyProgressBar } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-dom";
+import { OverlaySlot, renderScreen } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
+import { actionButton, actionsRow, meter, metaLineOf, screenShell } from "@symbiosis-lab/moss-ui/ui/preview/screen/shell";
+
+// A page load has no percentage, so the sign-in line measures the wait against
+// the usual one and stops short of the end: only the form arriving finishes it.
+const SIGN_IN_USUAL_SECONDS = 15;
+const SIGN_IN_HOLD = 0.9;
 
 // A task tick can precede either the sign-in panel or the transfer panel.
 // Only a panel event can raise the cover over the native slot.
@@ -10,6 +15,7 @@ export class PanelLoading {
   private grid = new OverlaySlot();
   private task?: PanelTaskWire;
   private slot?: HTMLElement;
+  private signIn = false;
 
   raise(panel: ActionPanelOpened): void {
     const el = document.getElementById("moss-panel-loading");
@@ -18,6 +24,7 @@ export class PanelLoading {
     this.grid.raise(el);
     if (panel.login === "ghost" || (panel.login == null && panel.title === "Ghost")) {
       this.slot = el;
+      this.signIn = panel.login === "ghost";
       if (this.task || panel.login === "ghost") this.render();
     }
   }
@@ -44,7 +51,7 @@ export class PanelLoading {
   }
 
   private reset(): void {
-    this.slot?.querySelector(".moss-import-progress")?.remove();
+    if (this.slot) renderScreen(this.slot, "");
     this.slot?.setAttribute("aria-hidden", "true");
     this.slot = undefined;
   }
@@ -53,50 +60,58 @@ export class PanelLoading {
     const { slot, task } = this;
     const state = task?.state;
     if (!slot || (state && state.state !== "running")) return;
-    let view = slot.querySelector<HTMLElement>(".moss-import-progress");
+    const message = state?.message || `Ghost · ${t("progress.working")}`;
+    let view = slot.querySelector<HTMLElement>(".moss-waiting-screen");
     if (!view) {
-      view = document.createElement("div");
-      view.className = "moss-import-progress";
-      view.innerHTML = '<p role="status"></p><div role="progressbar"></div>';
-      slot.append(view);
+      // The placeholder keeps the meta line and its live region in the markup.
+      renderScreen(slot, screenShell({ title: message, meter: meter("unknown"), below: metaLineOf(" "), crossing: true }));
+      view = slot.querySelector<HTMLElement>(".moss-waiting-screen")!;
       slot.setAttribute("aria-hidden", "false");
     }
     // The shell can recover a loading panel before its first task update.
-    if (task && !view.querySelector("time")) {
-      view.append(document.createElement("time"));
-      const cancel = host.cancelTask;
-      if (cancel) {
-        const stop = document.createElement("button");
-        stop.type = "button";
-        stop.className = "moss-quiet-button";
-        stop.textContent = t("progress.stop_import");
-        stop.onclick = async () => {
-          stop.disabled = true;
-          try {
-            const result = await cancel(task.id);
-            if (result.status === "error") throw new Error(result.error);
-          } catch (error) {
-            stop.disabled = false;
-            console.warn("Could not stop import", error);
-          }
-        };
-        view.append(stop);
-      }
+    const cancel = host.cancelTask;
+    if (task && cancel && !view.querySelector("button")) {
+      view.querySelector(".moss-waiting-screen__stack--below")!
+        .insertAdjacentHTML("beforeend", actionsRow([actionButton("moss-waiting-stop", t("progress.stop_import"))]));
+      const stop = view.querySelector("button")!;
+      stop.onclick = async () => {
+        stop.disabled = true;
+        try {
+          const result = await cancel(task.id);
+          if (result.status === "error") throw new Error(result.error);
+        } catch (error) {
+          stop.disabled = false;
+          console.warn("Could not stop import", error);
+        }
+      };
     }
-    const message = state?.message || `Ghost · ${t("progress.working")}`;
-    const label = view.querySelector("p")!;
-    if (label.textContent !== message) label.textContent = message;
-    const track = view.querySelector<HTMLElement>("[role=progressbar]")!;
+
+    const seconds = task ? Math.floor(task.started_at_ms / 1000) : 0;
+    const expected = !task || !this.signIn ? ""
+      : seconds > SIGN_IN_USUAL_SECONDS ? t("progress.longer_than_usual")
+      : t("progress.usual_wait", { seconds: SIGN_IN_USUAL_SECONDS });
+    const clock = task ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
+    setText(view, "[data-title]", message);
+    setText(view, "[data-meta]", [clock, expected].filter(Boolean).join(" · "));
+    // Without the clock, so it is read on change and not once a second.
+    setText(view, "[data-meta-live]", [message, expected].filter(Boolean).join(" · "));
+
+    const real = state?.fraction;
+    const fraction = real ?? (task && this.signIn
+      ? Math.min(task.started_at_ms / (SIGN_IN_USUAL_SECONDS * 1000), 1) * SIGN_IN_HOLD
+      : null);
+    const track = view.querySelector<HTMLElement>(".moss-waiting-screen__meter")!;
+    track.dataset.mode = fraction == null ? "unknown" : "live";
+    track.querySelector<HTMLElement>(".moss-waiting-screen__meter-fill")!.style.width = `${((fraction ?? 0) * 100).toFixed(2)}%`;
+    track.setAttribute("role", "progressbar");
     track.setAttribute("aria-label", message);
-    const fraction = state?.fraction;
-    const percent = fraction == null ? -1 : Math.round(fraction * 100);
-    if (percent < 0) track.removeAttribute("aria-valuenow");
-    else track.setAttribute("aria-valuenow", String(percent));
-    applyProgressBar(track, percent);
-    if (!task) return;
-    const seconds = Math.floor(task.started_at_ms / 1000);
-    const clock = view.querySelector("time")!;
-    clock.dateTime = `PT${seconds}S`;
-    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    // Only a counted fraction is announced as a value; elapsed time is not progress.
+    if (real == null) track.removeAttribute("aria-valuenow");
+    else track.setAttribute("aria-valuenow", String(Math.round(real * 100)));
   }
+}
+
+function setText(view: HTMLElement, selector: string, text: string): void {
+  const el = view.querySelector(selector)!;
+  if (el.textContent !== text) el.textContent = text;
 }
