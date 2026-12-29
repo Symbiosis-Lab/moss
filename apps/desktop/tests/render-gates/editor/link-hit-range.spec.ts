@@ -75,7 +75,7 @@ const PROBES: [string, number, boolean, boolean?][] = [
   ['image brackets', at('![alt'), false],
 ];
 
-/** Mounts `doc` and waits for the resolver's answer: a hover before it opens no card and is not retried. */
+/** Mounts `doc` and waits for the resolver's answer, so a card that must not open has had its chance to. */
 async function mountResolved(page: Page, doc: string): Promise<void> {
   const answered = page.waitForResponse((r) => r.url().includes('editor_resolve_references'));
   await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
@@ -169,6 +169,26 @@ test('in the dark theme the card is painted with the editor\'s own background, n
     return out;
   });
   expect(cardBg).toBe(editorBg);
+});
+
+test('a pointer already resting on a link gets its card once the resolver answers, with no further move', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __answer: () => void };
+    const asked = new Promise<void>((r) => { w.__answer = r; });
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input instanceof Request ? input.url : input).includes('editor_resolve_references')) await asked;
+      return real(input, init);
+    };
+  });
+  await mountCaretMotion(page, DOC, undefined, undefined, PAGE_CARD);
+  const { x, y } = await pointAt(page, at('other.md', 2));
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(600); // well past the dwell
+  const card = page.locator('.cm-reference-card');
+  await expect(card).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __answer: () => void }).__answer());
+  await expect(card).toContainText('What the page is about.');
 });
 
 test('a linked page with no description opens no card', async ({ page }) => {

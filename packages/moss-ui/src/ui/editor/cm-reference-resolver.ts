@@ -57,6 +57,23 @@ export interface ReferenceResolverOptions {
 /** Effect dispatched after a batch lands — consumers rebuild decorations. */
 export const refsResolvedEffect = StateEffect.define<void>();
 
+/** One place in the text asked about before its reference was resolved: `open` runs there when the resolver next answers, unless the text changes first. */
+export const openWhenResolved = (open: (view: EditorView, at: number) => void) => ViewPlugin.fromClass(class {
+  private at: number | null = null;
+  constructor(private readonly view: EditorView) {}
+  wait(at: number | null): void { this.at = at; }
+  update(u: ViewUpdate): void {
+    if (this.at === null) return;
+    if (u.docChanged) this.at = null;
+    else if (u.transactions.some((tr) => tr.effects.some((e) => e.is(refsResolvedEffect)))) {
+      const at = this.at;
+      this.at = null;
+      // Opening dispatches, which an update may not do.
+      queueMicrotask(() => open(this.view, at));
+    }
+  }
+});
+
 export interface ReferenceResolver {
   extension: Extension[];
   /**

@@ -5,11 +5,12 @@
 // dwell, and only when it has something the line does not already show;
 // ⌘K opens it editable, with fields and actions.
 
-import { EditorView, ViewPlugin, keymap, showTooltip, type Tooltip } from '@codemirror/view';
+import { EditorView, ViewPlugin, keymap, showTooltip, type Tooltip, type ViewUpdate } from '@codemirror/view';
 import { EditorState, Extension, Facet, StateEffect, StateField } from '@codemirror/state';
 import { childrenNamed, extractImageTargets, footnoteIndex, folderParamsFromEmbed, type ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { syntaxTree } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
+import { openWhenResolved } from './cm-reference-resolver';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
 import { embedAt } from './cm/embed/embed-lines';
@@ -206,6 +207,9 @@ function referenceAt(state: EditorState, pos: number): { from: number; to: numbe
   return note ? { ...note, probe: pos } : null;
 }
 
+/** A hover that found nothing to show asks again when the resolver answers. */
+const hoverWhenResolved = openWhenResolved((view, at) => view.plugin(dwellPlugin)?.open(at));
+
 const dwellPlugin = ViewPlugin.fromClass(class {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Start of the reference whose card is waiting for its body. */
@@ -213,6 +217,12 @@ const dwellPlugin = ViewPlugin.fromClass(class {
   constructor(private view: EditorView) {
     view.dom.addEventListener('mousemove', this.onMove);
     view.dom.addEventListener('mouseleave', this.onLeave);
+    view.scrollDOM.addEventListener('scroll', this.onScroll);
+  }
+  update(u: ViewUpdate): void { if (u.docChanged) this.waiting = null; }
+  private wait(from: number | null, retryAt: number | null = null): void {
+    this.waiting = from;
+    this.view.plugin(hoverWhenResolved)?.wait(retryAt);
   }
   private onMove = (event: MouseEvent) => {
     const pos = charAtPointer(this.view, event.clientX, event.clientY);
@@ -220,7 +230,7 @@ const dwellPlugin = ViewPlugin.fromClass(class {
     // Persistence: stay open (or keep waiting) while the pointer is on the same reference.
     const held = card && !card.editable ? card.from : this.waiting;
     if (held !== null && pos !== null && referenceAt(this.view.state, pos)?.from === held) return;
-    this.waiting = null;
+    this.wait(null);
     if (this.timer) clearTimeout(this.timer);
     // Left the construct: close a read-only card unless the pointer landed on
     // the card itself (it sits ABOVE the construct, so the pointer crosses a
@@ -233,19 +243,20 @@ const dwellPlugin = ViewPlugin.fromClass(class {
   };
   /** Open the card for the reference at `pos`, once its body holds something:
    *  a card that would only repeat the line is never drawn. */
-  private open(pos: number): void {
+  open(pos: number): void {
     const { state } = this.view;
+    this.wait(null);
     const ref = referenceAt(state, pos);
     if (!ref) return;
     const spec = cardSpecAt(state, ref.probe);
-    if (!spec) return;
+    if (!spec || (!spec.pending && !spec.body.hasChildNodes())) return this.wait(null, pos);
     const show = () => {
       // A card opened meanwhile from the keyboard has controls this one lacks.
       if (!spec.body.hasChildNodes() || this.view.state.field(cardField)?.editable) return;
       this.view.dispatch({ effects: setCard.of({ pos: ref.probe, from: ref.from, to: ref.to, spec, editable: false }) });
     };
     if (spec.body.hasChildNodes() || !spec.pending) return show();
-    this.waiting = ref.from;
+    this.wait(ref.from);
     // A failed lookup leaves the body empty, so it settles the same way and shows nothing.
     const settle = () => {
       if (this.waiting !== ref.from || this.view.state.doc !== state.doc) return;
@@ -256,13 +267,18 @@ const dwellPlugin = ViewPlugin.fromClass(class {
   }
   private onLeave = () => {
     if (this.timer) clearTimeout(this.timer);
-    this.waiting = null;
+    this.wait(null);
+  };
+  private onScroll = () => {
+    this.wait(null);
+    closeCard(this.view);
   };
   destroy() {
     if (this.timer) clearTimeout(this.timer);
     this.waiting = null;
     this.view.dom.removeEventListener('mousemove', this.onMove);
     this.view.dom.removeEventListener('mouseleave', this.onLeave);
+    this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
   }
 });
 
@@ -278,14 +294,8 @@ const dismissKeymap = keymap.of([{
   },
 }]);
 
-const scrollPlugin = ViewPlugin.fromClass(class {
-  private handler = () => closeCard(this.view);
-  constructor(private view: EditorView) { view.scrollDOM.addEventListener('scroll', this.handler); }
-  destroy() { this.view.scrollDOM.removeEventListener('scroll', this.handler); }
-});
-
 export function referenceCardExtension(): Extension {
-  return [cardField, dwellPlugin, dismissKeymap, scrollPlugin];
+  return [cardField, dwellPlugin, hoverWhenResolved, dismissKeymap];
 }
 
 // ── Providers ────────────────────────────────────────────────────────────

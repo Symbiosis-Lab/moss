@@ -258,6 +258,31 @@ describe('build evidence', () => {
     expect(marks(state)).toEqual([['hero.png', 'blocks']]);
   });
 
+  test("a link that had nothing to show opens its card on the pointer's next move, once the build has reported it", () => {
+    vi.useFakeTimers();
+    const text = 'See [the page](https://example.com/x) now.';
+    const url = text.indexOf('https');
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc: text, extensions: [
+        markdown({ extensions: [wikilinkConfig] }), problemsExtension(inputs(cacheOf([]))),
+        referenceCardExtension(), cardProviders.of(linkCardProvider), cardAugmenters.of(problemCardAugmenter),
+      ] }),
+    });
+    const rest = (at: number) => {
+      view.posAtCoords = () => at;
+      view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      vi.advanceTimersByTime(500);
+    };
+    rest(url + 2);
+    expect(document.querySelector('.cm-reference-card')).toBeNull();
+    view.dispatch({ effects: evidence(url, text.indexOf(')')) });
+    rest(url + 3);
+    expect(document.querySelector('.cm-reference-card')).not.toBeNull();
+    view.destroy();
+    vi.useRealTimers();
+  });
+
   test('stays marked while the selection is on it, because Open at line selects exactly it', () => {
     let state = stateWith(doc, cacheOf([]), { anchor: 0 });
     state = state.update({ effects: evidence(at, at + 8), selection: EditorSelection.range(at, at + 8) }).state;
