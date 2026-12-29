@@ -222,7 +222,7 @@ async function checkControls(name) {
 }
 
 try {
-  for (const name of ['chromium', 'webkit']) await checkControls(name);
+  for (const name of process.env.ENGINE ? [process.env.ENGINE] : ['chromium', 'webkit']) await checkControls(name);
 } finally {
   await site.close();
 }

@@ -897,7 +897,8 @@ const CHECKS = [
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
 const failures = [];
-for (const [engine, launcher] of [['chromium', playwright.chromium], ['webkit', playwright.webkit]]) {
+for (const engine of process.env.ENGINE ? [process.env.ENGINE] : ['chromium', 'webkit']) {
+  const launcher = playwright[engine];
   for (const check of CHECKS.filter((c) => !only || c.name.includes(only))) {
     await withBrowser(launcher, (browser) => check(browser, engine)).then(
       () => console.log(`ok   [${engine}] ${check.name}`),
