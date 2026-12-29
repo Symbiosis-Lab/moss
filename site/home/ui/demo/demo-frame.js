@@ -258,7 +258,9 @@ export class DemoFrameElement extends HTMLElement {
     if (getComputedStyle(this).position === 'sticky') return; // wide layout: already in view
     const inView = () => {
       const { top, bottom } = this.getBoundingClientRect();
-      return top >= -1 && bottom <= window.innerHeight + 1;
+      const { innerHeight } = window;
+      // A panel taller than the screen is in view once it covers it.
+      return (top >= -1 && bottom <= innerHeight + 1) || (top <= 1 && bottom >= innerHeight - 1);
     };
     if (inView()) return;
     const from = window.scrollY;

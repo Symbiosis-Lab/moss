@@ -775,6 +775,20 @@ async function checkSceneWaitsForItsPanel(browser, engine) {
     assert(presses.length > 0, `[${engine}] the scene pressed nothing`);
     assert(!aimFaults(presses).length, `[${engine}] the scene played out of sight: ${aimFaults(presses).join('; ')}`);
   });
+  // On a phone held sideways the panel is taller than the screen, and covering it is as good as fitting.
+  await withPage(browser, BESIDE, { width: 844, height: 340 }, async (page) => {
+    await waitEditorReady(page);
+    const { covers, waited } = await page.evaluate(async () => {
+      const panel = document.querySelector('moss-analytics-demo');
+      panel.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const { top, bottom } = panel.getBoundingClientRect();
+      const start = performance.now();
+      await panel.settleView(new AbortController().signal);
+      return { covers: top <= 0 && bottom >= innerHeight, waited: performance.now() - start };
+    });
+    assert(covers, `[${engine}] the panel does not cover an 844 x 340 screen, so this shows nothing`);
+    assert(waited < 500, `[${engine}] Play waited ${Math.round(waited)} ms for a panel that already covers the screen`);
+  });
 }
 
 // "How moss works" opens on a still of the moss window (the page's figure, not the live demo). It

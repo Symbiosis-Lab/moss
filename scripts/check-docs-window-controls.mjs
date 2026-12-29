@@ -125,6 +125,24 @@ async function checkPreviewLink(page, figure, shell, name) {
   assert.equal(page.url(), url, name + ' a link in the preview moved the docs page');
 }
 
+// A link out of the folder opens a tab of its own: the docs page and the preview both stay.
+async function checkOutsideLink(page, figure, shell, name) {
+  const away = 'https://example.com/';
+  await page.context().route(away, route => route.fulfill({ contentType: 'text/html', body: 'Away' }));
+  const url = page.url();
+  const { shown } = await windowState(figure);
+  await shell.frameLocator('#moss-docs-editor').locator('.cm-line').first().click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\n\n[Away](' + away + ')');
+  const link = shell.frameLocator('#moss-preview-iframe').locator(`a[href="${away}"]`);
+  await link.waitFor();
+  const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 5000 }), link.click()]);
+  await tab.waitForURL(away);
+  await tab.close();
+  assert.equal(page.url(), url, name + ' a link out of the folder moved the docs page');
+  assert.equal((await windowState(figure)).shown, shown, name + ' a link out of the folder moved the preview');
+}
+
 async function checkControls(name) {
   const browser = await engines[name].launch();
   try {
@@ -156,6 +174,7 @@ async function checkControls(name) {
     const shell = figure.frameLocator('iframe');
     await checkWindow(page, figure, shell, name);
     await checkReader(page, figure, shell, name);
+    await checkOutsideLink(page, figure, shell, name);
     await marker.click();
     const mid = () => shell.frameLocator('#moss-docs-editor').locator('.cm-grip-lifted').first().waitFor({ timeout: 60000 });
     await mid();
@@ -196,7 +215,7 @@ async function checkControls(name) {
     await page.waitForFunction(() => window.__playground?.builds.some(build => build.pages === 8), null, { timeout: 60000 });
     assert.equal(await page.evaluate(() => window.__playground.scene), undefined);
     assert.deepEqual(errors, []);
-    console.log(name, 'theme, phone dimensions, both curves, dotted right press, Stop, replay, takeover, 12 control activations and unscripted playground');
+    console.log(name, 'theme, outside link, phone dimensions, both curves, dotted right press, Stop, replay, takeover, 12 control activations and unscripted playground');
   } finally {
     await browser.close();
   }
