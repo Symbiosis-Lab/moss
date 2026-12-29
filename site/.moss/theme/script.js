@@ -26,7 +26,7 @@ const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
   const demo = (file) => {
     const url = new URL(`../../home/ui/demo/${file}`, window.mossTheme.base);
-    if (file.endsWith('.js')) url.search = 'v=steps3';
+    if (file.endsWith('.js')) url.search = 'v=steps4';
     return url.href;
   };
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
@@ -59,7 +59,10 @@ if (sceneLinks.length > 0) {
     const beside = matchMedia('(min-width: 1100px)').matches;
     article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
   }
-  mountDemo().catch((error) => console.error('Could not load the moss demo frame', error));
+  // A browser cuts off a page's requests as it leaves; that is not a failure to report.
+  let leaving = false;
+  addEventListener('beforeunload', () => { leaving = true; });
+  mountDemo().catch((error) => { if (!leaving) console.error('Could not load the moss demo frame', error); });
 }
 
 // Keep the platform name when the full download label no longer fits.

@@ -107,11 +107,11 @@ async function check(browser, engine, lang, phone, colorScheme) {
     await caption.waitFor({ state: 'attached', timeout: 10000 });
     if (!phone) await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
-    await poster.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    if (!phone) {
+    if (phone) await poster.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    else {
       const box = await poster.boundingBox();
       assert(box.height >= 640 && box.height <= 844, 'The desktop window should fill the space below Play');
-      // Leave the inline marker below the returning header, with the entire window visible.
+      // One scroll down, with the entire window visible: scrolling back up returns the header over the marker's line.
       await page.evaluate(top => scrollBy({ top: top - 140, behavior: 'instant' }), box.y);
       const positioned = await poster.boundingBox();
       assert(positioned.y + positioned.height <= 844);
