@@ -35,6 +35,7 @@ All notable changes to moss will be documented here.
 - In the preview, a card whose picture is not there yet looks as it does on the published site when the theme styles it by the picture's file name, such as a title tile for a poster to come. Before, it was a wide empty frame.
 - The preview asks for a missing picture a few times and then stops, and never asks another site. The picture still shows when it arrives.
 - When the LinkedIn or Substack editor leaves out part of an article's text, moss says about how many characters are missing and offers Try again. Before, it called the draft filled, and the article could go out cut short. On X this covers only a draft moss fills in X's editor; a draft X makes from the whole article at once, the usual case, is not checked yet.
+- On a Mac, with the file list focused, Command-A and Edit > Select All select the files in the list, and Command-C no longer copies text from the page behind it.
 
 ### Changed
 

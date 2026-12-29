@@ -774,8 +774,8 @@ async function init(): Promise<void> {
   const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() && !listPane ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
   void onMossSignal('menu:edit-insert', inFocus(toggleInsertMenu));
   void onMossSignal('menu:edit-embed', inFocus(toggleEmbedPopover));
-  // The system's select-all has already run; the body widens it to the whole page.
-  void onMossSignal('menu:edit-select-all', () => { if (document.hasFocus()) { if (listPane) listPane.selectAll(); else if (cmEditor) selectWholeDocument(cmEditor); } });
+  // The system's select-all has already run. A focused file tree selects its rows; else the body widens it to the whole page.
+  void onMossSignal('menu:edit-select-all', () => { if (document.hasFocus() && !fileTree?.selectAllRows()) { if (listPane) listPane.selectAll(); else if (cmEditor) selectWholeDocument(cmEditor); } });
 
   // Mount the Inline renderer here. It MUST live in the action-panel
   // webview because its primary anchor — the titlebar's `#moss-save-status`

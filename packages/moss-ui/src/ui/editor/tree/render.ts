@@ -13,13 +13,14 @@
  * tree/spine-projection.ts), so the controller's sash machine asks this
  * module for the height rather than the other way round.
  *
- * Gesture resolution (`rowAt`, `rowFor`, `isChevron`, `isTextEntry`) lives
+ * Gesture resolution (`rowAt`, `rowFor`, `isChevron`) lives
  * here because row resolution belongs with the rows: every row and breadcrumb
  * segment carries its own `data-path` and `data-entry-id`, so a delegated
  * handler on the container can answer "which row?" at fire time — pure DOM
  * reads with no tree state.
  */
 
+import { isTextEntry } from '../../utils/native-edit-commands';
 import { t } from "../../i18n/index";
 import type { EntryRegistry, EntryId, EntryRecord } from '../entry-registry';
 import { PROJECT_ROOT_REL, baseName, displayName, fileDisplayParts } from '../path-domain';
@@ -60,22 +61,6 @@ interface SavedView {
 export interface TreeRow {
   readonly el: HTMLElement;
   readonly path: string;
-}
-
-/**
- * Anything the user types into. An open inline rename box lives INSIDE its
- * row, so without this boundary a click in it resolves to the row underneath
- * and acts on the file being renamed.
- *
- * One selector with two callers, deliberately: `rowAt` returns null here, and
- * the context-menu handler tests it separately because it must bail BEFORE
- * `preventDefault` — a right-click inside the box gets the native editing
- * menu, not moss's. Two copies of the string is what this exists to prevent.
- */
-const TEXT_ENTRY = 'input, textarea, [contenteditable="true"]';
-
-export function isTextEntry(target: EventTarget | null): boolean {
-  return (target as Element | null)?.closest(TEXT_ENTRY) != null;
 }
 
 /** The row an event landed on, or `null` for bare surface and text entry. */
