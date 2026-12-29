@@ -400,8 +400,10 @@ export interface CopySent {
   scheduled?: boolean;
   cause?: string;
   reason?: string;
+  /** About how many characters the network's draft lacks, with the cause `cut`. */
+  cut?: number | null;
   /** An open page whose editor took none of the text. */
-  refused?: { cause: string; reason: string } | null;
+  refused?: { cause: string; reason: string; cut?: number | null } | null;
   /** A held copy's kind; `reason` is its detail, which the log keeps. */
   why?: HeldWhy;
   write_back?: string | null;
@@ -461,8 +463,8 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'sending':
       return { state: 'sending' };
     case 'open':
-      // The editor is the author's now: only the network's own words about the post stay, never advice to try again.
-      return s.refused && (s.refused.cause === 'auth' || s.refused.cause === 'content') && s.refused.reason ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
+      // The editor is the author's now: only the network's own words about the post stay, and that its draft is cut short, since the author could publish it.
+      return s.refused && (s.refused.cause === 'cut' || ((s.refused.cause === 'auth' || s.refused.cause === 'content') && s.refused.reason)) ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name, s.refused.cut) } : { state: 'in-editor' };
     case 'posted':
     case 'updated':
       return { state: s.outcome, url: s.url, ...missing };
@@ -475,7 +477,7 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       if (s.text) return { state: 'handoff', url: s.open_url ?? undefined, text: s.text };
       return { state: 'draft-saved', url: s.open_url ?? undefined, ...missing };
     case 'refused':
-      return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
+      return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name, s.cut) };
     case 'unconfirmed':
       return { state: s.author_looks ? 'not-confirmed' : 'uncertain' };
     case 'held':
@@ -492,14 +494,15 @@ function missingName(what: string): string {
   try { return decodeURIComponent(last); } catch { return last; }
 }
 
-const REFUSED_WORDS = { network: 'copies.state.unreachable', rate: 'copies.state.rate' } as const;
+const REFUSED_WORDS = { network: 'copies.state.unreachable', rate: 'copies.state.rate', cut: 'copies.state.cut' } as const;
 
 /**
  * Why nothing was posted. Auth and content refusals carry the network's own
  * words about the post; every other cause's reason is transport or plugin
  * detail, said plainly.
  */
-export function refusalWords(cause: string | undefined, reason: string, name: string): string {
+export function refusalWords(cause: string | undefined, reason: string, name: string, cut?: number | null): string {
+  if (cause === 'cut' && cut) return t('copies.state.cut_count', { name, count: String(cut) });
   return (cause === 'auth' || cause === 'content') && reason ? reason : t(REFUSED_WORDS[cause as keyof typeof REFUSED_WORDS] ?? 'copies.state.refused', { name });
 }
 

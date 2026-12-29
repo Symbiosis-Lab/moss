@@ -16,6 +16,7 @@ release heading.
 ### Added
 
 - `CopyOutcome.no_session`, for `copy_account` only: nobody is signed in, and a stored credential, such as an access token, sends the copies without a session.
+- `EditorFillAnswer.cut`: the editor left out part of the text, about this many characters. A copy refused for it answers `refused: { cause: "cut", cut }`, and moss says how much is missing. An older moss reads the cause as `unknown`.
 
 ## [0.24.1] - 2026-12-13
 

@@ -10,6 +10,8 @@ use crate::syndication::record::{Cause, Handoff};
 pub struct EditorRefusal {
     pub cause: Cause,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -48,7 +50,13 @@ pub enum Outcome {
         scheduled: bool,
     },
     /// Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
-    Refused { cause: Cause, reason: String },
+    /// `cut`: about how many characters the network's draft lacks, with `Cause::Cut`.
+    Refused {
+        cause: Cause,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cut: Option<u32>,
+    },
     /// Whether a copy exists is unknown; not retried until the author says so.
     /// `author_looks`: moss cannot look it up, because it waits in its network's
     /// editor or its channel has no lookup.

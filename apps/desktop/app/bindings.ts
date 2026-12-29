@@ -4351,6 +4351,10 @@ export type Cause =
  */
 "locked" | 
 /**
+ * The network's editor left out part of the text, so its draft is cut short.
+ */
+"cut" | 
+/**
  * Also any cause this moss does not know yet, so a newer plugin's answer still parses.
  */
 "unknown"
@@ -4777,7 +4781,11 @@ export type CopyRefusal = { cause?: Cause;
 /**
  * The network's own words.
  */
-message?: string | null }
+message?: string | null; 
+/**
+ * With `Cause::Cut`: about how many characters the draft lacks.
+ */
+cut?: number | null }
 /**
  * What an into-vault copy actually did.
  * 
@@ -5578,7 +5586,7 @@ export type DropVerdict =
 /**
  * What held a copy back, and the words for it.
  */
-export type EditorRefusal = { cause: Cause; reason: string }
+export type EditorRefusal = { cause: Cause; reason: string; cut?: number | null }
 /**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
@@ -8823,8 +8831,9 @@ export type Sent = (
 { outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean } | 
 /**
  * Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
+ * `cut`: about how many characters the network's draft lacks, with `Cause::Cut`.
  */
-{ outcome: "refused"; cause: Cause; reason: string } | 
+{ outcome: "refused"; cause: Cause; reason: string; cut?: number | null } | 
 /**
  * Whether a copy exists is unknown; not retried until the author says so.
  * `author_looks`: moss cannot look it up, because it waits in its network's

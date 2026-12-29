@@ -198,6 +198,18 @@ describe('copyFromSent outcomes', () => {
     expect(one({ outcome: 'open' }).message).toBeUndefined();
   });
 
+  test('a draft the editor cut short says about how much is missing, while its page is open and after', () => {
+    const cut = { cause: 'cut', reason: 'Bluesky left out part of the text', cut: 3314 };
+    const row = (c: ReturnType<typeof one>) => buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    const open = one({ outcome: 'open', refused: cut });
+    expect(open.state).toBe('in-editor');
+    expect(row(open).textContent).toContain('About 3314 characters are missing from the draft in Bluesky');
+    const shut = row(one({ outcome: 'refused', ...cut }));
+    expect(shut.textContent).toContain('About 3314 characters are missing from the draft in Bluesky');
+    expect([...shut.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action)).toEqual(['retry', 'skip']);
+    expect(one({ outcome: 'refused', cause: 'cut', reason: 'x' }).message).toContain('Part of the text is missing');
+  });
+
   test('an open page whose fill was refused for no stated reason reads as open, never as advice to try again', () => {
     const c = one({ outcome: 'open', refused: { cause: 'unknown', reason: 'the editor differs' } });
     expect(c.state).toBe('in-editor');

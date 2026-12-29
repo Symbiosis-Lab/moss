@@ -94,11 +94,25 @@ async fn an_update_the_network_never_answers_is_refused_and_tried_again_next_run
     let (records, articles) = site(root, State::Posted, posted);
     channel(root, "update_copy: async function () { throw new Error('offline'); }");
     let out = run(root, &articles, false, None).await;
-    assert!(matches!(&out[..], [Outcome::Refused { cause: Cause::Unknown, reason }] if reason.contains("offline")), "{out:?}");
+    assert!(matches!(&out[..], [Outcome::Refused { cause: Cause::Unknown, reason, .. }] if reason.contains("offline")), "{out:?}");
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::Posted && r.update_due && r.remote.unwrap().url == URL);
     channel(root, "update_copy: async function () { return { success: true, copy: { id: '1', url: 'https://social.example.net/1' } }; }");
     assert_eq!(run(root, &articles, false, None).await, [Outcome::Updated { url: URL.into() }]);
+}
+
+#[tokio::test]
+async fn a_draft_cut_short_carries_how_much_is_missing_and_is_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Due, |r| r.form = None);
+    let mut due = records.get(UID, "social").unwrap();
+    due.post = Some(Box::new(crate::syndication::record::PublishedPost::new(&articles.articles["a/"], &articles).unwrap()));
+    records.save(&due).unwrap();
+    channel(root, "publish_copy: async function () { return { success: false, copy: { refused: { cause: 'cut', message: 'left out', cut: 3314 } } }; }");
+    assert_eq!(run(root, &articles, false, None).await, [Outcome::Refused { cause: Cause::Cut, reason: "left out".into(), cut: Some(3314) }]);
+    let r = records.get(UID, "social").unwrap();
+    assert!(r.state == State::Refused && r.remote.is_none() && r.handoff.is_none(), "{r:?}");
 }
 
 #[tokio::test]
@@ -111,7 +125,7 @@ async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
     records.save(&due).unwrap();
     let denied = "publish_copy: async function () { return { success: false, copy: { refused: { cause: 'auth', message: 'token expired' } } }; }";
     channel(root, denied);
-    assert_eq!(run(root, &articles, false, None).await, [Outcome::Refused { cause: Cause::Auth, reason: "token expired".into() }]);
+    assert_eq!(run(root, &articles, false, None).await, [Outcome::Refused { cause: Cause::Auth, reason: "token expired".into(), cut: None }]);
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::Refused && r.remote.is_none(), "{r:?}");
     assert!(r.post.is_some(), "a retry sends the page as it was published");

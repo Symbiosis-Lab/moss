@@ -576,6 +576,8 @@ export interface EditorFillAnswer {
   cover?: "placed" | "missing";
   /** The draft showed a cover before moss did anything, and it was left alone. Absent in an app before this field, which answers `placed` alone. */
   cover_kept?: true;
+  /** With `refused`: the editor left out part of the text, about this many characters, so its draft is cut short. */
+  cut?: number;
 }
 
 /**

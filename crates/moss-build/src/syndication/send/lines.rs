@@ -64,7 +64,7 @@ fn render_with(sent: &[Sent], advice: bool) -> String {
                 open_url.as_deref().map(|u| format!(" ({u})")).unwrap_or_default(),
                 text
             ),
-            Outcome::Refused { cause, reason } => format!(
+            Outcome::Refused { cause, reason, .. } => format!(
                 "not posted to {} ({}): {reason}{}",
                 s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
                 if advice { format!(". To try again, run moss publish --retry-copies={}", s.channel) } else { String::new() }

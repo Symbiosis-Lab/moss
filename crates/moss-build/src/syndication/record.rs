@@ -160,6 +160,8 @@ pub enum Cause {
     /// An edit the network will not take for this copy (past its edit window
     /// or revision limit), said only on an explicit refusal.
     Locked,
+    /// The network's editor left out part of the text, so its draft is cut short.
+    Cut,
     /// Also any cause this moss does not know yet, so a newer plugin's answer still parses.
     #[default]
     #[serde(other)]
@@ -175,6 +177,9 @@ pub struct CopyRefusal {
     /// The network's own words.
     #[serde(default)]
     pub message: Option<String>,
+    /// With `Cause::Cut`: about how many characters the draft lacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<u32>,
 }
 
 fn is_zero(n: &u32) -> bool {

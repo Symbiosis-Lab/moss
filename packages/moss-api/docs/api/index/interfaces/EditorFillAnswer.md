@@ -30,6 +30,16 @@ The draft showed a cover before moss did anything, and it was left alone. Absent
 
 ***
 
+### cut?
+
+```ts
+optional cut?: number;
+```
+
+With `refused`: the editor left out part of the text, about this many characters, so its draft is cut short.
+
+***
+
 ### missing
 
 ```ts

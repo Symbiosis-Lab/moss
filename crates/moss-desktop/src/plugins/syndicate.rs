@@ -308,7 +308,7 @@ mod tests {
         let refused = Sent {
             source_path: "posts/essay.md".into(),
             channel: "linkedin".into(),
-            outcome: Outcome::Refused { cause: moss_build::syndication::record::Cause::Content, reason: "the draft could not be filled again".into() },
+            outcome: Outcome::Refused { cause: moss_build::syndication::record::Cause::Content, reason: "the draft could not be filled again".into(), cut: None },
             write_back: None,
         };
         let line = stuck_log(&[refused]).unwrap();

@@ -478,7 +478,137 @@ test('a paste the editor keeps only the first paragraph of is refused as differi
     new MutationObserver(() => ed.querySelectorAll('p + p').forEach((p) => p.remove())).observe(ed, { childList: true });
   });
   const html = opening + '<p>The last paragraph must be present.</p>';
-  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'cut' });
+});
+
+// Six paragraphs of 3970 characters without spaces, the first 656 of them in the opening one.
+const paragraph = (n: number, size: number) => `<p>${`${n}st`.padEnd(6, 'a')} ${Array.from({ length: size }, (_, i) => String.fromCharCode(97 + ((i * 7 + n * (i % 11)) % 26))).join('').slice(0, size - 6).replace(/(.{7})/g, '$1 ').trim()}</p>`;
+const SIX = [656, 700, 640, 660, 654, 660].map((size, i) => paragraph(i + 1, size));
+
+test('a fresh draft whose editor keeps 656 of 3970 characters is refused, not reported filled', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    const ed = document.getElementById('ed')!;
+    new MutationObserver(() => ed.querySelectorAll('p + p').forEach((p) => p.remove())).observe(ed, { childList: true });
+  });
+  expect(await fill(page, { editor: target, title: 'My title', fresh: true, parts: [{ html: SIX.join('') }] }))
+    .toMatchObject({ result: 'refused', why: 'cut', cut: 3314, diff: { half: 'text', want: 3970, have: 656 } });
+});
+
+const CHINESE = '<p>山水之间有一条很长的路，我们走了整整一天。</p>';
+const REPEATS = [SIX[0], SIX[1], SIX[2], SIX[0], SIX[4]];
+for (const { what, at, parts } of [
+  { what: 'its first paragraph', at: 0, parts: SIX },
+  { what: 'a paragraph in the middle', at: 2, parts: SIX },
+  { what: 'a Chinese sentence', at: 1, parts: [SIX[0], CHINESE, SIX[1]] },
+  { what: 'an opening that comes again later', at: 0, parts: REPEATS },
+  { what: 'the opening where it comes again', at: 3, parts: REPEATS },
+]) {
+  test(`a fresh draft that loses ${what} is refused, even when the editor adds as much elsewhere`, async ({ page }) => {
+    await editor(page, { files: true });
+    await page.evaluate((nth) => {
+      const ed = document.getElementById('ed')!;
+      const watch = new MutationObserver(() => {
+        const lost = ed.children[nth];
+        if (!lost) return;
+        watch.disconnect();
+        const added = document.createElement('p');
+        added.textContent = 'z'.repeat(lost.textContent!.length);
+        lost.remove();
+        ed.append(added);
+      });
+      watch.observe(ed, { childList: true });
+    }, at);
+    expect(await fill(page, { editor: target, title: 'My title', fresh: true, parts: [{ html: parts.join('') }] })).toMatchObject({ result: 'refused', why: 'cut' });
+  });
+}
+
+// Each cut is a paragraph, a place in it and how many characters go.
+for (const { what, cuts, parts, lost } of [
+  { what: 'drops four characters', cuts: [[1, 60, 4]], parts: SIX, lost: 4 },
+  { what: 'makes two small changes close together', cuts: [[1, 66, 1], [1, 60, 1]], parts: SIX, lost: 2 },
+  { what: 'drops one of the last characters', cuts: [[5, -3, 1]], parts: SIX, lost: 1 },
+  { what: 'tidies an opening that comes again later', cuts: [[0, 60, 1]], parts: REPEATS, lost: 1 },
+]) {
+  test(`a fresh draft is filled when the editor ${what}`, async ({ page }) => {
+    await editor(page, { files: true });
+    await page.evaluate((all) => {
+      const ed = document.getElementById('ed')!;
+      const watch = new MutationObserver(() => {
+        if (ed.children.length < 5) return;
+        watch.disconnect();
+        // Counted without spaces, as the check counts.
+        for (const [nth, from, size] of all) {
+          const bare = ed.children[nth].textContent!.replace(/\s/g, '');
+          const at = from < 0 ? bare.length + from : from;
+          ed.children[nth].textContent = bare.slice(0, at) + bare.slice(at + size);
+        }
+      });
+      watch.observe(ed, { childList: true });
+    }, cuts);
+    expect(await fill(page, { editor: target, title: 'My title', fresh: true, parts: [{ html: parts.join('') }] })).toMatchObject({ result: 'filled', diff: { half: 'text', lost } });
+  });
+}
+
+for (const { what, from, to } of [
+  { what: 'makes the Chinese marks half-width', from: '，。！？：；（）', to: ',.!?:;()' },
+  { what: 'turns …… into ...', from: '……', to: '...' },
+  { what: 'draws five emoji in a row as pictures', from: '🎉🎉👩🏽‍🚀❤️🇫🇷', to: '' },
+]) {
+  test(`a whole fresh draft is filled when the editor ${what}`, async ({ page }) => {
+    await editor(page, { files: true });
+    await page.evaluate(({ from, to }) => {
+      const ed = document.getElementById('ed')!;
+      const watch = new MutationObserver(() => {
+        const p = ed.querySelector('p');
+        if (!p?.textContent!.includes(from)) return;
+        watch.disconnect();
+        p.textContent = to.length === from.length ? [...p.textContent!].map((c) => to[from.indexOf(c)] ?? c).join('') : p.textContent!.replace(from, to);
+      });
+      watch.observe(ed, { childList: true });
+    }, { from, to });
+    const html = `<p>山水之间${from}有一条很长的路</p>${SIX[1]}`;
+    expect(await fill(page, { editor: target, title: 'My title', fresh: true, parts: [{ html }] })).toMatchObject({ result: 'filled', diff: { half: 'text' } });
+  });
+}
+
+test('the characters missing are counted without the emoji an editor draws as pictures', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    const ed = document.getElementById('ed')!;
+    const watch = new MutationObserver(() => {
+      if (ed.children.length < 2) return;
+      watch.disconnect();
+      ed.children[0].textContent = ed.children[0].textContent!.replace(/🎉/gu, '');
+      ed.children[1].remove();
+    });
+    watch.observe(ed, { childList: true });
+  });
+  const parts = [{ html: `<p>山水之间${'🎉'.repeat(20)}有一条很长的路</p><p>走到尽头是一座很老的桥</p>` }];
+  expect(await fill(page, { editor: target, title: 'My title', fresh: true, parts })).toMatchObject({ result: 'refused', why: 'cut', cut: 11 });
+});
+
+test('a second try that finds the first paste landed late and cut short says so', async ({ page }) => {
+  await editor(page, { files: true, draft: SIX[0] });
+  expect(await fill(page, { editor: target, parts: [{ html: SIX.join('') }] })).toMatchObject({ result: 'refused', why: 'cut', held: 'body-short', cut: 3314 });
+  expect(await body(page)).toBe(SIX[0]);
+});
+
+test('a list whose emoji an editor draws as pictures is still a cut draft when it lands late and short', async ({ page }) => {
+  const lines = ['山水之间有一条路很长', '桥的那一边是旧车站台', '候车的人都带着一把伞', '雨停以后灯一盏盏亮了'];
+  await editor(page, { files: true, draft: lines.slice(0, 2).map((l) => `<p>${l}</p>`).join('') });
+  expect(await fill(page, { editor: target, parts: [{ html: lines.map((l) => `<p>✅${l}</p>`).join('') }] })).toMatchObject({ result: 'refused', why: 'cut', cut: 20 });
+});
+
+test("a second try never calls a person's note that quotes the article a cut draft", async ({ page }) => {
+  const quoted = '<p>山水之间有一条很长的路，走到尽头是一座桥。</p>';
+  await editor(page, { files: true, draft: `<p>${'我自己写的一段话，和别的都没有关系。'.repeat(8)}</p>${quoted}` });
+  expect(await fill(page, { editor: target, parts: [{ html: quoted + SIX.join('') }] })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text' });
+});
+
+test("a second try that finds a person's own words never calls them a cut draft", async ({ page }) => {
+  await editor(page, { files: true, draft: note });
+  expect(await fill(page, { editor: target, parts: [{ html: SIX.join('') }] })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text' });
 });
 
 test('an editor that sets straight quotes and hyphens in its own typography still holds the text it was given', async ({ page }) => {

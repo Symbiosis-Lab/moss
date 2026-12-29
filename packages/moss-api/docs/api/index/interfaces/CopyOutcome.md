@@ -122,10 +122,18 @@ A thread's later parts, in order.
 optional refused?: object;
 ```
 
+`cut`: the network's editor left out part of the text; its `cut` is about how many characters, from `EditorFillAnswer.cut`.
+
 #### cause
 
 ```ts
-cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown";
+cause: "auth" | "content" | "rate" | "network" | "locked" | "cut" | "unknown";
+```
+
+#### cut?
+
+```ts
+optional cut?: number;
 ```
 
 #### message?

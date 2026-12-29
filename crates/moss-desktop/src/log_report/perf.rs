@@ -223,7 +223,7 @@ mod tests {
         let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None };
         let held = sent(shipped, Copy::Held { why: HeldWhy::SignedOut, reason: "mira@example.org".into() });
         assert_eq!(format_copy(&held).0, format!("syndication.copy channel={shipped} outcome=held why=signed_out"));
-        let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into() });
+        let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into(), cut: None });
         assert_eq!(format_copy(&refused).0, "syndication.copy channel=other outcome=refused cause=auth");
         let handed = sent(shipped, Copy::HandedOff { text: "the whole post".into(), open_url: None, missing: vec!["Mira Vale".into()], scheduled: true });
         assert_eq!(format_copy(&handed).0, format!("syndication.copy channel={shipped} outcome=handed_off"));

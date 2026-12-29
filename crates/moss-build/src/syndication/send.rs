@@ -572,8 +572,8 @@ async fn send_one(
     let (job, hash) = match build_job(&record, channel, post, shape, op, record.site(opts.site_url), icon.map(str::to_string)) {
         Ok(j) => j,
         // A copy already on the network keeps its saved record as it is.
-        Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason }))),
-        Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason }))),
+        Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason, cut: None }))),
+        Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason, cut: None }))),
     };
     log::info!(target: "copy", "{} job {}", listed_name(&record.channel), job_summary(&job));
     let before = record.clone();
@@ -609,7 +609,7 @@ async fn send_one(
 
     let unknown = |mut record: CopyRecord, reason: String| {
         if op == Op::Update {
-            return settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason });
+            return settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason, cut: None });
         }
         record.state = if channel.spec.idempotent { State::Due } else { State::Unconfirmed };
         record.reason = Some(reason.clone());
@@ -642,8 +642,8 @@ async fn send_one(
     // is there: the copy waits on its page, so a press is read and the next one waits.
     if let (true, CopyCall::Answered(r)) = (editor, &call) {
         if !r.success && copying.page_open() {
-            let (cause, reason) = refusal_of(r);
-            (opts.emit)(&sent(&record, Outcome::Open { refused: Some(EditorRefusal { cause, reason }) }));
+            let (cause, reason, cut) = refusal_of(r);
+            (opts.emit)(&sent(&record, Outcome::Open { refused: Some(EditorRefusal { cause, reason, cut }) }));
             tokio::select! { () = copying.page_gone() => {}, never = &mut asking => match never {} }
         }
     }
@@ -694,7 +694,7 @@ async fn send_one(
 
     Step::Done(Some(match call {
         CopyCall::Answered(result) if !result.success => {
-            let (cause, reason) = refusal_of(&result);
+            let (cause, reason, cut) = refusal_of(&result);
             if op == Op::Update && cause == Cause::Locked && record.state == State::Posted {
                 if press { return again(record); }
                 record.stays = Some(Stays::Locked);
@@ -708,7 +708,7 @@ async fn send_one(
                     record.state = State::Refused;
                     record.discard_attempt();
                 }
-                settle(records, record, Outcome::Refused { cause, reason })
+                settle(records, record, Outcome::Refused { cause, reason, cut })
             }
         }
         CopyCall::Answered(result) => match result.copy {
@@ -762,7 +762,7 @@ async fn send_one(
         CopyCall::NoExport => {
             record.state = State::Refused;
             record.discard_attempt();
-            settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason: "the channel exports no publish_copy".into() })
+            settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason: "the channel exports no publish_copy".into(), cut: None })
         }
         CopyCall::Unknown(reason) => unknown(record, reason),
     }))
@@ -778,7 +778,7 @@ fn shut_outcome(record: &mut CopyRecord, facts: &Facts, standing: Option<&Standi
         record.discard_attempt();
         // The editor holds a title and none of the text: the row says so. A draft nobody published is no refusal.
         if facts.bare {
-            return Outcome::Refused { cause: Cause::Unknown, reason: "the editor took none of the text".into() };
+            return Outcome::Refused { cause: Cause::Unknown, reason: "the editor took none of the text".into(), cut: None };
         }
         return Outcome::Held { why: HeldWhy::Stopped, reason: super::signals::NOT_POSTED.into() };
     }
@@ -882,7 +882,7 @@ fn save_before_send(records: &Records, record: &CopyRecord) -> Result<(), Outcom
 
 /// Once a network has answered, a local error cannot undo its result.
 pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
-    if let Outcome::Refused { reason, cause } = &outcome {
+    if let Outcome::Refused { reason, cause, .. } = &outcome {
         (record.reason, record.cause) = (Some(reason.clone()), Some(*cause));
     }
     record.touch();
@@ -895,13 +895,13 @@ pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome
 }
 
 /// What a plugin that answered `success: false` said held the copy back.
-fn refusal_of(result: &crate::plugins::types::HookResult) -> (Cause, String) {
+fn refusal_of(result: &crate::plugins::types::HookResult) -> (Cause, String, Option<u32>) {
     let refusal = result.copy.as_ref().and_then(|c| c.refused.as_ref());
     let reason = refusal
         .and_then(|r| r.message.clone())
         .or_else(|| result.message.clone())
         .unwrap_or_else(|| "the network refused the copy".into());
-    (refusal.map(|r| r.cause).unwrap_or_default(), reason)
+    (refusal.map(|r| r.cause).unwrap_or_default(), reason, refusal.and_then(|r| r.cut))
 }
 
 fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
@@ -1177,7 +1177,7 @@ mod tests {
 
     #[test]
     fn the_desktop_log_never_tells_a_person_to_run_a_command() {
-        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into() }, write_back: None },
+        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into(), cut: None }, write_back: None },
             Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), author_looks: false }, write_back: None }];
         let line = render_for_app(&sent);
         assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
