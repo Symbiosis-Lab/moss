@@ -331,6 +331,30 @@ async function checkLoadFailureRetries(browser, engine) {
   }, { serviceWorkers: 'block' }); // WebKit does not hand a worker's requests to page.route
 }
 
+// A page that leaves while its scene is still loading has its request cut off by the browser. Only a
+// page that stays has a failure to report.
+async function checkLeavingPageReportsNothing(browser, engine) {
+  for (const leaves of [true, false]) {
+    const page = await openPage(browser, { width: 1440, height: 900 }, { serviceWorkers: 'block' });
+    const reports = [];
+    let held;
+    const asked = new Promise((resolve) => { held = resolve; });
+    page.on('console', (m) => { if (m.text().startsWith('Could not load the moss demo frame')) reports.push(m.text()); });
+    await page.route('**/ui/demo/scenes/versions.json', (route) => {
+      held();
+      if (!leaves) route.abort();
+    }, { times: 1 });
+    await page.goto(new URL('/docs/write/editor/', base).href, { waitUntil: 'domcontentloaded' });
+    await asked;
+    if (leaves) {
+      await page.reload();
+      await waitEditorReady(page);
+    } else await page.waitForTimeout(500);
+    assert(reports.length === (leaves ? 0 : 1), `[${engine}] a page that ${leaves ? 'left' : 'stayed'} reported ${reports.length} load failures`);
+    await page.close();
+  }
+}
+
 // g. Theme follows the page; toolbar appears on focus and fits; sticky never overlaps prose;
 // pinned fits a 1440×800 viewport; at 390px no horizontal overflow and the demo frame follows
 // the first paragraph.
@@ -855,6 +879,7 @@ const CHECKS = [
   checkVersionsDiffShowsOwnText,
   checkRightClickRingTiming,
   checkLoadFailureRetries,
+  checkLeavingPageReportsNothing,
   checkTakesTheRightHalf,
   checkStickyLayout,
   checkThemeFollowsPage,
