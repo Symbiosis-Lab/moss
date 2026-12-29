@@ -422,7 +422,7 @@ pub(in crate::cli) mod tests {
     const OVERSIZE: &[(&str, &str, usize)] = &[
         ("authoring", "Style by what the content is, before adding a class", 2011),
         ("authoring", "Rung 4 in detail", 1790),
-        ("authoring", "Declared fields", 3260),
+        ("authoring", "Declared fields", 3252),
         ("authoring", "Country maps", 1532),
         ("importing", "From a URL — moss import", 3086),
     ];
