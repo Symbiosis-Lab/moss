@@ -3,7 +3,7 @@ use super::*;
 const BASE: &str = "https://studio.example/";
 
 fn read_page(html: &str) -> Facts {
-    read(html, BASE)
+    read(html, BASE, false)
 }
 
 fn nav(facts: &Facts) -> Vec<(String, String)> {

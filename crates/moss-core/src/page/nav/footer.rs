@@ -186,15 +186,42 @@ fn mark_closing_hero(block: &mut Block) {
 }
 
 fn wrap_footer_sections(doc: &mut Document) {
-    let brk = doc.blocks.iter().position(|b| matches!(b, Block::ThematicBreak));
+    // A fenced div is an opening and a closing raw block around its content; a
+    // section or the bottom row must never cut between the two.
+    let mut depth = 0usize;
+    let mut at_top: Vec<bool> = doc
+        .blocks
+        .iter()
+        .map(|b| {
+            let outside = depth == 0;
+            match b {
+                // A comment opens nothing.
+                Block::Other(html) if !(html.trim_start().starts_with("<!--") && html.trim_end().ends_with("-->")) => {
+                    depth = (depth + html.matches("<div").count()).saturating_sub(html.matches("</div>").count());
+                }
+                _ => {}
+            }
+            outside
+        })
+        .collect();
+    // A div left open holds no pair to keep together.
+    if depth != 0 {
+        at_top.fill(true);
+    }
+    let brk = doc.blocks.iter().enumerate().position(|(i, b)| at_top[i] && matches!(b, Block::ThematicBreak));
     let top_end = brk.unwrap_or(doc.blocks.len());
     // A heading opens a section unless it is deeper than the one already open.
+    // A div holding a heading is where that section starts.
     let mut open_level = 0u8;
     let mut starts: Vec<usize> = Vec::new();
+    let mut top = 0;
     for (i, block) in doc.blocks[..top_end].iter().enumerate() {
+        if at_top[i] {
+            top = i;
+        }
         if let Block::Heading { level, .. } = block {
-            if starts.is_empty() || *level <= open_level {
-                starts.push(i);
+            if starts.is_empty() || (*level <= open_level && starts.last() != Some(&top)) {
+                starts.push(top);
                 open_level = *level;
             }
         }

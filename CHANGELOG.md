@@ -44,6 +44,7 @@ All notable changes to moss will be documented here.
 - `moss guide plugins` shows a working `process` plugin, the kind that runs before the pages are made: its manifest, its code, what moss hands it and what it may read, write and fetch in a build and under `moss sync`. It no longer names the enhance hook, which is gone, and `moss describe` no longer says plugins fill slots in a page.
 - In the list of starter folders, "Use this starter folder" works as soon as the list opens and uses the starter shown. Before, it stayed grey until you clicked one, although the first already looked chosen.
 - The first press on a sign-up or request form counts while the pictures and fonts above it still load. Before, the page could move the button away under the finger, and the press did nothing.
+- An imported footer keeps its shape: menus and social links are one line of links instead of bulleted lists, and a Ghost sign-in import keeps the sign-up form, centred. A heading inside a `::: {center}` or classed block in `footer.md` no longer breaks the block apart.
 
 ### New
 

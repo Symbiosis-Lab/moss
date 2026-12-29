@@ -120,6 +120,7 @@ async fn reimport_keeps_an_edited_title_without_token_overrides() {
     let capture = Capture {
         out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
         assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
+        newsletter: false,
     };
     let mut summary = ChromeSummary::default();
     apply(&capture, &mut HostPacer::default(), &mut summary, &facts).await.unwrap();
@@ -160,6 +161,7 @@ async fn stylesheet_changes_during_font_download_survive() {
         let capture = Capture {
             out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
             assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
+            newsletter: false,
         };
         let mut summary = ChromeSummary::default();
         apply(&capture, &mut HostPacer::default(), &mut summary, &facts).await.unwrap();
@@ -182,6 +184,7 @@ async fn an_unreadable_stylesheet_is_never_treated_as_absent() {
     let capture = Capture {
         out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
         assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
+        newsletter: false,
     };
     let facts = style::StyleFacts { base_size_px: Some(19.0), ..Default::default() };
     assert!(apply(&capture, &mut HostPacer::default(), &mut ChromeSummary::default(), &facts).await.is_err());

@@ -854,6 +854,7 @@ pub(crate) async fn scrape_into(
                 post: post_html.as_deref(),
                 written: &written_urls,
                 menu: &config.menu,
+                newsletter: false,
             };
             design::capture_site_chrome(&capture, &mut state.pacer).await?
         }

@@ -1,6 +1,7 @@
-//! The page's footer as markdown: its paragraphs and links, then one list of
-//! its icon-only and social links. Links come out absolute; the writer rewrites the ones
-//! that point at pages the crawl wrote.
+//! The page's footer as markdown: its paragraphs and links, its menus and its
+//! icon-only and social links each a line of links. A newsletter form whose
+//! readers the import takes over becomes moss's own. Links come out absolute;
+//! the writer rewrites the ones that point at pages the crawl wrote.
 
 use std::collections::HashSet;
 
@@ -18,6 +19,11 @@ const DROPPED: &[&str] = &[
 
 /// Block elements kept as they are for the converter; `address` is a paragraph.
 const BLOCKS: &[&str] = &["p", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "div", "address", "section"];
+
+/// Paragraphs standing for the sign-up block's fences until the markdown is made.
+const CENTER_OPEN: &str = "mosscenteropen";
+const SIGNUP: &str = "mosssignupform";
+const CENTER_CLOSE: &str = "mosscenterclose";
 
 /// Inline emphasis, kept only around some text.
 const INLINE: &[&str] = &["strong", "b", "em", "i"];
@@ -40,19 +46,46 @@ const SOCIAL_HOSTS: &[&str] = &[
     "flickr.com", "mastodon.social", "weibo.com", "t.me",
 ];
 
-pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>) -> Option<String> {
+/// Ghost's members sign-up; the same attribute marks its sign-in form.
+fn is_signup(el: ElementRef) -> bool {
+    el.value().name() == "form" && el.value().attr("data-members-form").is_some_and(|kind| kind != "signin")
+}
+
+/// A markdown line holding links and the dots between them, nothing else.
+fn is_link_line(line: &str) -> bool {
+    line.split(" · ").all(|part| {
+        part.starts_with('[')
+            && part.ends_with(')')
+            && part.split_once("](").is_some_and(|(_, url)| !url.contains(char::is_whitespace))
+    })
+}
+
+/// `signup`: the site's readers come to moss, so its sign-up form stays one.
+pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>, signup: bool) -> Option<String> {
     let footer = doc.select(&sel("footer, [role=contentinfo]")).last().or_else(|| classed_footer(doc))?;
-    let mut walk = Walk { base, primary_nav, socials: Vec::new() };
+    let mut walk = Walk { base, primary_nav, signup, socials: Vec::new() };
     let html = walk.children(footer, false);
     let flow = html_to_markdown(&html).ok()?;
     let mut out = drop_invisible_lines(&flow);
     if !walk.socials.is_empty() {
-        let list: Vec<String> =
-            walk.socials.iter().map(|(label, url)| format!("- [{label}]({url})")).collect();
-        if !out.is_empty() {
-            out.push_str("\n\n");
+        let links: Vec<String> = walk.socials.iter().map(|(label, url)| format!("[{label}]({url})")).collect();
+        let after_links = out.lines().last().is_some_and(is_link_line);
+        out.push_str(match out.is_empty() {
+            true => "",
+            false if after_links => " · ",
+            false => "\n\n",
+        });
+        out.push_str(&links.join(" · "));
+    }
+    if out.contains(SIGNUP) {
+        // The closing line of links sits under a rule, apart from the sign-up.
+        if let Some((head, line)) = out.rsplit_once("\n\n").filter(|(_, l)| is_link_line(l)) {
+            out = format!("{head}\n\n---\n\n{line}");
         }
-        out.push_str(&list.join("\n"));
+        out = out
+            .replace(&format!("{CENTER_OPEN}\n\n"), "::: {center}\n")
+            .replace(SIGNUP, ":::subscribe\n:::")
+            .replace(&format!("\n\n{CENTER_CLOSE}"), "\n:::");
     }
     (!out.is_empty()).then_some(out + "\n")
 }
@@ -76,6 +109,7 @@ fn classed_footer(doc: &Html) -> Option<ElementRef<'_>> {
 struct Walk<'a> {
     base: &'a Url,
     primary_nav: &'a HashSet<String>,
+    signup: bool,
     /// `(label, url)` in page order, one per URL.
     socials: Vec<(String, String)>,
 }
@@ -99,8 +133,16 @@ impl Walk<'_> {
 
     fn element(&mut self, el: ElementRef, in_nav: bool) -> String {
         let name = el.value().name();
+        if self.signup && is_signup(el) {
+            return format!("<p>{SIGNUP}</p>");
+        }
         if DROPPED.contains(&name) || (name != "a" && self.is_platform_credit(el)) {
             return String::new();
+        }
+        if in_nav && matches!(name, "ul" | "ol") {
+            if let Some(line) = self.link_line(el) {
+                return line;
+            }
         }
         match name {
             "a" => self.anchor(el, in_nav),
@@ -112,10 +154,32 @@ impl Walk<'_> {
                     return String::new();
                 }
                 let tag = if n == "address" { "p" } else { n };
-                format!("<{tag}>{inner}</{tag}>")
+                let block = format!("<{tag}>{inner}</{tag}>");
+                // The block around the sign-up is its invitation: centred together.
+                match self.signup && el.children().filter_map(ElementRef::wrap).any(is_signup) {
+                    true => format!("<p>{CENTER_OPEN}</p>{block}<p>{CENTER_CLOSE}</p>"),
+                    false => block,
+                }
             }
             _ => self.children(el, in_nav),
         }
+    }
+
+    /// A menu whose every item is one link, as one paragraph of links.
+    fn link_line(&mut self, list: ElementRef) -> Option<String> {
+        let mut links = Vec::new();
+        for item in list.children().filter_map(ElementRef::wrap) {
+            let item = self.children(item, true);
+            let link = item.trim();
+            if link.is_empty() {
+                continue;
+            }
+            if !link.starts_with("<a ") || !link.ends_with("</a>") || link.matches("<a ").count() != 1 {
+                return None;
+            }
+            links.push(link.to_string());
+        }
+        (!links.is_empty()).then(|| format!("<p>{}</p>", links.join(" · ")))
     }
 
     /// "Powered by <a>Builder</a> & <a>Theme</a>": the old platform's credit,

@@ -149,19 +149,21 @@ pub(crate) struct Capture<'a> {
     pub written: &'a HashMap<String, String>,
     /// A source's menu, the nav bar when the home page shows none.
     pub menu: &'a [NavEntry],
+    /// The site's readers come to moss, so its footer keeps a sign-up form.
+    pub newsletter: bool,
 }
 
 /// The files of `written` that `home`'s nav bar will hold, read before they are there.
 pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<String, String>) -> HashSet<String> {
     let home_note = norm_url(&home.url).and_then(|key| written.get(&key));
-    write::nav_bar(written, &facts::read(&home.html, &home.url).nav, menu, home_note.map(String::as_str))
+    write::nav_bar(written, &facts::read(&home.html, &home.url, false).nav, menu, home_note.map(String::as_str))
 }
 
 /// Make `menu` the nav bar of the pages in `written`, for pages no home page
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu, newsletter: false })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.
@@ -169,7 +171,7 @@ pub(crate) async fn capture_site_chrome(
     capture: &Capture<'_>,
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
-    let facts = facts::read(&capture.home.html, &capture.home.url);
+    let facts = facts::read(&capture.home.html, &capture.home.url, capture.newsletter);
     let mut notes = Vec::new();
     let sheets = theme::fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
     let listed = capture.listed.map(|links| (capture.home.url.as_str(), links));

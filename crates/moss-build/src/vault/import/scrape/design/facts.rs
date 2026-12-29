@@ -74,7 +74,8 @@ pub(crate) fn norm_url(url: &str) -> Option<String> {
     Some(url.to_string())
 }
 
-pub(super) fn read(html: &str, page_url: &str) -> Facts {
+/// `signup`: the site's readers come to moss, so the footer keeps its sign-up.
+pub(super) fn read(html: &str, page_url: &str, signup: bool) -> Facts {
     let Ok(base) = Url::parse(page_url) else {
         return Facts::default();
     };
@@ -86,7 +87,7 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
         hero: read_hero(&doc, &base),
         fluid_columns: fluid_columns(&doc),
         logo: read_logo(&doc, &base),
-        footer: super::footer::read(&doc, &base, &nav_urls),
+        footer: super::footer::read(&doc, &base, &nav_urls, signup),
         favicon: read_favicon(&doc, &base),
         nav,
     }
