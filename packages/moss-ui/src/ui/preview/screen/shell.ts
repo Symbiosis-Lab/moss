@@ -182,7 +182,7 @@ export interface ScreenFraction {
  * line carries the announcement; a labelled role-less <div> is dropped by
  * assistive tech anyway.
  */
-export function meter(mode: MeterMode, fraction?: ScreenFraction): string {
+export function meter(mode: MeterMode, fraction?: ScreenFraction, label = t("preview.waiting_meter_label")): string {
   // `Number(...)` before interpolation: everything else on this screen is
   // escaped, and these two are the only values from a backend payload that
   // reach an attribute raw. Coercing keeps the file safe by inspection rather
@@ -190,7 +190,7 @@ export function meter(mode: MeterMode, fraction?: ScreenFraction): string {
   const aria = fraction
     ? ` role="progressbar" aria-valuemin="0" aria-valuemax="${Number(fraction.max)}"` +
       ` aria-valuenow="${Math.min(Number(fraction.value), Number(fraction.max))}"` +
-      ` aria-label="${escapeHtml(t("preview.waiting_meter_label"))}"`
+      ` aria-label="${escapeHtml(label)}"`
     : "";
   return `<div class="moss-waiting-screen__meter" data-mode="${mode}"${aria}>
           <div class="moss-waiting-screen__meter-fill" style="width: ${fillWidth(fraction)}"></div>
@@ -227,7 +227,9 @@ function fillWidth(fraction?: ScreenFraction): string {
  */
 export function applyScreenValues(
   container: HTMLElement,
-  values: { meta: string; fraction?: ScreenFraction },
+  /** `title` also renames a determinate meter; `spoken` is what the live region
+   *  says instead of the meta line, for a line that carries a clock. */
+  values: { meta: string; fraction?: ScreenFraction; title?: string; spoken?: string },
   announce: boolean,
 ): boolean {
   const meterEl = container.querySelector<HTMLElement>(".moss-waiting-screen__meter");
@@ -255,8 +257,14 @@ export function applyScreenValues(
     if (line.textContent !== values.meta) line.textContent = values.meta;
     if (announce) {
       const live = container.querySelector<HTMLElement>("[data-meta-live]");
-      if (live && live.textContent !== values.meta) live.textContent = values.meta;
+      const spoken = values.spoken ?? values.meta;
+      if (live && live.textContent !== spoken) live.textContent = spoken;
     }
+  }
+  if (values.title !== undefined) {
+    const title = container.querySelector<HTMLElement>("[data-title]");
+    if (title && title.textContent !== values.title) title.textContent = values.title;
+    if (meterEl?.hasAttribute("role")) meterEl.setAttribute("aria-label", values.title);
   }
   return true;
 }

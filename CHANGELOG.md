@@ -29,7 +29,7 @@ All notable changes to moss will be documented here.
 - A press on Copy, on a code block or a heading's mark, shows "Copied" long enough to read. Before, a slow clipboard used that time up, so on a busy computer the word could be gone before it was seen.
 - Opening the font sizes on an article with the keyboard puts you on the current size, and closing them returns you to the button. Before, the focus stayed on the button, which was hidden. Escape also closes sizes opened with the mouse.
 - An empty folder opens with the starter choices again, whether you open it or make it as a new site. Before, a Mac showed only a blank home page until you pressed the edit button.
-- While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits: a thin line, the time waited and, before sign-in, how long it usually takes. Before, a green bar pulsed and the clock could not say how long was left.
+- While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
 
 ### Changed
 
