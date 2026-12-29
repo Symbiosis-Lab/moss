@@ -230,7 +230,8 @@ export class DemoFrameElement extends HTMLElement {
     }
     if (controller.signal.aborted) return;
 
-    this.settleView();
+    await this.settleView(controller.signal);
+    if (controller.signal.aborted) return;
     // "focus goes into the editor with preventScroll" (docs/reference/docs-demo.md, "Pressing Play
     // moves nothing") — moves keyboard/AT focus into the live demo on every Play, without
     // `focus()`'s own default of scrolling the target into view, which would be a second source of
@@ -250,12 +251,21 @@ export class DemoFrameElement extends HTMLElement {
    * checker already asserts (`checkNarrow`, "expected inline"), so wide vs. narrow is read from
    * the browser's own resolved style rather than duplicating the CSS breakpoint here. Only the
    * narrow (non-sticky) layout may scroll at all, and only when the frame is not wholly in the
-   * viewport — then smoothly, never a hard jump. Focus is handled separately (bindReaderInteraction
+   * viewport — then smoothly, and the scene waits for it, or its first press lands out of sight. A
+   * browser can drop a smooth scroll; a page that has not moved within a second is moved at once. Focus is handled separately (bindReaderInteraction
    * / runPlayback) with `preventScroll` so it never becomes a second source of motion here. */
-  settleView() {
+  async settleView(signal) {
     if (getComputedStyle(this).position === 'sticky') return; // wide layout: already in view
-    const rect = this.getBoundingClientRect();
-    if (rect.top < 0 || rect.bottom > window.innerHeight) this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const inView = () => {
+      const { top, bottom } = this.getBoundingClientRect();
+      return top >= -1 && bottom <= window.innerHeight + 1;
+    };
+    if (inView()) return;
+    const from = window.scrollY;
+    const deadline = performance.now() + 1000;
+    this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    while (!inView() && performance.now() < deadline && !signal.aborted) await new Promise(requestAnimationFrame);
+    if (!signal.aborted && window.scrollY === from) this.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   /** Every Play is a fresh load (docs/reference/docs-demo.md, "Who controls the demo"): a scene can

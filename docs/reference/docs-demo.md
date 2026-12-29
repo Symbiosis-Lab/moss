@@ -43,7 +43,7 @@ A **surface** is one framed interface: what document it opens, what its named cl
   - `waitForReady(doc) -> Promise<void>` — resolves once the framed document is interactive.
 - `moss-<name>-demo.js` — the element: `class extends DemoFrameElement { get surface() { return <the adapter's exports>; } }`, then `customElements.define('moss-<name>-demo', ...)`. That is the whole file — everything else lives in the base or the adapter.
 
-**One surface per frame.** A paragraph directly above the wide `write-and-preview` figure controls that window. Other markers on the page share one panel. On The editor, the two writing scenes share a window under Write and the separate Versions panel sits beside its own instructions.
+**One surface per frame.** A paragraph directly above the wide `write-and-preview` figure controls that window. Other markers on the page share one panel. On The editor, the two writing scenes share a window under Write and the separate Versions panel stands under its own instructions.
 
 ## Modules
 
@@ -142,7 +142,7 @@ A two-gesture scene therefore runs about five seconds, not one. No scene may run
 
 ## Pressing Play moves nothing
 
-Starting a scene must not shift the page: not the scroll position, not the prose, not the demo frame. On the wide layout the frame is already in view, so nothing scrolls; focus goes into the editor with `preventScroll`; a marker's button is a fixed-size box so that swapping ▶ for ■ cannot re-wrap its line; the failure line takes no space until it is shown. Only on the narrow layout, and only when part of the frame is out of view, does Play scroll it into view, smoothly.
+Starting a scene must not shift the page: not the scroll position, not the prose, not the demo frame. When the frame is pinned beside the text it is already in view, so nothing scrolls; focus goes into the editor with `preventScroll`; a marker's button is a fixed-size box so that swapping ▶ for ■ cannot re-wrap its line; the failure line takes no space until it is shown. Only where the frame stands in the text, and only when part of it is out of view, does Play scroll it into view, smoothly. The scene starts once the frame is there.
 
 ## Fitting the page
 
@@ -152,7 +152,7 @@ The editor follows the page's theme: when the page's `data-theme` changes, the f
 
 The demo frame's box must show the whole interface the prose describes. The app's bottom toolbar appears only once the editor has focus; when it does it must fit inside the frame.
 
-In a window under 1100 px the demo frame is inserted after the opening paragraph and takes the text's width, so a phone reader meets a sentence of text before the editor. Under 600 px it runs edge to edge, about 60% of the screen tall (360–600 px). From 1100 px it is inserted right after the title and floats in the right half of the page's frame, sticky under the returning bar, while everything in the article keeps to the left half. The stylesheet knows such a page by its scene links, so the text stands in its place before the frame arrives. With scripts off a page with scene links is laid out like any other.
+On a page that also has the full window (The editor), the panel stands after the paragraph that holds its marker, at the text's width, at every window size. On other pages, in a window under 1100 px, the demo frame is inserted after the opening paragraph and takes the text's width, so a phone reader meets a sentence of text before the editor. Under 600 px it runs edge to edge, about 60% of the screen tall (360–600 px). From 1100 px it is inserted right after the title and floats in the right half of the page's frame, sticky under the returning bar, while everything in the article keeps to the left half. The stylesheet knows a page of this second kind by its scene links, so the text stands in its place before the frame arrives. With scripts off a page with scene links is laid out like any other.
 
 ## The framed document
 

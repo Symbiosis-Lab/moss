@@ -83,21 +83,24 @@ async function openPage(browser, viewport, options = {}) {
   return page;
 }
 
+const PANEL = 'moss-editor-demo, moss-analytics-demo';
+const BESIDE = '/docs/data-and-privacy/analytics/'; // the page whose panel stands beside the text
+
 // Navigates and waits for the demo frame's iframe to exist — nothing more. The frame starts
 // loading the interface as soon as it connects (see docs/reference/docs-demo.md, "the frame is
 // never empty"), but that load is asynchronous, so this helper still returns before it settles.
 // Callers that need editor content ready wait for that themselves, via waitEditorReady.
-async function gotoDemo(browser, path, viewport) {
-  const page = await openPage(browser, viewport);
+async function gotoDemo(browser, path, viewport, options) {
+  const page = await openPage(browser, viewport, options);
   await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-  await page.waitForSelector('moss-editor-demo iframe');
+  await page.waitForSelector(`:is(${PANEL}) iframe`);
   return page;
 }
 
 // Pairs with gotoDemo for the common shape every check below follows: open a page at a
 // path and viewport, run assertions against it, close it — even if an assertion throws.
-async function withPage(browser, path, viewport, fn) {
-  const page = await gotoDemo(browser, path, viewport);
+async function withPage(browser, path, viewport, fn, options) {
+  const page = await gotoDemo(browser, path, viewport, options);
   try {
     await fn(page);
   } finally {
@@ -116,11 +119,13 @@ async function withPlainPage(browser, path, viewport, fn) {
   }
 }
 
+// The iframe is lazy, and WebKit starts it only once it is near the viewport.
 async function waitEditorReady(page, timeout = 15000) {
-  await page.waitForFunction(() => {
-    const frame = document.querySelector('moss-editor-demo iframe');
+  await page.locator(PANEL).scrollIntoViewIfNeeded();
+  await page.waitForFunction((panel) => {
+    const frame = document.querySelector(`:is(${panel}) iframe`);
     return frame?.contentDocument?.documentElement?.dataset.ready === '1';
-  }, null, { timeout });
+  }, PANEL, { timeout });
 }
 
 const editorText = (page) => page.evaluate(() => document.querySelector('moss-editor-demo iframe').contentWindow.__editor.text);
@@ -323,7 +328,7 @@ async function checkLoadFailureRetries(browser, engine) {
     // one needs real margin over a tight ceiling.
     await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('versions') });
     assert(requestCount === 2, `[${engine}] retry did not issue a fresh request (evicted-cache fix): saw ${requestCount} request(s)`);
-  });
+  }, { serviceWorkers: 'block' }); // WebKit does not hand a worker's requests to page.route
 }
 
 // g. Theme follows the page; toolbar appears on focus and fits; sticky never overlaps prose;
@@ -332,12 +337,12 @@ async function checkLoadFailureRetries(browser, engine) {
 
 // The frame takes the right half of the article from 1100 px, right after the title.
 async function checkTakesTheRightHalf(browser, engine) {
-  for (const width of [1100, 1440]) await withPage(browser, '/docs/write/editor/', { width, height: 900 }, async (page) => {
+  for (const width of [1100, 1440]) await withPage(browser, BESIDE, { width, height: 900 }, async (page) => {
     const at = await page.evaluate(() => {
       const article = document.querySelector('article');
       const box = article.getBoundingClientRect();
       const { paddingLeft, paddingRight } = getComputedStyle(article);
-      const demo = document.querySelector('moss-editor-demo');
+      const demo = document.querySelector('moss-analytics-demo');
       const { left, right } = demo.getBoundingClientRect();
       return { after: demo.previousElementSibling?.tagName, left, right, textLeft: box.left + parseFloat(paddingLeft), textRight: box.right - parseFloat(paddingRight) };
     });
@@ -348,9 +353,9 @@ async function checkTakesTheRightHalf(browser, engine) {
 }
 
 async function checkStickyLayout(browser, engine) {
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, BESIDE, { width: 1440, height: 900 }, async (page) => {
     const { scrollHeight, start, inset, room } = await page.evaluate(() => {
-      const demo = document.querySelector('moss-editor-demo');
+      const demo = document.querySelector('moss-analytics-demo');
       const { top, height } = demo.getBoundingClientRect();
       const style = getComputedStyle(demo);
       return {
@@ -361,18 +366,20 @@ async function checkStickyLayout(browser, engine) {
       };
     });
     let pinned = 0;
-    for (const frac of [0, 0.1, 0.25, 0.4, 0.55, 0.7]) {
+    for (const frac of [0, 0.12, 0.18, 0.24, 0.3, 0.4]) { // pinned for the middle four, then leaving with the article
       await page.evaluate((y) => window.scrollTo(0, y), Math.floor(scrollHeight * frac));
       await page.waitForTimeout(80);
-      const rect = await page.evaluate(() => document.querySelector('moss-editor-demo').getBoundingClientRect());
+      const rect = await page.evaluate(() => document.querySelector('moss-analytics-demo').getBoundingClientRect());
       assert(rect.right <= 1440 + 1, `[${engine}] demo frame overflowed the viewport at ${frac}: ${JSON.stringify(rect)}`);
-      assert(rect.top >= -1 && rect.bottom <= 900 + 1, `[${engine}] demo frame left the viewport vertically at ${frac} (sticky not holding): ${JSON.stringify(rect)}`);
       // Where a sticky frame belongs: at its own place, then at the inset, then at the article's end.
       const y = await page.evaluate(() => window.scrollY);
       const want = Math.min(Math.max(start - y, inset), scrollHeight - y - room);
       assert(Math.abs(rect.top - want) < 1, `[${engine}] demo frame is at ${rect.top}, not ${want}, at scroll fraction ${frac} (not actually sticky)`);
-      if (want === inset) pinned += 1;
-      const overlap = await page.evaluate((demoRect) => [...document.querySelectorAll('article > :not(moss-editor-demo)')].some((el) => {
+      if (want === inset) {
+        pinned += 1;
+        assert(rect.top >= -1 && rect.bottom <= 900 + 1, `[${engine}] demo frame left the viewport vertically at ${frac} (sticky not holding): ${JSON.stringify(rect)}`);
+      }
+      const overlap = await page.evaluate((demoRect) => [...document.querySelectorAll('article > :not(moss-analytics-demo)')].some((el) => {
         const r = el.getBoundingClientRect();
         return r.left < demoRect.right && r.right > demoRect.left && r.top < demoRect.bottom && r.bottom > demoRect.top;
       }), rect);
@@ -381,18 +388,12 @@ async function checkStickyLayout(browser, engine) {
     assert(pinned >= 4, `[${engine}] the demo frame is pinned at only ${pinned} of 6 scroll positions`);
   });
 
-  // A shorter viewport (1440×800): the pinned demo frame must still fit, top offset present and
-  // bottom not cut off, not just the taller 900px case above. Scrolls by a fraction of the page's
-  // own scrollable range, the same way the 900px case above does, rather than a hard-coded pixel
-  // offset — a fixed 2000px landed past the article's sticky range once the page got shorter (the
-  // demo frame's top read -46 in WebKit), so this recomputes the fraction against whatever height the
-  // page actually has. 0.4 sits in the middle of the 900px case's own confirmed "stuck" range
-  // (0.25-0.7), which is unambiguously pinned in both engines.
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 800 }, async (page) => {
+  // A shorter window: the pinned frame must still fit, its top offset present and its bottom not cut off.
+  await withPage(browser, BESIDE, { width: 1440, height: 800 }, async (page) => {
     const scrollHeight = await page.evaluate(() => document.querySelector('article').getBoundingClientRect().height + document.querySelector('article').getBoundingClientRect().top + window.scrollY);
-    await page.evaluate((y) => window.scrollTo(0, y), Math.floor(scrollHeight * 0.4));
+    await page.evaluate((y) => window.scrollTo(0, y), Math.floor(scrollHeight * 0.24));
     await page.waitForTimeout(150);
-    const rect = await page.evaluate(() => document.querySelector('moss-editor-demo').getBoundingClientRect());
+    const rect = await page.evaluate(() => document.querySelector('moss-analytics-demo').getBoundingClientRect());
     assert(rect.top > 0, `[${engine}] pinned demo frame has no top offset at 1440×800: ${JSON.stringify(rect)}`);
     assert(rect.bottom <= 800 + 1, `[${engine}] pinned demo frame's bottom is cut off at 1440×800: ${JSON.stringify(rect)}`);
   });
@@ -536,7 +537,7 @@ function measureStillness(page, name, durationMs) {
       const marker = document.querySelector(`moss-demo-marker[name="${n}"]`);
       const button = marker.querySelector('button');
       const firstP = document.querySelector('article p');
-      const demo = document.querySelector('moss-editor-demo');
+      const demo = document.querySelector('moss-analytics-demo');
       const pos = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left }; };
       return { scrollY: window.scrollY, firstP: pos(firstP), demo: pos(demo), button: pos(button) };
     }
@@ -575,27 +576,16 @@ function measureStillness(page, name, durationMs) {
 }
 
 async function checkPlayDoesNotShiftPage(browser, engine) {
-  // From the top of the page.
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
+  // At the top of the page, then with the marker centred and the panel pinned. The window is a short one:
+  // at the top the panel reaches below it, which must not make Play scroll.
+  for (const pinned of [false, true]) await withPage(browser, BESIDE, { width: 1440, height: 700 }, async (page) => {
     await waitEditorReady(page);
-    const fromTop = await measureStillness(page, 'versions', await paceBoundMs('versions'));
-    assert(
-      fromTop.maxScrollDelta <= 1 && fromTop.maxFirstPDelta <= 1 && fromTop.maxDemoDelta <= 1 && fromTop.maxButtonDelta <= 1,
-      `[${engine}] Play shifted the page from the top: ${JSON.stringify(fromTop)}`,
-    );
-  });
-
-  // Marker "versions", scrolled down into view first (so the demo frame is pinned/sticky — the exact
-  // condition that reproduced the ~60px scrollIntoView-vs-sticky jump this check guards against):
-  // the longest scene on the page, six steps.
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
-    await waitEditorReady(page);
-    await page.evaluate(() => document.querySelector('moss-demo-marker[name="versions"]').scrollIntoView({ block: 'center' }));
+    if (pinned) await page.evaluate(() => document.querySelector('moss-demo-marker').scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(150);
-    const v = await measureStillness(page, 'versions', await paceBoundMs('versions'));
+    const drift = await measureStillness(page, 'analytics-map', await paceBoundMs('analytics-map'));
     assert(
-      v.maxScrollDelta <= 1 && v.maxFirstPDelta <= 1 && v.maxDemoDelta <= 1 && v.maxButtonDelta <= 1,
-      `[${engine}] Play shifted the page for marker "versions": ${JSON.stringify(v)}`,
+      drift.maxScrollDelta <= 1 && drift.maxFirstPDelta <= 1 && drift.maxDemoDelta <= 1 && drift.maxButtonDelta <= 1,
+      `[${engine}] Play shifted the page ${pinned ? 'with the panel pinned' : 'from the top'}: ${JSON.stringify(drift)}`,
     );
   });
 }
@@ -769,12 +759,31 @@ function checkInteractionSpec() {
   assert(problems.length === 0, `docs-demo-interactions.md and its tests disagree: ${problems.join('; ')}`);
 }
 
+// On a phone the marker sits below the panel, so Play brings the panel back. The scene waits for that,
+// even in a browser that drops the smooth scroll.
+async function checkSceneWaitsForItsPanel(browser, engine) {
+  await withPage(browser, BESIDE, { width: 390, height: 844 }, async (page) => {
+    await waitEditorReady(page);
+    await page.evaluate(() => {
+      const scroll = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (options) { if (options?.behavior !== 'smooth') scroll.call(this, options); };
+    });
+    await watchAim(page, 'moss-analytics-demo');
+    await page.locator('moss-demo-marker button').click();
+    await page.waitForFunction(() => document.querySelector('moss-analytics-demo').phase === 'done', null, { timeout: await paceBoundMs('analytics-map') });
+    const presses = await readAim(page);
+    assert(presses.length > 0, `[${engine}] the scene pressed nothing`);
+    assert(!aimFaults(presses).length, `[${engine}] the scene played out of sight: ${aimFaults(presses).join('; ')}`);
+  });
+}
+
 // "How moss works" opens on a still of the moss window (the page's figure, not the live demo). It
 // has to follow the reader's colour scheme and language.
 const HOW_MOSS_WORKS = { en: '/docs/your-folder/how-moss-works/', 'zh-hans': '/zh-hans/docs/your-folder/how-moss-works/' };
 
 async function withHowMossWorks(browser, lang, viewport, colorScheme, fn) {
-  const page = await openPage(browser, viewport, { colorScheme });
+  // Without a service worker the page keeps its still: it never reloads itself to become isolated.
+  const page = await openPage(browser, viewport, { colorScheme, serviceWorkers: 'block' });
   await page.goto(new URL(HOW_MOSS_WORKS[lang], base).href, { waitUntil: 'load' });
   try {
     await page.locator('figure.is-window').first().scrollIntoViewIfNeeded();
@@ -839,6 +848,7 @@ const CHECKS = [
   checkNarrow,
   checkPageEdges,
   checkPlayDoesNotShiftPage,
+  checkSceneWaitsForItsPanel,
   checkInteractionSpec,
   checkHowMossWorksWindowIsDark,
   checkHowMossWorksWindowFollowsLanguage,
