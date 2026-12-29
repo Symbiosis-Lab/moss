@@ -75,10 +75,14 @@ async function paceBoundMs(name) {
   return total;
 }
 
+// Pages opened without service workers.
+const neverIsolated = new WeakSet();
+
 // A published page reports its visits. The check's own go nowhere: they are not visits, and the
 // counter's address may answer 404, which WebKit prints as a console error.
 async function openPage(browser, viewport, options = {}) {
   const page = await browser.newPage({ viewport, ...options });
+  if (options.serviceWorkers === 'block') neverIsolated.add(page);
   await page.route(/\/api\/sites\/[^/]+\/beacon/, (route) => route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } }));
   return page;
 }
@@ -121,9 +125,12 @@ async function withPlainPage(browser, path, viewport, fn) {
 
 // The iframe is lazy, and WebKit starts it only once it is near the viewport.
 // A page with a live window reloads itself once to become isolated, which replaces the panel.
+// Without service workers that reload never comes.
 async function waitEditorReady(page, timeout = 15000) {
-  await page.waitForFunction((panel) => document.querySelector(`:is(${panel}) iframe`)
-    && (crossOriginIsolated || !document.querySelector('figure[data-phase="loading"]')), PANEL, { timeout });
+  if (!neverIsolated.has(page)) {
+    await page.waitForFunction((panel) => document.querySelector(`:is(${panel}) iframe`)
+      && (crossOriginIsolated || !document.querySelector('figure[data-phase="loading"]')), PANEL, { timeout });
+  }
   await page.locator(PANEL).scrollIntoViewIfNeeded();
   await page.waitForFunction((panel) => {
     const frame = document.querySelector(`:is(${panel}) iframe`);
