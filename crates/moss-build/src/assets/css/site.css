@@ -10378,7 +10378,7 @@ a.moss-grid-card:hover {
 
 /* On a phone the row height follows the screen, so that two 4:3 photos share a
    row at every width, and the last row fills the width instead of leaving a gap.
-   A photo that cannot fill it, a lone portrait, sits centred. */
+   A row that cannot fill it, such as a lone portrait, sits centred. */
 @media (max-width: 600px) {
   .moss-gallery[data-layout="rows"] {
     --moss-gallery-row-height: min(9rem, 27vw);
@@ -10389,12 +10389,10 @@ a.moss-grid-card:hover {
     content: none;
   }
 
-  /* Caps a portrait's height; the second term leaves a landscape uncapped. */
+  /* No photo stands taller than a 4:3 photo alone on the screen, unless the
+     theme's rows do. One height for all keeps a row's photos level. */
   .moss-gallery[data-layout="rows"]:not([data-marquee-ready]) > .moss-gallery-item {
-    max-inline-size: max(
-      var(--ar, 1.5) * max(16rem, var(--moss-gallery-row-height)),
-      (var(--ar, 1.5) - 1) * 999rem
-    );
+    max-inline-size: calc(var(--ar, 1.5) * max(75vw, var(--moss-gallery-row-height)));
   }
 }
 

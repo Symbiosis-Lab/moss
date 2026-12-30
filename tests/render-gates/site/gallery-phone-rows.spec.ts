@@ -1,8 +1,9 @@
 /**
  * A photo set on a phone: two 4:3 photos share a row and every row fills the
- * gallery's width, the last one included, except that a portrait left alone at
- * the end keeps a moderate height and sits centred. Wider screens keep justified
- * rows whose last row holds the row height.
+ * gallery's width, the last one included. No photo stands taller than a 4:3
+ * photo alone on the screen, so a portrait left alone at the end may sit centred,
+ * and the photos of one row are level. Wider screens keep justified rows whose
+ * last row holds the row height.
  */
 import { test, expect, type Page } from "../../support/browser-test";
 import { GALLERY_PHONE_SETS } from "../../e2e/helpers/gate-sites";
@@ -11,7 +12,7 @@ const PHONES = [320, 360, 375, 390, 430, 600];
 const NAMES = Object.keys(GALLERY_PHONE_SETS);
 const PORTRAIT_LAST = ["lone", "tallOne", "tallFive"];
 
-/** Each gallery's rows: every item's width, and the space left at the row's end. */
+/** Each gallery's rows: the space at both ends and every item's height. */
 function rows(page: Page) {
   return page.locator('.moss-gallery[data-layout="rows"]').evaluateAll((galleries) =>
     galleries.map((gallery) => {
@@ -26,6 +27,7 @@ function rows(page: Page) {
         lead: Math.round(items[0].left - box.left),
         short: Math.round(box.right - items[items.length - 1].right),
         height: items[0].height,
+        spread: Math.max(...items.map((r) => r.height)) - Math.min(...items.map((r) => r.height)),
       }));
     }));
 }
@@ -44,8 +46,15 @@ for (const width of PHONES) {
       for (const row of gallery) expect(row.short, NAMES[i]).toBeLessThanOrEqual(1);
       if (alone) {
         expect(Math.abs(alone.lead - alone.short), `${NAMES[i]} centred`).toBeLessThanOrEqual(1);
-        expect(alone.height, `${NAMES[i]} height`).toBeLessThanOrEqual(257);
+        expect(alone.height, `${NAMES[i]} height`).toBeLessThanOrEqual(0.75 * width + 1);
       }
+    }
+  });
+
+  test(`at ${width}px the photos of a row are level`, async ({ page }) => {
+    await open(page, width);
+    for (const [i, gallery] of (await rows(page)).entries()) {
+      for (const row of gallery) expect(row.spread, NAMES[i]).toBeLessThanOrEqual(1);
     }
   });
 
