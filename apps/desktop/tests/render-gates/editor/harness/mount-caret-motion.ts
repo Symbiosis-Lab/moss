@@ -33,7 +33,7 @@ function inline(file: string, seen = new Set<string>()): string {
 
 export const EDITOR_CSS = inline((import.meta.dirname + "/../../../../node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css"));
 
-const bundle = (await build({
+export const EDITOR_BUNDLE = (await build({
   entryPoints: [resolve(HERE, 'caret-motion-harness.ts')],
   bundle: true,
   format: 'iife',
@@ -141,7 +141,7 @@ export async function mountCaretMotion(page: Page, doc: string, size = { width: 
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
   await page.addStyleTag({ content: 'html,body{margin:0;height:100%}#moss-editor-root{height:100%;display:flex;flex-direction:column}' });
   await page.addStyleTag({ content: EDITOR_CSS });
-  await page.addScriptTag({ content: bundle });
+  await page.addScriptTag({ content: EDITOR_BUNDLE });
   await page.evaluate(([d, t, f]) => window.mountEditor(d, t, f), [doc, title, frontmatter] as [string, string | undefined, Record<string, unknown> | undefined]);
   await expect(page.locator('.cm-content')).toHaveCount(1);
 }
