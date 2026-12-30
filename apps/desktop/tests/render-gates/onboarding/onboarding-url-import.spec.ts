@@ -23,7 +23,6 @@
  * `window.__onbHarness.scrapeBehavior` — set before clicking Import.
  */
 import { test, expect } from "../../support/browser-test";
-import { recordTimingSample } from "../../e2e/helpers/timing-report";
 
 test.describe("Onboarding: URL import card", () => {
   test.beforeEach(async ({ page }) => {
@@ -75,7 +74,6 @@ test.describe("Onboarding: URL import card", () => {
 
     await page.locator('[data-folder-mode-card="import-url"]').click();
     await page.locator("[data-folder-mode-url-input]").fill("https://example.com/post");
-    const t0 = Date.now();
     await page.locator("[data-folder-mode-url-submit]").click();
 
     // Wait for file to land + loadFile to fire.
@@ -87,7 +85,7 @@ test.describe("Onboarding: URL import card", () => {
         };
       }).__onbHarness;
       return h.fs.size > 0 && h.currentLoadedFile !== null;
-    }, undefined, { timeout: 10_000 });
+    }, undefined, { timeout: 5_000 });
 
     // Step 5: file is on disk.
     const files = await page.evaluate(() => {
@@ -121,11 +119,6 @@ test.describe("Onboarding: URL import card", () => {
     });
     expect(loaded).toBe("imported-1.md");
 
-    recordTimingSample({
-      phase: "url-import.scrape-complete",
-      spec: "onboarding-url-import.spec.ts",
-      durationMs: Date.now() - t0,
-    });
   });
 
   test("zero-result variant: total_pages=0 → 'Nothing to import' → URL re-rendered as ghost-text", async ({ page }) => {

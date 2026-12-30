@@ -257,7 +257,7 @@ async function runDrivenFlow(
 // Test-artifact helpers
 // ──────────────────────────────────────────────────────────────────────
 
-// ESM/CJS-compatible `__dirname` — see comment in helpers/timing-report.ts.
+// ESM/CJS-compatible `__dirname` — see comment in helpers/matters-harness.ts.
 function getModuleDir(): string {
   const meta = (typeof import.meta !== "undefined" ? import.meta : undefined) as
     | { url?: string }
