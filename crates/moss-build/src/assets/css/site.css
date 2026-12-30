@@ -1990,7 +1990,6 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 [data-state="success"] .moss-btn-slot .moss-btn__check svg path {
   stroke-dashoffset: 0;
 }
-[data-state="error"] .moss-btn-slot .moss-btn__label { color: var(--moss-error, #c85450); }
 [data-state="error"] .moss-btn-slot .moss-btn { animation: moss-btn-shake 0.4s ease; }
 @keyframes moss-btn-shake {
   0%, 100% { transform: translateX(0); }

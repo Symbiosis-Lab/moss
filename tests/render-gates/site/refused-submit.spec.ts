@@ -197,3 +197,19 @@ for (const width of [390, 1280]) {
     });
   });
 }
+
+test('a failed sign-up leaves the button\'s word in the site\'s own colour', async ({ page }) => {
+  await holdPosts(page);
+  await page.goto(`${base}/one-line/`);
+  // A theme's own fill, on which moss's error red could not be read.
+  await page.addStyleTag({ content: '.moss-btn { background: rgb(178, 34, 34); color: rgb(255, 248, 238); }' });
+  const form = page.locator('form.moss-subscribe-form[data-position="inline"]').first();
+  const label = form.locator('.moss-btn__label');
+  const colour = () => label.evaluate((el) => getComputedStyle(el).color);
+  await expect.poll(colour).toBe('rgb(255, 248, 238)');
+  await form.locator('input[name="email"]').fill('reader@example.com');
+  await form.locator('button[type="submit"]').click();
+  await expect(form).toHaveAttribute('data-state', 'error');
+  await page.waitForTimeout(600); // past the button's colour transition
+  expect(await colour()).toBe('rgb(255, 248, 238)');
+});
