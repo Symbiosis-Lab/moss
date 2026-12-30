@@ -29,7 +29,7 @@ node scripts/check-docs-demo.mjs http://127.0.0.1:PORT/   # every scene plays, i
 node scripts/check-docs-window.mjs http://127.0.0.1:PORT/          # the window on How moss works (ARTICLE=editor: The editor)
 node scripts/check-docs-window-controls.mjs http://127.0.0.1:PORT/ # a reader using the window
 node scripts/check-docs-links.mjs http://127.0.0.1:PORT/           # the window on Links and embeds
-node scripts/check-docs-media.mjs                          # every image, video and demo on the Get Started pages
+node scripts/check-docs-media.mjs                          # every image, video and demo in the docs' guide sections
 ```
 
 `check-docs-demo.mjs` needs the build served (`moss-cli build site --serve` prints the address); `check-docs-media.mjs` serves the build itself when given no address. Both load Playwright from `PLAYWRIGHT_MODULE` when it is not installed here.
