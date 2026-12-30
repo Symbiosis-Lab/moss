@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mergePage } from "../../bridge/scripted/morph-merge";
 import { initSidenotes } from "../sidenotes";
 import { initSelectionActions } from "../selection-actions";
+import { initAmbientVideos } from "../video/ambient-video";
 
 /** The served page: `n` footnotes, the selection tools' marker, an article. */
 function served(n: number): string {
@@ -28,6 +29,11 @@ function served(n: number): string {
       `<li id="fn-${i + 1}" tabindex="-1"><p>Note ${i + 1}. <a class="moss-footnote-backref" href="#fnref-${i + 1}">&#8617;</a></p></li>`,
   ).join("");
   return `<html><head></head><body><article class="container"><h1>Title</h1><p>Body ${refs}.</p><section class="moss-footnotes" role="doc-endnotes"><ol>${notes}</ol></section></article><script data-share-card="/share.js"></script></body></html>`;
+}
+
+/** The served page with a looping clip in its text. */
+function servedWithClip(n: number): string {
+  return served(n).replace("</h1>", `</h1><video data-loop src="/clip.mp4" muted loop playsinline preload="none"></video>`);
 }
 
 interface Script {
@@ -63,6 +69,11 @@ const SCRIPTS: Script[] = [
       ".mobile-bar div.pill-bar",
       ".mobile-bar button.pill-bar-btn.sel-share",
     ],
+  },
+  {
+    name: "looping clips",
+    run: initAmbientVideos,
+    built: ["div.moss-ambient-video > video[data-loop]", "button.moss-ambient-toggle"],
   },
 ];
 
@@ -100,15 +111,15 @@ describe.each(SCRIPTS)("$name after a morph", (script) => {
     ["the same page", 3, 3],
     ["a page with one more footnote", 3, 4],
   ])("builds what a fresh load builds: %s", (_label, before, after) => {
-    const expected = fresh(served(after), script);
+    const expected = fresh(servedWithClip(after), script);
     expect(Object.values(expected).every((n) => n > 0)).toBe(true);
 
-    load(served(before), script);
-    morph(served(after));
+    load(servedWithClip(before), script);
+    morph(servedWithClip(after));
     expect(groups(script.built)).toEqual(expected);
 
     // A second morph must not stack a second copy of anything.
-    morph(served(after));
+    morph(servedWithClip(after));
     expect(groups(script.built)).toEqual(expected);
   });
 });

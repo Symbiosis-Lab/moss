@@ -48,10 +48,11 @@ function playWhenNear(video: HTMLVideoElement, isUserPaused: () => boolean): voi
   ).observe(video);
 }
 
+const wired = new WeakSet<HTMLVideoElement>();
+
 function wrapAndInit(video: HTMLVideoElement): void {
-  // Wrap the video in .moss-ambient-video (the CSS hook for the toggle).
-  // Guard: skip if already wrapped (idempotent on re-init).
-  if (video.parentElement?.classList.contains("moss-ambient-video")) return;
+  if (wired.has(video)) return;
+  wired.add(video);
 
   // The hero's film carries `autoplay` and keeps it; a clip in the text does not.
   const lazy = !video.hasAttribute("autoplay");
@@ -124,12 +125,7 @@ function wrapAndInit(video: HTMLVideoElement): void {
   });
 }
 
-/**
- * Initialise all ambient-loop videos in the document.
- *
- * Called once from theme.ts after DOMContentLoaded. Safe to call multiple
- * times (idempotent wrapper guard).
- */
+/** Initialise every ambient-loop video not wrapped yet; safe to call again. */
 export function initAmbientVideos(): void {
   initHeroSequences();
   const videos = document.querySelectorAll<HTMLVideoElement>("video[data-loop]");
@@ -137,3 +133,7 @@ export function initAmbientVideos(): void {
 
   videos.forEach(wrapAndInit);
 }
+
+// The preview's morph puts the served clip in place of the wrapped one, and
+// nothing else would start it.
+document.addEventListener("moss-morph-patched", initAmbientVideos);

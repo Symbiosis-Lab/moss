@@ -178,3 +178,5 @@ gallery-phone-rows
 vertical-card-grid
 loop-clip
 picture-dark-twin
+clip-after-edit:ui
+clip-after-edit:preview

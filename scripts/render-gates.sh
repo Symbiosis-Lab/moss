@@ -171,6 +171,7 @@ GATES_BUILD=(
   address-bar
   progress-line
   preview-morph
+  clip-after-edit
   series-nav
   card-min-token
   gallery-phone-rows
