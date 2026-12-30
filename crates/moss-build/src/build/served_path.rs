@@ -63,6 +63,13 @@ pub fn is_public_address(path: &str) -> bool {
     !path.starts_with("_moss/") && !path.starts_with(GATED_PREFIX) && !name.starts_with(".moss-")
 }
 
+/// The `<clip>.hls` directory a served path is a file of: part of a video's
+/// adaptive-streaming ladder, which moss derives from the clip and may stop
+/// writing for it.
+pub fn ladder_dir_of(path: &str) -> Option<&str> {
+    path.rsplit_once('/').map(|(dir, _)| dir).filter(|dir| dir.ends_with(".hls"))
+}
+
 pub use moss_core::resolve::output_url::served_address;
 
 /// A page's address as the files the page scripts fetch key it: the form

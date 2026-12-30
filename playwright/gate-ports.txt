@@ -176,3 +176,5 @@ preview-parity-gate:posters-static
 preview-parity-gate:posters-preview
 gallery-phone-rows
 vertical-card-grid
+loop-clip
+picture-dark-twin

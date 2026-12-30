@@ -7207,3 +7207,54 @@ implicit_figure = false
 `,
   },
 };
+
+// ── A clip in the text plays only while it is near the window ───────────────
+// `near.mp4` sits at the top, `far.mp4` several screens below it. A function,
+// not a constant: it shells out to ffmpeg. Served by playwright/loop-clip.config.ts.
+export function loopClipGate(): ScratchSiteSpec {
+  return {
+    name: "loop-clip-gate",
+    files: {
+      "near.mp4": syntheticTestClip(640, 360, { seconds: 3 }),
+      "far.mp4": syntheticTestClip(640, 360, { seconds: 3, source: "testsrc2" }),
+      "index.md": `---
+title: Loop Clip Gate
+uid: "lcg00001"
+---
+
+# Loop Clip Gate
+
+![[near.mp4|loop]]
+
+${Array.from({ length: 12 }, (_, i) => `Paragraph ${i}. ${EIGHTY_WORDS}`).join("\n\n")}
+
+![[far.mp4|loop]]
+
+The end.
+`,
+      ".moss/config.toml": CONFIG_TOML,
+    },
+  };
+}
+
+// ── A picture names its dark twin ────────────────────────────────────────────
+// The first picture on the page is the pair. Served by playwright/picture-dark-twin.config.ts.
+export function pictureDarkTwinGate(): ScratchSiteSpec {
+  return {
+    name: "picture-dark-twin-gate",
+    files: {
+      "window.png": syntheticBusyImage(1200, 700),
+      "window-dark.png": syntheticBusyImage(1201, 700),
+      "index.md": `---
+title: Picture Dark Twin Gate
+uid: "pdt00001"
+---
+
+![[window.png|dark:window-dark.png|The settings window]]
+
+${EIGHTY_WORDS}
+`,
+      ".moss/config.toml": CONFIG_TOML,
+    },
+  };
+}

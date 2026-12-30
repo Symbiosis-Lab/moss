@@ -731,6 +731,23 @@ fn hls_file_bytes(kbps: u32, duration_secs: f64) -> f64 {
     (kbps as f64) * 1000.0 / 8.0 * duration_secs * 1.05
 }
 
+/// The MP4 moss serves must be larger than this, in bytes, to be given an
+/// adaptive ladder.
+///
+/// A ladder is seven renditions and a player script. hls.js alone is 185 KB,
+/// so a clip within a few times that is cheaper to send whole than to switch
+/// between: its ladder would weigh more than the clip and a browser that runs
+/// hls.js would fetch the player before the first frame. Every question of
+/// whether a video has a ladder (the builder, the registry of ladders found on
+/// disk, and so the markup, the player script and the hls.js load that follow
+/// the registry) asks [`video_ladder_owed`].
+pub const VIDEO_LADDER_MIN_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Whether a video whose MP4 weighs `mp4_bytes` is given a ladder at all.
+pub fn video_ladder_owed(mp4_bytes: u64) -> bool {
+    mp4_bytes > VIDEO_LADDER_MIN_BYTES
+}
+
 /// The rungs worth encoding for a source of `display` size and
 /// `duration_secs` seconds, or a single rung (which callers read as no
 /// ladder).

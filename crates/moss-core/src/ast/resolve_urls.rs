@@ -147,6 +147,7 @@ pub fn resolve_document(
         let urls = resolve_urls(doc, graph, file_path);
         result.outgoing.extend(urls.outgoing);
         result.diagnostics.extend(urls.diagnostics);
+        dark_twin_shapes(doc, snapshot, file_path, &mut result.diagnostics);
     }
     // LOCKED ORDER: host classification comes last. Graph resolution leaves
     // moss-resolved:/moss-newtab:/wikilink: sentinels for the host to decode.
@@ -227,8 +228,11 @@ fn resolve_image_urls(
     found: &mut UrlResolution,
 ) {
     walk_inline_images_mut(doc, &mut |inline| {
-        let Inline::Image { src, alt, .. } = inline else { return None };
+        let Inline::Image { src, alt, wikilink_pothole, .. } = inline else { return None };
         let alt = alt.clone();
+        if let Some(pothole) = wikilink_pothole.as_mut().filter(|p| p.contains("dark:")) {
+            *pothole = resolve_dark_twin(pothole, &alt, graph, source_path, found);
+        }
         let missing = resolve_asset_url(src, &alt, graph, source_path, found);
         match src {
             Url::Resolved(r) if missing => Some(r.href.clone()),
@@ -345,6 +349,54 @@ fn resolve_asset_url(
             true
         }
     }
+}
+
+/// A `dark:` word names a second picture, resolved exactly as the image's own
+/// source is, so both are named from the site root on a page at any depth. A
+/// twin that is not found is reported and dropped: the picture stands alone.
+fn resolve_dark_twin(
+    pothole: &str,
+    alt: &str,
+    graph: &ContentGraph,
+    source_path: &str,
+    found: &mut UrlResolution,
+) -> String {
+    crate::media::map_dark_twin(pothole, |file| {
+        let mut url = Url::Unresolved(file.to_string());
+        let missing = resolve_asset_url(&mut url, alt, graph, source_path, found);
+        match url {
+            Url::Resolved(r) if !missing => Some(r.href),
+            _ => None,
+        }
+    })
+}
+
+/// A pair is drawn in one frame, so a dark twin of another shape shifts the
+/// page when the theme changes: the build says so.
+fn dark_twin_shapes(
+    doc: &mut Document,
+    snapshot: &crate::asset_snapshot::AssetSnapshot,
+    source_path: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let dims = |href: &str| {
+        let key = crate::asset_snapshot::variant_key(crate::resolve::fuzzy_path::percent_decode_path(href));
+        snapshot.dims(&key).filter(|&(w, h)| w > 0 && h > 0)
+    };
+    walk_inline_images_mut(doc, &mut |inline| {
+        let Inline::Image { src: Url::Resolved(light), wikilink_pothole, .. } = inline else { return None };
+        let dark = crate::media::dark_twin(wikilink_pothole.as_deref())?;
+        let ((lw, lh), (dw, dh)) = (dims(&light.href)?, dims(&dark)?);
+        if u64::from(lw) * u64::from(dh) != u64::from(dw) * u64::from(lh) {
+            diagnostics.push(Diagnostic {
+                message: format!("{} is {lw}x{lh} and its dark twin {dark} is {dw}x{dh}: draw both in the same shape", light.href),
+                source_path: source_path.to_string(),
+                reference: dark,
+                kind: DiagnosticKind::Other,
+            });
+        }
+        None
+    });
 }
 
 /// Emit `root_rel`'s pinned URL and record the dependency edge — the one place a
@@ -717,9 +769,15 @@ where
         },
         _ => None,
     };
-    if let Some(reference) = alone.and_then(|picture| f(picture)) {
-        *block = Block::Other(missing_file_box("div", &reference));
-        return;
+    // A picture alone in its block is visited once, here.
+    if let Some(picture) = alone {
+        if let Some(reference) = f(picture) {
+            *block = Block::Other(missing_file_box("div", &reference));
+            return;
+        }
+        if matches!(block, Block::Paragraph(_)) {
+            return;
+        }
     }
     match block {
         Block::Heading { children, .. } | Block::Paragraph(children) | Block::DefinitionTitle(children) => {
@@ -761,7 +819,10 @@ where
             walk_images_in_shortcode(sc, f);
         }
         Block::Figure { image, caption, .. } => {
-            walk_images_in_inline(image, f);
+            // A bare picture was visited above; a linked one is walked here.
+            if !matches!(image, Inline::Image { .. }) {
+                walk_images_in_inline(image, f);
+            }
             if let Some(cap) = caption {
                 for inline in cap {
                     walk_images_in_inline(inline, f);

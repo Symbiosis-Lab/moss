@@ -8209,9 +8209,10 @@ body > footer.container:has(> .moss-hero-closing) {
   margin-block-end: var(--moss-space-lg);
 }
 
-/* `dark=` pairs a second picture with the first; the theme picks one. */
-:root:not([data-theme="dark"]) .moss-hero [data-hero-variant="dark"],
-:root[data-theme="dark"] .moss-hero [data-hero-variant="light"] {
+/* A hero's `dark=` and a picture's `dark:` word pair a second picture with the
+   first; the theme picks one, and the hidden one, being lazy, is never fetched. */
+:root:not([data-theme="dark"]) [data-hero-variant="dark"],
+:root[data-theme="dark"] [data-hero-variant="light"] {
   display: none;
 }
 

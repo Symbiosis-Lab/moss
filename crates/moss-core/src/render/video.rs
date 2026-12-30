@@ -22,8 +22,10 @@
 //!   handing the video to the fullscreen AVKit player; both branches carry
 //!   it, so the attribute is not what distinguishes them. The ambient loop
 //!   branch (`![[clip.mp4|loop]]`) instead emits
-//!   `autoplay muted loop playsinline preload="metadata"` with no `controls`
-//!   and adds `data-loop` for JS/CSS targeting. See `AMBIENT_PLAYBACK_ATTRS`.
+//!   `muted loop playsinline preload="none"` with no `controls` and no
+//!   `autoplay`, and adds `data-loop` for JS/CSS targeting: the site script
+//!   plays it while it is on screen. A hero's film keeps
+//!   `autoplay ... preload="metadata"`. See `AMBIENT_PLAYBACK_ATTRS`.
 //! - Width/height priority: (1) `TitleParams` `|WxH` sizing alias wins
 //!   when present (with units like `640px`). (2) `AssetSnapshot.dimensions`
 //!   lookup as fallback, emitted unitless (e.g. `width="1920"`). (3) Both
@@ -262,8 +264,15 @@ fn video_embed(
     let (playback, data_loop) = match sequence {
         Some(true) => (r#"autoplay muted playsinline preload="metadata""#.to_string(), ""),
         Some(false) => (r#"muted playsinline preload="none""#.to_string(), ""),
-        None if is_loop => (
+        // The hero's film is on screen when the page opens, so it starts at
+        // once. A clip in the text is started by the site script when it
+        // comes near, and until then (or without the script) is its poster.
+        None if is_loop && hero => (
             format!("autoplay {}", AMBIENT_PLAYBACK_ATTRS),
+            r#" data-loop"#,
+        ),
+        None if is_loop => (
+            r#"muted loop playsinline preload="none""#.to_string(),
             r#" data-loop"#,
         ),
         None => (r#"controls playsinline preload="metadata""#.to_string(), ""),
@@ -650,12 +659,14 @@ mod tests {
     // --- |loop ambient-video attribute (spec §3.6) -----------------------
 
     #[test]
-    fn loop_keyword_emits_autoplay_muted_loop_playsinline_no_controls() {
+    fn loop_keyword_emits_muted_loop_playsinline_without_autoplay_or_controls() {
         // `![[clip.mp4|loop]]` must emit the ambient playback set and must
         // NOT emit `controls` (the chrome-free ambient branch has no control bar).
         let p = params_with(&[("kind", "video"), ("loop", "1")]);
         let out = synthesize_video_html(&p, &Placement::default(), "clip.mp4", &empty_snapshot());
-        assert!(out.contains(" autoplay"), "missing autoplay, got: {}", out);
+        assert!(!out.contains("autoplay"), "a clip in the text starts when it is near, got: {}", out);
+        assert!(out.contains(r#"preload="none""#), "nothing is fetched before then, got: {}", out);
+        assert!(out.contains(r#"poster=""#), "the still shows meanwhile, got: {}", out);
         assert!(out.contains(" muted"), "missing muted, got: {}", out);
         assert!(out.contains(" loop"), "missing loop, got: {}", out);
         assert!(out.contains(" playsinline"), "missing playsinline, got: {}", out);
@@ -681,9 +692,16 @@ mod tests {
         let out = synthesize_video_html(&p, &Placement::default(), "clip.mp4", &empty_snapshot());
         assert!(out.contains(r#"width="640px""#), "missing width, got: {}", out);
         assert!(out.contains(r#"height="360px""#), "missing height, got: {}", out);
-        assert!(out.contains(" autoplay"), "missing autoplay, got: {}", out);
+        assert!(!out.contains("autoplay"), "got: {}", out);
         assert!(out.contains(" loop"), "missing loop, got: {}", out);
         assert!(!out.contains(" controls"), "controls must be absent on loop branch, got: {}", out);
+    }
+
+    #[test]
+    fn a_heros_film_keeps_autoplay() {
+        let out = synthesize_hero_video_html(&Placement::default(), "clip.mp4", &empty_snapshot());
+        assert!(out.contains(" autoplay"), "got: {}", out);
+        assert!(out.contains(" data-loop"), "got: {}", out);
     }
 
     #[test]

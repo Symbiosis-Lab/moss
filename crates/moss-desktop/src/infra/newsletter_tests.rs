@@ -950,6 +950,17 @@ fn math_in_image_alt_stays_in_the_alt_attribute() {
     }
 }
 
+/// A mail cannot switch themes: a picture that names a dark twin is sent as
+/// the light picture alone, with the twin's name nowhere in the mail.
+#[test]
+fn a_dark_twin_is_not_sent_in_the_mail() {
+    for source in ["![[window.png|dark:window-dark.png]]\n", "![[window.png|dark:window-dark.png|The window]]\n"] {
+        let (html, plain) = render_email_html(source, "https://example.com", "My Site", "", "https://example.com/unsub", None, "", false, false, "", None);
+        assert_eq!(html.matches("<img").count(), 1, "{html}");
+        assert!(!html.contains("dark") && !plain.contains("dark"), "{html}\n{plain}");
+    }
+}
+
 /// Same walker-state defect, same arm shape, pre-existing: inline code
 /// inside alt text leaked a styled `<code>` into the body and vanished
 /// from the attribute. Alt is plain text — backticks carry no markup

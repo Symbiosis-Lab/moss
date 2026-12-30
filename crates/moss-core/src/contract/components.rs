@@ -1021,7 +1021,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-loop",
                 values: &[],
                 default: "",
-                description: "Present on a background video: it starts by itself, muted, and loops, with no controls (`![[clip.mp4|loop]]`). moss's script adds a pause button and keeps the video still for a reader who asks for reduced motion.",
+                description: "Present on a background video (`![[clip.mp4|loop]]`): muted, looping, with no controls, written without `autoplay` and with `preload=\"none\"`, so it is its poster picture until moss's script plays it near the window and pauses it away. The script adds a pause button, and a clip the reader paused stays paused. Under reduced motion, or without the script, it stays the poster. A hero's film keeps `autoplay`.",
             },
             DataAttr {
                 name: "data-width",
@@ -1036,7 +1036,7 @@ const CORE: &[ComponentEntry] = &[
                 description: "Identifies the embed provider for external URL embeds. Absent for generic iframes and local HTML embeds.",
             },
         ],
-        example_html: r#"<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>"#,
+        example_html: r#"<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>"#,
         example_markdown: "![[clip.mp4|loop]]",
         status: Status::Confirmed,
         since: "0",
@@ -3654,7 +3654,7 @@ const CORE: &[ComponentEntry] = &[
             },
         ],
         example_html: r#"<div class="moss-ambient-video">
-  <video data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+  <video data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
   <button class="moss-ambient-toggle" type="button" aria-label="Pause video">⏸</button>
 </div>"#,
         example_markdown: "![[clip.mp4|loop]]",

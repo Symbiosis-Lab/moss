@@ -20,7 +20,7 @@ fn make_clip(dest: &Path) {
     make_source(std::process::Command::new("ffmpeg")
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=15,noise=alls=25:allf=t", "-t", "6",
+            "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=15,noise=alls=25:allf=t", "-t", "10",
             "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3500k", "-maxrate", "3500k",
             "-bufsize", "7000k", "-pix_fmt", "yuv420p",
         ])

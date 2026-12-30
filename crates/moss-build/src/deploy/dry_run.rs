@@ -26,7 +26,8 @@ pub enum Transfer {
     /// Files that differ from this folder's last publish record.
     /// `removed` is every output path the last publish had and this build
     /// does not; its length is the count of files a deploy would remove.
-    SinceLastPublish { upload: u32, removed: Vec<String> },
+    /// `ladders` says which of the removed files are ladders of clips that stay.
+    SinceLastPublish { upload: u32, removed: Vec<String>, ladders: Option<String> },
     /// No record of an earlier publish from this folder, so nothing to count
     /// against; only the server could say.
     NoRecord,
@@ -153,7 +154,7 @@ impl DryRun {
             .map(|p| json!({ "output_path": p.path, "address": p.address, "cause": p.cause }))
             .collect();
         let transfer = match transfer {
-            Transfer::SinceLastPublish { upload, removed } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
+            Transfer::SinceLastPublish { upload, removed, .. } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
             Transfer::NoRecord => json!({ "kind": "no_record" }),
             Transfer::ServerDiffers { recorded, live } => json!({ "kind": "server_differs", "recorded_generation": recorded, "live_generation": live }),
             Transfer::NotCounted => json!({ "kind": "not_counted" }),
@@ -203,12 +204,15 @@ impl DryRun {
             out.push_str(&capped_lines_cut(&set.removed, cause_line, more_in_json));
         }
         match &self.transfer {
-            Transfer::SinceLastPublish { upload, removed } => {
+            Transfer::SinceLastPublish { upload, removed, ladders } => {
                 out.push_str(&format!(
                     "Transfer, measured against this folder's last publish: would upload {} and remove {}.\n",
                     files(*upload),
                     files(removed.len() as u32)
                 ));
+                if let Some(line) = ladders {
+                    out.push_str(&format!("{line}\n"));
+                }
             }
             Transfer::NoRecord => out.push_str(
                 "Transfer: not known, because there is no record of an earlier publish from this folder.\n",
@@ -509,13 +513,18 @@ pub async fn run_dry_run(
         let mp = MossPaths::new(folder);
         let target = backfill::publish_target(&mp);
         match published_record::load_for(&mp, target.as_deref()) {
-            Some(record) => (
-                Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
-                    removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
-                },
-                Some(record.live_generation_id()),
-            ),
+            Some(record) => {
+                let removed = change_set::removed_files(&record.files, sealed.site_hashes_view());
+                let ladders = super::mass_remove::ladder_drop_line(&removed, |p| sealed.site_hashes_view().files().contains_key(p));
+                (
+                    Transfer::SinceLastPublish {
+                        upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
+                        removed,
+                        ladders,
+                    },
+                    Some(record.live_generation_id()),
+                )
+            }
             None => (Transfer::NoRecord, None),
         }
     };
@@ -614,7 +623,8 @@ pub async fn run_prebuilt_dry_run(
                 .then(|| crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, crate::deploy::removal_gate::prebuilt_refusal(&offline)));
             let upload = change_set::upload_count_of(&baseline.files, &manifest) as u32;
             let removed = change_set::removed_files_of(&baseline.files, &manifest);
-            (Transfer::SinceLastPublish { upload, removed }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
+            let ladders = super::mass_remove::ladder_drop_line(&removed, |p| manifest.contains_key(p));
+            (Transfer::SinceLastPublish { upload, removed, ladders }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
         }
         None => (Transfer::NoRecord, None),
     };
@@ -664,7 +674,7 @@ mod tests {
                 moved_to: None,
                 source: Some("old.md".into()),
             }]),
-            transfer: Transfer::SinceLastPublish { upload: 2, removed: vec!["old/index.html".into(), "style.1a2b3c.css".into()] },
+            transfer: Transfer::SinceLastPublish { upload: 2, removed: vec!["old/index.html".into(), "style.1a2b3c.css".into()], ladders: None },
             refusal: Some(crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, "Nothing published — REFUSED".into())),
             would_register: None,
             would_create_key: false,
@@ -814,6 +824,7 @@ mod tests {
         dry.transfer = Transfer::SinceLastPublish {
             upload: 0,
             removed: vec!["a/index.html".into(), "legacy-feed.xml".into(), "style.1a2b3c.css".into()],
+            ladders: None,
         };
         let text = dry.render();
         assert_eq!(text.matches("/a/").count(), 1, "{text}");

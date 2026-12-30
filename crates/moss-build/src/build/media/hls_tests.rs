@@ -12,6 +12,17 @@ use crate::build::media::ffmpeg::{
 };
 use moss_core::asset_paths::{AudioGroup, VIDEO_LADDER};
 
+/// Append a `free` box so a small fixture weighs more than the size under which
+/// a video gets no ladder. A player skips the box.
+fn pad_to_ladder_size(path: &Path) {
+    use std::io::Write;
+    let len = moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES as usize + 1024;
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).expect("open the fixture");
+    file.write_all(&(len as u32).to_be_bytes()).unwrap();
+    file.write_all(b"free").unwrap();
+    file.write_all(&vec![0u8; len - 8]).unwrap();
+}
+
 fn args() -> Vec<String> {
     build_hls_args(
         "in.mov",
@@ -568,6 +579,7 @@ fn produce_ladder_links_a_self_consistent_ladder_and_reuses_it_under_a_new_name(
             &ffmpeg,
             src,
             "oid-holiday",
+            moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024,
             ladder_dir,
             dir.path(),
             &transforms,
@@ -653,6 +665,7 @@ fn hls_ladder_for_a_silent_source_has_no_audio_groups() {
         &ffmpeg,
         &source,
         "oid-quiet",
+        std::fs::metadata(&source).unwrap().len(),
         &ladder_dir,
         dir.path(),
         &transforms,
@@ -707,6 +720,7 @@ fn hls_ladder_for_a_source_with_a_silent_audio_track_keeps_audio_groups() {
         &ffmpeg,
         &source,
         "oid-hush",
+        std::fs::metadata(&source).unwrap().len(),
         &ladder_dir,
         dir.path(),
         &transforms,
@@ -764,6 +778,7 @@ fn silent_source_hls_ladder_is_cached_not_reencoded_on_the_second_build() {
         &ffmpeg,
         &source,
         "oid-quiet-cache",
+        moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024,
         &ladder_dir,
         dir.path(),
         &transforms,
@@ -796,6 +811,7 @@ fn silent_source_hls_ladder_is_cached_not_reencoded_on_the_second_build() {
         &ffmpeg,
         &source,
         "oid-quiet-cache",
+        moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024,
         &ladder_dir,
         dir.path(),
         &transforms,
@@ -1145,7 +1161,7 @@ fn a_shrunk_ladder_is_recorded_as_a_hit_not_a_stale_miss() {
         })
         .collect();
 
-    crate::build::media::video::record_ladder(&transforms, source_oid, &source, fresh_entries);
+    crate::build::media::hls::record_ladder(&transforms, source_oid, &source, fresh_entries);
 
     let (members, oids, _) = cached_ladder(&transforms, source_oid, &config)
         .expect("a shrunk ladder must stay a cache hit on the very next lookup");
@@ -1189,6 +1205,7 @@ fn produce_ladder_honors_a_tiny_per_file_budget() {
         &ffmpeg,
         &source,
         "oid-tiny-budget",
+        std::fs::metadata(&source).unwrap().len(),
         &ladder_dir,
         dir.path(),
         &transforms,
@@ -1236,6 +1253,7 @@ fn produce_ladder_re_encodes_a_legacy_record_whose_master_names_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("legacy.mov");
     synthesise(&bin, &source, "416x234");
+    pad_to_ladder_size(&source);
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -1271,6 +1289,7 @@ fn produce_ladder_re_encodes_a_legacy_record_whose_master_names_nothing() {
         &ffmpeg,
         &source,
         source_oid,
+        std::fs::metadata(&source).unwrap().len(),
         &staging.join("legacy.hls"),
         dir.path(),
         &transforms,
@@ -1313,6 +1332,7 @@ fn a_lean_source_between_two_sizes_gets_a_ladder_ending_on_its_own_picture() {
             "-b:v", "150k", "-maxrate", "150k", "-bufsize", "300k",
         ])
         .arg(&source));
+    pad_to_ladder_size(&source);
     let dir_t = dir.path();
     let transforms = TransformCache::new(dir_t.join("transforms"), ObjectStore::new(dir_t.join("objects")));
     let ladder_dir = dir_t.join("staging").join("lean.hls");
@@ -1320,6 +1340,7 @@ fn a_lean_source_between_two_sizes_gets_a_ladder_ending_on_its_own_picture() {
         &FFmpegManager::from_bin_path(bin),
         &source,
         "oid-lean",
+        std::fs::metadata(&source).unwrap().len(),
         &ladder_dir,
         dir_t,
         &transforms,
@@ -1385,6 +1406,7 @@ fn a_source_narrower_than_two_rungs_gets_no_ladder() {
         &FFmpegManager::from_bin_path(bin),
         &source,
         "oid-tiny",
+        std::fs::metadata(&source).unwrap().len(),
         &staging.join("tiny"),
         dir.path(),
         &transforms,
@@ -1432,4 +1454,129 @@ fn master_patching_folds_audio_into_bandwidth_for_a_non_16_9_ladder() {
     let out = patch_master(&master, &VIDEO_LADDER, |_| None);
     assert!(out.contains("BANDWIDTH=77000"), "45k + 32k lean: {out}");
     assert!(out.contains("BANDWIDTH=557000"), "365k + 192k clean: {out}");
+}
+
+/// A clip the size of the limit or under it is sent whole: no ladder is
+/// built, and one an earlier build cached for it is not handed back.
+#[test]
+fn a_clip_under_the_byte_limit_gets_no_ladder() {
+    let Some(bin) = ffmpeg_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let source = dir.path().join("small.mp4");
+    let made = std::process::Command::new(&bin)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=15:duration=2", "-pix_fmt", "yuv420p"])
+        .arg(&source)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        crate::skipped::skipped("ffmpeg could not synthesise a source");
+        return;
+    }
+    let bytes = std::fs::metadata(&source).unwrap().len();
+    assert!(!moss_core::asset_paths::video_ladder_owed(bytes), "the fixture must be under the limit, is {bytes}");
+
+    let transforms = TransformCache::new(dir.path().join("transforms"), ObjectStore::new(dir.path().join("objects")));
+    let ffmpeg = FFmpegManager::from_bin_path(bin);
+    let made = produce_ladder(
+        &ffmpeg,
+        &source,
+        "oid-small",
+        std::fs::metadata(&source).unwrap().len(),
+        &dir.path().join("staging").join("small.hls"),
+        dir.path(),
+        &transforms,
+        &VideoCompressionConfig::default(),
+        None,
+        None,
+        None,
+    )
+    .expect("a small clip is not an error");
+    assert!(made.is_none(), "a clip under the limit has no ladder");
+    assert!(!dir.path().join("staging").join("small.hls").exists(), "nothing was written");
+}
+
+/// A clip just over the limit whose top rungs encode larger than the file the
+/// page serves gets a ladder without them, and the next build reads that
+/// ladder back instead of encoding again.
+#[test]
+fn a_ladder_drops_the_rungs_larger_than_the_served_file() {
+    let Some(bin) = ffmpeg_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let source = dir.path().join("noisy.mp4");
+    // Noise fills every rung to its rate ceiling, so the biggest rung's bytes
+    // are the ceiling times the duration, well past the limit.
+    let made = std::process::Command::new(&bin)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("color=c=black:s=1920x1080:r=24:d=8,geq=lum='random(1)*255':cb=128:cr=128")
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p"])
+        .arg(&source)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        crate::skipped::skipped("ffmpeg could not synthesise a source");
+        return;
+    }
+    let served = moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024;
+    let config = VideoCompressionConfig::default();
+    let ffmpeg = FFmpegManager::from_bin_path(bin);
+    let full = crate::build::media::hls::effective_rungs(&ffmpeg.probe_source(&source).unwrap(), &config).len();
+
+    let transforms = TransformCache::new(dir.path().join("transforms"), ObjectStore::new(dir.path().join("objects")));
+    let ladder_dir = dir.path().join("staging").join("noisy.hls");
+    let run = |ffmpeg: &FFmpegManager| {
+        produce_ladder(ffmpeg, &source, "oid-noisy", served, &ladder_dir, dir.path(), &transforms, &config, None, None, None)
+    };
+    let first = run(&ffmpeg).expect("produce_ladder").expect("the small rungs still make a ladder");
+    let names: Vec<&str> = first.iter().map(|(n, _)| n.as_str()).collect();
+    let rungs_written = names.iter().filter(|n| n.ends_with(".m3u8") && n.rsplit('/').next().unwrap().starts_with('v')).count();
+    assert!(rungs_written >= 2 && rungs_written < full, "kept {rungs_written} of {full} rungs");
+    let master = std::fs::read_to_string(ladder_dir.join("master.m3u8")).unwrap();
+    assert_eq!(master.matches("#EXT-X-STREAM-INF").count(), rungs_written, "the master names only the kept rungs:\n{master}");
+    for (n, _) in &first {
+        let bytes = std::fs::metadata(ladder_dir.join(n.rsplit('/').next().unwrap())).unwrap().len();
+        assert!(bytes <= served, "{n} is {bytes} bytes, more than the served file");
+    }
+
+    let mut record = TransformRecord { source_oid: "oid-noisy".into(), source_size: 0, transforms: std::collections::HashMap::new() };
+    record.transforms.extend(first.iter().cloned());
+    transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
+
+    // A second build reads the kept ladder back: an encoder that cannot run proves it.
+    let again = run(&FFmpegManager::from_bin_path("no-such-ffmpeg".to_string())).expect("cached").expect("cached ladder");
+    assert_eq!(again.len(), first.len(), "the cache kept the pruned ladder");
+}
+
+/// A long clip of noise: the served file is over the byte limit, but only the
+/// lowest rung is smaller than it, so the ladder ends with fewer than two rungs
+/// and none is written. The answer is remembered, so the next run on the
+/// unchanged folder neither probes nor encodes (an encoder that cannot run
+/// proves it).
+#[test]
+fn a_clip_whose_ladder_keeps_one_rung_is_not_encoded_again() {
+    let Some(bin) = ffmpeg_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let source = dir.path().join("long.mp4");
+    let made = std::process::Command::new(&bin)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("color=c=black:s=640x360:r=15:d=150,geq=lum='random(1)*255':cb=128:cr=128")
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p"])
+        .arg(&source)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        crate::skipped::skipped("ffmpeg could not synthesise a source");
+        return;
+    }
+    let served = moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024;
+    let config = VideoCompressionConfig::default();
+    let transforms = TransformCache::new(dir.path().join("transforms"), ObjectStore::new(dir.path().join("objects")));
+    let ladder_dir = dir.path().join("staging").join("long.hls");
+    let run = |ffmpeg: &FFmpegManager| {
+        crate::build::media::hls::produce_and_record_ladder(ffmpeg, &source, "oid-long", served, &ladder_dir, dir.path(), &transforms, &config, None, None, None)
+    };
+    let first = run(&FFmpegManager::from_bin_path(bin)).expect("the first run");
+    assert!(first.is_empty(), "fewer than two rungs fit, so no ladder: {first:?}");
+
+    let again = run(&FFmpegManager::from_bin_path("no-such-ffmpeg".to_string())).expect("the answer is remembered, so no encoder is asked");
+    assert!(again.is_empty(), "still no ladder: {again:?}");
 }

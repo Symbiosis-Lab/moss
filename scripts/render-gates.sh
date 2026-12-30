@@ -123,6 +123,8 @@ GATES_BUILD=(
   edge-clamp
   vertical-nav-chrome
   video-embed-shape
+  loop-clip
+  picture-dark-twin
   hls-short-clip
   place-map-tokens
   country-map

@@ -624,7 +624,8 @@ fn dispatch_embed_form(
                     alt,
                     title: None,
                     is_wikilink: true,
-                    wikilink_pothole: None,
+                    // `resolve_urls` resolves the dark twin, on every route.
+                    wikilink_pothole: words.dark.map(|file| format!("dark:{file}")),
                     size: words.pixels.map(crate::media::PictureSize::Pixels),
                 };
                 // An image with nothing to say about its display is the same

@@ -1725,6 +1725,60 @@ fn a_ladder_already_in_staging_reaches_this_build_s_markup() {
         "a staged ladder must reach the emitted markup; got:\n{}",
         html
     );
+    assert!(html.contains("hls-boot"), "a page with a ladder loads the HLS player:\n{html}");
+}
+
+/// A clip too small for a ladder gets none even when an earlier build left one
+/// in staging: the markup names the one file, and the page loads neither the
+/// HLS player script nor hls.js. Both follow the registry of ladders, so a
+/// clip nothing registers cannot bring the player in.
+#[test]
+fn a_small_clip_with_an_old_ladder_gets_no_hls_player() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "# Test\n\n![[clip.mp4]]\n").unwrap();
+    fs::write(test_dir.join("clip.mp4"), "fake video data").unwrap();
+
+    let staging = MossPaths::new(&test_dir).staging_dir();
+    let ladder = staging.join("clip.hls");
+    fs::create_dir_all(&ladder).unwrap();
+    for member in moss_core::asset_paths::hls_members(&moss_core::asset_paths::VIDEO_LADDER) {
+        fs::write(ladder.join(member), "fake ladder member").unwrap();
+    }
+    // The file the page serves for the clip, under the limit.
+    fs::write(staging.join("clip.mp4"), "fake video data").unwrap();
+
+    let services = BuildServices::headless();
+    let result = build_test(folder_path, None, None, None, Some(&services), &ResolvedSlots::empty());
+    assert!(result.is_ok(), "Build should succeed: {:?}", result);
+
+    let html = fs::read_to_string(staging.join("index.html")).unwrap();
+    assert!(!html.contains("clip.hls/master.m3u8"), "no ladder is named:\n{html}");
+    assert!(!html.contains("hls-boot") && !html.contains("hls."), "no HLS player is loaded:\n{html}");
+}
+
+/// A page one folder down is served one level deeper than its file, so a dark
+/// twin written relative to the file would miss: both pictures of the pair
+/// are named from the site root, and both get their smaller copies.
+#[test]
+fn a_dark_twin_on_a_nested_page_names_the_file_from_the_site_root() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "# Home\n").unwrap();
+    fs::create_dir_all(test_dir.join("v")).unwrap();
+    fs::write(test_dir.join("v/a.md"), "---\ntitle: A\n---\n\n![[window.png|dark:window-dark.png|The settings window]]\n\nText.\n").unwrap();
+    for (file, shade) in [("window.png", 230), ("window-dark.png", 30)] {
+        image::RgbImage::from_pixel(1200, 700, image::Rgb([shade, shade, shade])).save(test_dir.join(file)).unwrap();
+    }
+
+    let services = BuildServices::headless();
+    let result = build_test(folder_path, None, None, None, Some(&services), &ResolvedSlots::empty());
+    assert!(result.is_ok(), "Build should succeed: {:?}", result);
+
+    let html = fs::read_to_string(MossPaths::new(&test_dir).staging_dir().join("v/a/index.html")).unwrap();
+    let dark = html.split(r#"data-hero-variant="dark""#).next().and_then(|before| before.rsplit("<picture").next()).unwrap_or("");
+    assert!(dark.contains(r#"src="/window-dark.png""#), "the dark picture is named from the site root:\n{dark}");
+    assert!(dark.contains("/window-dark.w800.webp"), "the dark picture gets its smaller copies:\n{dark}");
 }
 
 /// A hero poster left in staging by a previous build is named by THIS build's

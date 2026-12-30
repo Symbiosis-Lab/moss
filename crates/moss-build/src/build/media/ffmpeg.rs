@@ -1619,6 +1619,7 @@ fn synthesise_with(bin: &str, dest: &Path, size: &str, audio: Option<&str>) {
         cmd.args(["-f", "lavfi", "-i", audio]);
     }
     cmd.args(["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]);
+    cmd.args(held_bitrate(size));
     if audio.is_some() {
         cmd.args(["-c:a", "aac", "-shortest"]);
     }
@@ -1644,6 +1645,17 @@ pub(crate) fn synthesise_silent(bin: &str, dest: &Path, size: &str) {
 /// case.
 pub(crate) fn synthesise_with_silent_audio_track(bin: &str, dest: &Path, size: &str) {
     synthesise_with(bin, dest, size, Some("anullsrc=r=44100:cl=mono:duration=4"));
+}
+/// A fixture 1280 wide is one a ladder is built from, so it is held at 6 Mbps:
+/// a plain test pattern encodes to a file under the size below which a video
+/// gets no ladder. Smaller fixtures keep the encoder's own choice.
+#[cfg(test)]
+fn held_bitrate(size: &str) -> &'static [&'static str] {
+    if size.starts_with("1280x") {
+        &["-b:v", "6M", "-minrate", "6M", "-maxrate", "6M", "-bufsize", "6M", "-x264-params", "nal-hrd=cbr"]
+    } else {
+        &[]
+    }
 }
 #[cfg(test)]
 #[path = "ffmpeg_tests.rs"]

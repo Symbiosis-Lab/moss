@@ -786,9 +786,10 @@ fn render_block<H: RenderHooks + ?Sized>(
             let img_out = &mut img_html;
             match image {
                 Inline::Image {
-                    src, alt, title, ..
+                    src, alt, title, wikilink_pothole, ..
                 } => match src {
                     Url::Resolved(r) => {
+                        let dark = crate::media::dark_twin(wikilink_pothole.as_deref());
                         let repeats_caption = caption.as_ref().is_some_and(|c| {
                             !c.is_empty()
                                 && (alt.trim().is_empty()
@@ -800,7 +801,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                             img_out,
                             r,
                             alt,
-                            ImageAttrs { title: title.as_deref(), display: *display, width: width.as_deref(), pixels, ..Default::default() },
+                            ImageAttrs { title: title.as_deref(), display: *display, width: width.as_deref(), pixels, dark: dark.as_deref(), ..Default::default() },
                         );
                     }
                     Url::Unresolved(s) => {
@@ -1042,7 +1043,7 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             }
         }
         Inline::Image {
-            src, alt, title, is_wikilink, size, ..
+            src, alt, title, is_wikilink, size, wikilink_pothole, ..
         } => {
             let resolved = match src {
                 Url::Resolved(r) => r,
@@ -1062,7 +1063,8 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             // An image inside a link or running text is not promoted to a
             // figure, so its size and display words are read here.
             let (alt, display, percent, pixels) = super::picture_row::inline_image_attrs(alt, *is_wikilink, size);
-            hooks.render_image(out, resolved, &alt, ImageAttrs { title: title.as_deref(), display, percent, pixels, ..Default::default() });
+            let dark = crate::media::dark_twin(wikilink_pothole.as_deref());
+            hooks.render_image(out, resolved, &alt, ImageAttrs { title: title.as_deref(), display, percent, pixels, dark: dark.as_deref(), ..Default::default() });
         }
         Inline::Emphasis(children) => {
             out.push_str("<em>");

@@ -83,7 +83,12 @@ pub async fn publish(
     }
     let plan = Plan::new(owner, files, live);
     if let Some(live) = live {
-        super::mass_remove::check_mass_removal(files.len(), &plan.deletes, live.files().len(), allow.mass_removal)?;
+        super::mass_remove::check_mass_removal(
+            super::mass_remove::authored_count(files.keys()),
+            &plan.deletes,
+            super::mass_remove::authored_count(live.files().keys()),
+            allow.mass_removal,
+        )?;
     }
     let puts = local_files(site_dir, files, &plan.puts)?;
 
@@ -92,7 +97,13 @@ pub async fn publish(
     put_record(dest, &mut on_dest, &plan.after_puts).await?;
 
     if !plan.deletes.is_empty() {
-        sink.stage(DeployStage::Committing, 0, plan.deletes.len() as u32, &format!("Removing {} files", plan.deletes.len()));
+        let ladders = super::mass_remove::ladder_drop_line(&plan.deletes, |p| files.contains_key(p));
+        sink.stage(
+            DeployStage::Committing,
+            0,
+            plan.deletes.len() as u32,
+            &format!("Removing {} files{}", plan.deletes.len(), ladders.map(|l| format!(": {l}")).unwrap_or_default()),
+        );
     }
     for path in &plan.deletes {
         dest.delete(path).await?;

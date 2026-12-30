@@ -501,6 +501,19 @@ fn pictures_use_only_the_rendered_addresses_and_absent_html_has_none() {
 }
 
 #[test]
+fn a_copy_carries_the_light_picture_of_a_dark_pair_only() {
+    let mut p = post("", "![[window.png|dark:window-dark.png]]");
+    p.html_content = Some(r#"<p><img src="/window.png" alt="Window" data-hero-variant="light"><img src="/window-dark.png" alt="" data-hero-variant="dark"></p>"#.into());
+    let mut channel = spec(&[Form::Short, Form::Long], 300);
+    channel.images = Some(super::super::channel::ImageLimits { max: 4, alt: true });
+    let short = shape(&p, &channel, SITE).unwrap();
+    assert_eq!(short.pictures.iter().map(|x| x.url.as_str()).collect::<Vec<_>>(), ["https://example.org/window.png"]);
+    let (html, included, _) = super::super::pictures::article_html(&p.bodied(), SITE, &ShapeOptions::default(), 4);
+    assert!(html.contains("window.png") && !html.contains("window-dark.png"), "{html}");
+    assert_eq!(included, 1, "the dark twin does not count against the limit");
+}
+
+#[test]
 fn old_maps_without_page_names_use_the_hostname() {
     let map: crate::build::scan::article_map::ArticleMap = serde_json::from_value(serde_json::json!({"articles": {}, "site_names": {"": "Stale default"}})).unwrap();
     let config = crate::config::ConfigFile::parse("").unwrap();

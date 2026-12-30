@@ -1273,7 +1273,7 @@ An embed of any kind, which is in `data-type`. An audio or video embed also carr
 | Attribute | Values | Default | Description |
 |---|---|---|---|
 | `data-type` | `audio`, `video`, `pdf`, `notebook`, `table`, `iframe`, `3d` | `` | The embed's kind, on the embed element. Style one with `.moss-embed[data-type=...]`. |
-| `data-loop` | (free-form) | `` | Present on a background video: it starts by itself, muted, and loops, with no controls (`![[clip.mp4|loop]]`). moss's script adds a pause button and keeps the video still for a reader who asks for reduced motion. |
+| `data-loop` | (free-form) | `` | Present on a background video (`![[clip.mp4|loop]]`): muted, looping, with no controls, written without `autoplay` and with `preload="none"`, so it is its poster picture until moss's script plays it near the window and pauses it away. The script adds a pause button, and a clip the reader paused stays paused. Under reduced motion, or without the script, it stays the poster. A hero's film keeps `autoplay`. |
 | `data-width` | `body`, `wide`, `page`, `screen` | `body` | Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). |
 | `data-provider` | `youtube`, `vimeo`, `codepen` | `` | Identifies the embed provider for external URL embeds. Absent for generic iframes and local HTML embeds. |
 
@@ -1286,7 +1286,7 @@ An embed of any kind, which is in `data-type`. An audio or video embed also carr
 **HTML:**
 
 ```html
-<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
 ```
 
 ### `.moss-derived`
@@ -4321,7 +4321,7 @@ The box around a background video (`video[data-loop]`) that holds its pause butt
 
 ```html
 <div class="moss-ambient-video">
-  <video data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+  <video data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
   <button class="moss-ambient-toggle" type="button" aria-label="Pause video">⏸</button>
 </div>
 ```

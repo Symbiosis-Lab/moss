@@ -667,6 +667,12 @@ A picture alone in a `:::grid` cell is a figure whose caption is its alt text, a
 
 A picture that is all of a link, `[![Harbour from the east pier](harbour.jpg)](/harbour/)` or `[![[harbour.jpg|Harbour from the east pier]]](/harbour/)`, takes the bracket text, or the text after the pipe, as its alt text, never as a caption, with no trailing `|` needed. That text is the link's name for a screen reader, so a linked picture without it leaves the link unnamed, and the build notes it.
 
+A picture can name the one dark mode shows in its place: `![[window.png|dark:window-dark.png|The settings window]]`, the same word a hero's `dark=` is. The figure holds both pictures with one caption and one alt text, only the one the reader's theme picks is downloaded, and each keeps its own width and height, so draw the two in the same shape (the build warns when they differ). Feeds, newsletters, the sharing picture and the Markdown copy take the light one. With scripts off the page stays light. It works only in the `![[…]]` spelling, not in `![](…)`.
+
+A clip written `![[clip.mp4|loop]]` is its poster picture until it is near the window: moss's script then plays it, muted and looping, and pauses it when it is away, and a clip the reader paused with its button stays paused. Nothing of it is downloaded before then, and under reduced motion, or without scripts, it stays the poster. A hero's film is the exception: it is on screen when the page opens, so it starts at once.
+
+A video whose MP4 is under 2 MiB is sent whole: moss writes no adaptive ladder for it and no player script for it, since the ladder and the script would weigh more than the clip. A new ladder for a larger clip never keeps a rendition bigger than the MP4 itself: when fewer than two are smaller, the MP4 alone is sent, and moss remembers that, so it does not encode the ladder again on each run. A ladder an earlier build cached keeps its renditions.
+
 #### What moss makes of a picture
 
 moss warns and you lose enhancement (LQIP, WebP encode, thumbnails, dimensions) if you use raw HTML tags for media that moss owns.

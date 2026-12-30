@@ -1250,7 +1250,7 @@ fn dispatch_video_loop_alias_emits_ambient_set() {
     );
     match emit.output {
         EmitKind::Html(Embedded { html: s, .. }) => {
-            assert!(s.contains(" autoplay"), "missing autoplay, got: {}", s);
+            assert!(s.contains(" data-loop") && !s.contains("autoplay"), "a loop clip is written without autoplay, got: {}", s);
             assert!(s.contains(" muted"), "missing muted, got: {}", s);
             assert!(s.contains(" loop"), "missing loop, got: {}", s);
             assert!(
@@ -1284,8 +1284,8 @@ fn dispatch_video_loop_alias_case_insensitive() {
     match emit.output {
         EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(
-                s.contains(" autoplay"),
-                "missing autoplay on LOOP alias, got: {}",
+                s.contains(" data-loop") && !s.contains("autoplay"),
+                "a LOOP alias is written without autoplay, got: {}",
                 s
             );
             assert!(
@@ -1319,7 +1319,7 @@ fn dispatch_video_size_and_loop_alias_propagates_all() {
                 "missing height, got: {}",
                 s
             );
-            assert!(s.contains(" autoplay"), "missing autoplay, got: {}", s);
+            assert!(s.contains(" data-loop") && !s.contains("autoplay"), "a loop clip is written without autoplay, got: {}", s);
             assert!(s.contains(" data-loop"), "missing data-loop, got: {}", s);
             assert!(
                 !s.contains(" controls"),
@@ -1352,7 +1352,7 @@ fn dispatch_video_loop_first_then_size() {
                 "missing height, got: {}",
                 s
             );
-            assert!(s.contains(" autoplay"), "missing autoplay, got: {}", s);
+            assert!(s.contains(" data-loop") && !s.contains("autoplay"), "a loop clip is written without autoplay, got: {}", s);
         }
         other => panic!("expected Html, got: {:?}", other),
     }
@@ -1415,3 +1415,4 @@ fn dispatch_image_reads_a_size_only_from_the_end_of_the_whole_pothole() {
     let html = render_figure(&dispatch_img(Some("Org|align-left|120")));
     assert!(html.contains("width=\"120\"") && !html.contains("<figcaption"), "{html}");
 }
+

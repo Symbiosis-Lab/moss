@@ -39,6 +39,9 @@ pub struct ImageAttrs<'a> {
     /// The size the author wrote (`![Org|120](logo.svg)`), emitted as the
     /// `width`/`height` attributes in place of the intrinsic ones.
     pub pixels: Option<crate::media::Pixels>,
+    /// The href of the picture dark mode shows in place of this one. The image
+    /// is then written as a light/dark pair (see [`crate::render::image::theme_variant_attr`]).
+    pub dark: Option<&'a str>,
 }
 
 /// Per-node-type HTML emission hooks. All methods have default
@@ -1086,7 +1089,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
     /// `sizes=` is the synthesizer's decision; this hands it the `data-width`
     /// token, the grid cell scope ([`begin_grid_cells`]) and the typesetting.
     fn render_image(&self, out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
-        let ImageAttrs { title, display, percent, width, pixels } = attrs;
+        let ImageAttrs { title, display, percent, width, pixels, dark } = attrs;
         let assets = match self.assets {
             Some(a) => a,
             None => {
@@ -1101,36 +1104,47 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
         };
         // MarkdownInline (no figure wrap) for inline images; `Block::Figure`
         // handles the figure wrap for image-only paragraphs.
-        let ctx = crate::render::image::ImageContext::MarkdownInline;
         // The CommonMark title is the image's `title` attribute, before the
         // `style` fragment; neither is emitted when absent.
         let title_attr = title.map(|t| format!(r#"title="{}""#, crate::media::html_escape(t)));
         let cell_scope = self.grid_cell_sizes.borrow();
-        let opts = crate::render::image::ImageRenderOptions {
-            extra_attrs: title_attr.as_deref(),
-            display,
-            percent,
-            frames: if cell_scope.is_empty() { &[] } else { &[(crate::media::FrameKind::GridCell, None)] },
-            grid_cell_sizes: cell_scope.last().map(String::as_str),
-            data_width: width,
-            vertical: self.vertical,
-            // Body image: the one context that gets the default
-            // handscroll/hanging-scroll presentation for an extreme-aspect
-            // source. Hero/GalleryThumb/FolderCardCover route through their
-            // own `ImageContext` variants, never this method.
-            scroll_shape: true,
-            loading: if self.eager_image { Loading::Priority } else { Loading::Lazy },
-            pixels,
-            ..Default::default()
+        // Both pictures of a pair wait: an eager one is fetched even in the
+        // theme that hides it.
+        let loading = if self.eager_image && dark.is_none() { Loading::Priority } else { Loading::Lazy };
+        let one = |href: &str, alt: &str, extra: Option<&str>| {
+            let options = crate::render::image::ImageRenderOptions {
+                extra_attrs: extra,
+                display,
+                percent,
+                frames: if cell_scope.is_empty() { &[] } else { &[(crate::media::FrameKind::GridCell, None)] },
+                grid_cell_sizes: cell_scope.last().map(String::as_str),
+                data_width: width,
+                vertical: self.vertical,
+                // Body image: the one context that gets the default
+                // handscroll/hanging-scroll presentation for an extreme-aspect
+                // source. Hero/GalleryThumb/FolderCardCover route through their
+                // own `ImageContext` variants, never this method.
+                scroll_shape: true,
+                loading,
+                pixels,
+                ..Default::default()
+            };
+            crate::render::image::synthesize_image_html(href, alt, assets, crate::render::image::ImageContext::MarkdownInline, &options)
         };
-        let html = crate::render::image::synthesize_image_html(
-            &src.href,
-            alt,
-            assets,
-            ctx,
-            &opts,
-        );
-        out.push_str(&html);
+        let Some(dark) = dark else {
+            out.push_str(&one(&src.href, alt, title_attr.as_deref()));
+            return;
+        };
+        // One alt for the pair: the dark picture is the same picture.
+        let attrs_for = |variant: &str| {
+            let variant = crate::render::image::theme_variant_attr(variant);
+            match &title_attr {
+                Some(t) => format!("{t} {variant}"),
+                None => variant,
+            }
+        };
+        out.push_str(&one(&src.href, alt, Some(&attrs_for("light"))));
+        out.push_str(&one(dark, "", Some(&attrs_for("dark"))));
     }
 }
 
@@ -1150,7 +1164,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
 /// do not call this either.
 fn push_bare_img(out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
     // `width` only informs `sizes=` on a srcset ladder, which this shape cannot emit.
-    let ImageAttrs { title, display, percent, pixels, width: _ } = attrs;
+    let ImageAttrs { title, display, percent, pixels, width: _, dark: _ } = attrs;
     out.push_str(r#"<img src=""#);
     out.push_str(&escape_attr(&src.href));
     out.push('"');
@@ -2192,6 +2206,32 @@ mod tests {
         // that's a separate finding; the production wikilink dispatcher
         // carries title via TitleParams.
         assert!(out.contains("<picture") || out.contains("<img"), "got: {out}");
+    }
+
+    #[test]
+    fn a_picture_with_a_dark_twin_is_two_lazy_pictures_with_one_alt() {
+        let (light, dark) = ("shots/window.png", "shots/window-dark.png");
+        let mut snap = AssetSnapshot::new();
+        snap.dimensions.insert(PathBuf::from(light), (1200, 700));
+        snap.dimensions.insert(PathBuf::from(dark), (1200, 700));
+
+        // Even the page's opening picture waits: an eager one is fetched in
+        // the theme that hides it.
+        let hooks = DefaultHooks::with_snapshot(&snap).eager_image(true);
+        let mut out = String::new();
+        hooks.render_image(
+            &mut out,
+            &ResolvedUrl::new(light, UrlKind::Asset),
+            "The settings window",
+            ImageAttrs { dark: Some(dark), ..Default::default() },
+        );
+        assert_eq!(out.matches("<img").count(), 2, "got: {out}");
+        assert_eq!(out.matches(r#"data-hero-variant="light""#).count(), 1, "got: {out}");
+        assert_eq!(out.matches(r#"data-hero-variant="dark""#).count(), 1, "got: {out}");
+        assert_eq!(out.matches(r#"loading="lazy""#).count(), 2, "got: {out}");
+        assert!(!out.contains("fetchpriority"), "got: {out}");
+        assert_eq!(out.matches(r#"alt="The settings window""#).count(), 1, "got: {out}");
+        assert!(out.contains(r#"width="1200""#) && out.contains(r#"height="700""#), "each keeps its own size: {out}");
     }
 
     #[test]

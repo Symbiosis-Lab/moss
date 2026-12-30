@@ -369,6 +369,14 @@ fn end_paragraph(text: &mut String) {
     }
 }
 
+/// Remove the dark picture of a pair: nothing outside the page can switch
+/// themes, so a feed or a copy keeps the light one. True when it was removed.
+pub(crate) fn drop_dark_twin(el: &mut lol_html::html_content::Element) -> bool {
+    let dark = el.get_attribute("data-hero-variant").as_deref() == Some("dark");
+    if dark { el.remove(); }
+    dark
+}
+
 /// A link's address as a reader elsewhere can follow it.
 pub(crate) fn absolute(dest: &str, page_url: &str, site_url: &str) -> String {
     // An address with its own scheme (https, mailto, tel) is kept as the author wrote it.
