@@ -48,6 +48,7 @@ All notable changes to moss will be documented here.
 - An imported footer keeps its shape: menus and social links are one line of links instead of bulleted lists, and a Ghost sign-in import keeps the sign-up form, centred. A heading inside a `::: {center}` or classed block in `footer.md` no longer breaks the block apart.
 - On a phone, two ordinary 4:3 photos in a gallery or photo set share a row, and the last row fills the width, or is centred when it is a single portrait. Before, each took a row of its own and the last one stopped at about two thirds of the width.
 - In vertical writing, a folder's cards with covers, shown as a grid, stand up to three to a column, as in `:::grid 3`. Before, they were far too large. A folder embedded this way also has even space before and after it, where it used to touch the text that followed.
+- The note moss keeps in a site folder for coding agents names every place moss may be installed and how to get it. Before, it named only the Mac app and said there was no other way to install moss.
 
 ### New
 

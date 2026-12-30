@@ -65,10 +65,12 @@ Ask at most two questions, in one message, before the first preview. End as `mos
 
 ## The guide's commands
 
+If you ran this by full path, use it for every `moss`.
+
 - `moss guide`: this page
 - `moss guide "<heading>"`: one section, with the headings under it
 - `moss guide <topic>`: a topic's headings (`--full` for all of it)
 - `moss guide --find <word>`: the headings that hold a word
 - `moss guide --list`: the topics
 
-An answer never changes: if your tool cuts one short, read the rest where the tool saved it; don't run the command again.
+If your tool cuts an answer short, read the rest where it saved it; don't rerun.

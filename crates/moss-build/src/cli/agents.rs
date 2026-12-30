@@ -143,6 +143,7 @@ const ROOT_POINTER_TEXT: &str = "# moss site
 
 This folder is a moss site. Run `moss guide` before editing it.
 `moss describe --json` lists under `paths` where you may write; `.moss/AGENTS.md` holds this site's own conventions.
+If moss is not installed here, https://mosspub.com/start.md says how to get it.
 ";
 
 /// Write the root `AGENTS.md` pointer when the folder has none. Only

@@ -683,3 +683,18 @@ fn a_build_refreshes_the_agent_files_sync_wrote() {
         assert!(!after.contains("Older guidance."), "the managed file was not refreshed: {after}");
     }
 }
+
+/// The binding is the only help an agent gets when its shell has no `moss`, so
+/// it names the folder each installer in `site/` writes to unless told otherwise.
+#[test]
+fn the_binding_names_where_each_installer_puts_moss() {
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site");
+    for (installer, default, place) in [
+        ("install.sh", "$HOME/.local/bin", "`~/.local/bin/moss`"),
+        ("install.ps1", r"$env:LOCALAPPDATA 'Programs\moss'", r"`%LOCALAPPDATA%\Programs\moss\moss.exe`"),
+    ] {
+        let script = std::fs::read_to_string(site.join(installer)).unwrap();
+        assert!(script.contains(default), "{installer} no longer installs to {default}");
+        assert!(CLI_BINDING.contains(place), "{place} is missing from {CLI_BINDING}");
+    }
+}

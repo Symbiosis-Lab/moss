@@ -30,7 +30,7 @@ Ask first, in one message: what the site is for and who it is by, and what they 
 3. `moss build <folder>` — auto-creates `.moss/` on first run. No init step.
    No wizard. After this first build, run `moss agents init` in the folder, so
    the next agent that opens it finds moss.
-4. `moss preview <folder>` — opens the live preview in moss desktop for you to watch. An agent has no display: use `moss build --serve` instead (`moss guide "Build and check"`).
+4. `moss build <folder> --serve` — keeps running and serves a live preview: give the person the address it prints as a link (`moss guide "Build and check"`). `moss preview` opens a window in the moss app, which the person may not have.
 5. Decide how the site should look before writing any CSS: `moss guide design`.
 6. For every kind of page the owner will keep adding (an event, a news item, a work), add a template in `.moss/templates/` that names its folder, so a new page lands in the right place and shows in every listing without another file being edited: `moss guide authoring "Templates"`.
 
