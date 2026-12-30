@@ -11,6 +11,8 @@ builds_on: ["[[So funktioniert moss]]"]
 
 Im Terminal oder mit einem Skript kannst du deine Website ansehen, erstellen und veröffentlichen. Führe die Befehle im Ordner deiner Website aus.
 
+Den Befehl `moss` installierst du unter macOS oder Linux mit `curl -fsSL https://mosspub.com/install.sh | sh`, unter Windows in der PowerShell mit `irm https://mosspub.com/install.ps1 | iex`. Öffne danach ein neues Terminal.
+
 | Aufgabe | Befehl |
 |---|---|
 | Vorschau beim Bearbeiten | `moss build . --serve` |

@@ -167,12 +167,12 @@ fn detected(project: &Path, home: Option<&Path>) -> (bool, bool) {
 /// The guidance says `moss describe --json` and `moss build` some two dozen
 /// times, as bare words, and moss is often not on `PATH` (an agent launched
 /// from Finder inherits launchd's environment, not the user's shell), so it
-/// names the app's own copy too. Every computer writes the same text: these
-/// files sit in a folder that is often synced, and a path true on one computer
-/// only would be rewritten by each computer that builds the folder, for as
-/// long as it syncs.
+/// names where the installers and the apps put it too. Every computer writes
+/// the same text: these files sit in a folder that is often synced, and a path
+/// true on one computer only would be rewritten by each computer that builds
+/// the folder, for as long as it syncs.
 const CLI_BINDING: &str = "\
-> Run moss as `moss`, or where your shell does not find it, as `/Applications/moss.app/Contents/MacOS/moss` on a Mac.
+> Run moss as `moss`. Where your shell does not find it, use the first of these that exists, here and wherever the guide says `moss`: `~/.local/bin/moss`, `/Applications/moss.app/Contents/MacOS/moss` (Mac), `%LOCALAPPDATA%\\Programs\\moss\\moss.exe` or `%LOCALAPPDATA%\\moss\\moss.com` (Windows).
 ";
 
 /// `content` without its stamp line and the quoted lines that follow it, which
@@ -302,12 +302,9 @@ fn is_inside(root: &Path, path: &Path) -> bool {
 /// Keep what moss writes here out of the author's commits, by adding `pattern`
 /// to a `.gitignore` inside `dir`.
 ///
-/// Everything moss writes is machine-local: each entry point interpolates the
-/// absolute path of the binary that wrote it ([`cli_binding`]), so committing
-/// one commits a path that exists on exactly one machine, and a second checkout
-/// gets guidance pointing at a moss that was never there. Un-ignored, `git
-/// status` also shows untracked files nobody created, which `git add -A`
-/// sweeps straight in.
+/// moss rewrites these files itself, so they do not belong in a commit.
+/// Un-ignored, `git status` shows untracked files nobody created, which
+/// `git add -A` sweeps straight in.
 ///
 /// moss never touches the project's root `.gitignore` — a folder of markdown
 /// may not even be a repo, and if it is, that file is the author's. It writes

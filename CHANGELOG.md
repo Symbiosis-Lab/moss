@@ -6,6 +6,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- The note moss keeps in a site folder for coding agents names every place moss may be installed and how to get it. Before, it named only the Mac app and said there was no other way to install moss.
 - A change no page shows can be published by itself: who may subscribe, the reply-to address, a form or comment setting, a picture replaced under the same name. Before, moss showed a check mark and Publish did nothing, so a site switched to invite-only stayed open to new sign-ups.
 - An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
 - The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.

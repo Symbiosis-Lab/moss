@@ -10,6 +10,8 @@ builds_on: ["[[How moss works]]"]
 
 You can preview, build and publish a site from a terminal or a script. Run these commands in your site folder.
 
+To install the `moss` command on macOS or Linux, run `curl -fsSL https://mosspub.com/install.sh | sh`. On Windows, run `irm https://mosspub.com/install.ps1 | iex` in PowerShell. Then open a new terminal.
+
 | Task | Command |
 |---|---|
 | Preview the site as you edit | `moss build . --serve` |

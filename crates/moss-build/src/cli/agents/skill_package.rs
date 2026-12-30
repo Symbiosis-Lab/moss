@@ -290,11 +290,8 @@ pub(in crate::cli) fn unnumbered(name: &str) -> &str {
 /// a file moss declines to refresh is frozen for good and says so to nobody.
 ///
 /// So the copy is gone and what remains names its source. The cost is real and
-/// deliberate: on a machine where the interpolated path no longer resolves,
-/// this file teaches nothing, where a stale copy would still have taught
-/// something mostly-right. [`super::sync::cli_binding`] is what keeps that
-/// narrow — it prints the absolute path of the binary that wrote the file, and
-/// tells the reader what to try when the path has moved.
+/// deliberate: on a machine without moss this file teaches nothing but where
+/// to get it ([`NO_BINARY`]).
 pub fn render_pointer() -> String {
     let mut out = String::from(
         "# Working in moss\n\n\
@@ -320,42 +317,16 @@ pub fn render_pointer() -> String {
     out
 }
 
-/// What to do when the interpolated path does not resolve.
+/// What to do on a computer without moss.
 ///
-/// The cost of pointing rather than copying: this folder can be opened on a
-/// machine where moss is not installed — synced from another Mac, cloned from a
-/// repo, handed to a collaborator — and then every command above fails. A copy
-/// would still have taught something. So the file has to close its own loop and
-/// say where moss comes from, or the reader is stuck with a path and no way to
-/// act on it.
-///
-/// The link below deliberately names the repository this crate lives in
-/// today, set ahead of the rename that made it official so it needed no
-/// follow-up update once the rename landed.
+/// The cost of pointing rather than copying: this folder can be opened where
+/// moss is not installed (synced from another computer, cloned from a repo,
+/// handed to a collaborator), and then every command above fails. So the file
+/// has to say where moss comes from.
 const NO_BINARY: &str = "\
-## If that path does not resolve
+## If you cannot find moss
 
-moss is not installed on this machine, or has moved. Both commands above live in
-the moss binary, so install it and re-run them:
-
-- **Download:** <https://github.com/Symbiosis-Lab/moss/releases/latest>
-  — the macOS `.dmg`. Open it and drag moss to Applications.
-- **The CLI is the same binary**, inside the app bundle. After installing:
-
-  ```
-  /Applications/moss.app/Contents/MacOS/moss guide
-  ```
-
-  There is no separate CLI package and no `npm`/`brew` install. moss is usually
-  not on `PATH` — use the absolute path above, or the one at the top of this
-  file if it still exists.
-- **Nothing else is needed to read a site.** `guide` and `describe` answer from
-  the binary alone — no account, no network, no config. `build` needs no account
-  or config either, but it is not strictly offline: a page with a link-preview
-  card fetches that link's metadata (cached, so it is a once-per-link cost), and
-  converting a video can pull down an encoder. Offline, the build still finishes
-  — you pay a timeout and get a card without its title, or a video left
-  unconverted.
+It is probably not installed on this computer. Follow https://mosspub.com/start.md to install it.
 
 Until then, this folder is still plain markdown: the `.md` files are the
 content and `.moss/` is moss's own state. Nothing here requires moss to *read*.
@@ -606,12 +577,8 @@ pub(in crate::cli) mod tests {
     fn the_pointer_says_where_to_get_moss() {
         let p = render_pointer();
         assert!(
-            p.contains("moss/releases/latest"),
-            "the pointer never says where to download moss"
-        );
-        assert!(
-            p.contains("/Applications/moss.app/Contents/MacOS/moss"),
-            "the pointer never says where the CLI lives once installed"
+            p.contains("https://mosspub.com/start.md"),
+            "the pointer never says how to get moss"
         );
     }
 
@@ -802,7 +769,7 @@ More prose, still no tokens.\n";
         assert!(mdc.contains(skill_description()), "the discovery trigger is missing");
         assert!(mdc.contains("moss guide"), "Cursor is told nothing it can run");
         assert!(
-            mdc.contains("moss/releases/latest"),
+            mdc.contains("https://mosspub.com/start.md"),
             "Cursor's copy must close its own loop too"
         );
         // SKILL.md's own YAML must not appear a second time inside the body —
