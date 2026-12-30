@@ -50,36 +50,6 @@ pub fn patch_master(master: &str, rungs: &[VideoRung], rates: impl Fn(&str) -> O
     out
 }
 
-/// The master playlist naming only rungs `v0` to `v{kept-1}`: the variants of
-/// the others go, and so do the audio renditions no remaining variant plays.
-pub(super) fn keep_first_rungs(master: &str, kept: usize) -> String {
-    let dropped = |uri: &str| {
-        uri.strip_prefix('v')
-            .and_then(|r| r.strip_suffix(".m3u8"))
-            .and_then(|n| n.parse::<usize>().ok())
-            .is_some_and(|n| n >= kept)
-    };
-    let mut lines: Vec<&str> = Vec::new();
-    let mut input = master.lines().peekable();
-    while let Some(line) = input.next() {
-        if line.starts_with("#EXT-X-STREAM-INF") && input.peek().is_some_and(|uri| dropped(uri.trim())) {
-            input.next();
-        } else {
-            lines.push(line);
-        }
-    }
-    let played: Vec<&str> = lines.iter().filter(|l| l.starts_with("#EXT-X-STREAM-INF")).filter_map(|l| attr(l, "AUDIO")).collect();
-    let mut out = String::new();
-    for line in lines {
-        if line.starts_with("#EXT-X-MEDIA") && attr(line, "GROUP-ID").is_some_and(|g| !played.contains(&g)) {
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    out
-}
-
 /// One variant line, its figures measured (or as declared) plus its audio.
 /// A line with no readable `BANDWIDTH` is left as it is.
 fn declare_variant(line: &str, uri: &str, rungs: &[VideoRung], rates: &impl Fn(&str) -> Option<(u64, u64)>) -> String {

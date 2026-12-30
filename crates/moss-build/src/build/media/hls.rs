@@ -511,9 +511,6 @@ pub(crate) fn produce_ladder(
     let (members, oids, params) = if let Some(hit) = cached_ladder(transforms, source_oid, config) {
         hit
     } else {
-        if no_ladder_recorded(transforms, source_oid, config, served_mp4_bytes) {
-            return Ok(None);
-        }
         let probe = ffmpeg.probe_source(source_file)?;
         let width_rungs = video_ladder_rungs(probe.display());
         let rungs = effective_rungs(&probe, config);
@@ -538,6 +535,7 @@ pub(crate) fn produce_ladder(
         // silent source's encode never writes. The scratch directory can
         // be named anything, because nothing inside the ladder refers to
         // the directory it sits in.
+        let members = ladder_members(&rungs, probe.has_audio);
         let scratch = temp_dir.join(format!("hls-{}", uuid::Uuid::new_v4()));
         let result = encode_ladder(
             Path::new(ffmpeg.bin_path()),
@@ -550,61 +548,17 @@ pub(crate) fn produce_ladder(
             registry,
             cancel_flag,
         );
-        // Only now are the rungs' real sizes known. Rungs larger than the file
-        // the page already serves are dropped, and what is left is cached, so
-        // the next build neither re-encodes nor offers them.
-        let kept = result.and_then(|_written| keep_rungs_within(&scratch, &rungs, probe.has_audio, served_mp4_bytes));
-        let stored: Result<Option<(Vec<String>, Vec<String>, serde_json::Value)>, String> = kept.and_then(|n| {
-            if n < 2 {
-                return Ok(None);
-            }
-            let rungs = &rungs[..n];
-            let members = ladder_members(rungs, probe.has_audio);
-            let oids = members
+        let stored: Result<Vec<String>, String> = result.and_then(|_written| {
+            members
                 .iter()
                 .map(|name| objects.store_file(&scratch.join(name)))
-                .collect::<Result<Vec<String>, String>>()?;
-            Ok(Some((members, oids, ladder_params(config, rungs, &probe))))
+                .collect()
         });
         // allow:unlink ladder scratch this call created under cache/tmp
         let _ = crate::build::io_utils::remove_output_dir_all(&scratch);
-        match stored? {
-            Some(ladder) => ladder,
-            None => {
-                log::info!(
-                    "HLS ladder for {}: fewer than two rungs are smaller than the {} byte file the page serves; none written",
-                    source_file.display(),
-                    served_mp4_bytes,
-                );
-                return Ok(None);
-            }
-        }
+        (members, stored?, ladder_params(config, &rungs, &probe))
     };
     Ok(Some(link_members(objects, ladder_dir, &members, oids, &params)?))
-}
-
-/// How many of `rungs`, from the lowest, a just-encoded ladder in `dir` keeps:
-/// those whose video and audio bytes together do not exceed `served_mp4_bytes`,
-/// stopping at the first that does (a rung above it only grows). The master
-/// playlist is rewritten to name only the kept rungs, so the files of the
-/// others are never stored or linked.
-fn keep_rungs_within(dir: &Path, rungs: &[VideoRung], has_audio: bool, served_mp4_bytes: u64) -> Result<usize, String> {
-    let len = |name: String| std::fs::metadata(dir.join(name)).map(|m| m.len()).map_err(|e| e.to_string());
-    let mut kept = 0;
-    for (i, rung) in rungs.iter().enumerate() {
-        let audio = if has_audio { len(format!("{}.m4s", rung.audio_group().as_str()))? } else { 0 };
-        if len(format!("v{i}.m4s"))? + audio > served_mp4_bytes {
-            break;
-        }
-        kept = i + 1;
-    }
-    if kept >= 2 && kept < rungs.len() {
-        let path = dir.join(HLS_MASTER_NAME);
-        let master = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        // allow:raw_write ffmpeg scratch directory, not .moss/build.nosync/
-        std::fs::write(&path, master::keep_first_rungs(&master, kept)).map_err(|e| e.to_string())?;
-    }
-    Ok(kept)
 }
 
 /// Link every member of a resolved ladder (cache hit or fresh encode alike)
@@ -747,7 +701,6 @@ pub(crate) fn produce_and_record_ladder(
     )?
     else {
         clear_stale_ladder(transforms, source_oid, source_file);
-        record_no_ladder(transforms, source_oid, source_file, config, served_mp4_bytes);
         return Ok(Vec::new());
     };
     let bare = entries
@@ -782,48 +735,8 @@ pub(crate) fn record_ladder(
     entries: impl IntoIterator<Item = (String, TransformEntry)>,
 ) {
     crate::build::media::video::mutate_transform_record(transforms, source_oid, source_file, |record| {
-        record.transforms.retain(|k, _| !k.starts_with(HLS_TRANSFORM_PREFIX) && k != NO_LADDER_KEY);
+        record.transforms.retain(|k, _| !k.starts_with(HLS_TRANSFORM_PREFIX));
         record.transforms.extend(entries);
-    });
-}
-
-/// The record key holding the answer "no ladder", so a clip whose ladder keeps
-/// fewer than two rungs is not encoded again by every new run. It sits outside
-/// `video/hls/`, so [`clear_stale_ladder`] leaves it and the rung census
-/// ([`cache::record_rung_count`]) never counts it.
-const NO_LADDER_KEY: &str = "video/no-ladder";
-
-/// What the "no ladder" answer depends on: the ladder's recipe and table, the
-/// per-file budget, and the size of the MP4 the page serves.
-fn no_ladder_params(config: &VideoCompressionConfig, served_mp4_bytes: u64) -> serde_json::Value {
-    serde_json::json!({
-        "preset": config.preset,
-        "format": cache::LADDER_FORMAT,
-        "ladder": moss_core::asset_paths::video_ladder_fingerprint(),
-        "max_file_mb": config.hls_max_file_mb,
-        "served_bytes": served_mp4_bytes,
-    })
-}
-
-fn no_ladder_recorded(transforms: &TransformCache, source_oid: &str, config: &VideoCompressionConfig, served_mp4_bytes: u64) -> bool {
-    transforms
-        .get_with(source_oid, crate::build::cache::RecordMode::Request)
-        .and_then(|record| record.transforms.get(NO_LADDER_KEY).map(|e| e.params == no_ladder_params(config, served_mp4_bytes)))
-        .unwrap_or(false)
-}
-
-/// Remember that this source, at this served size, has no ladder. A clip under
-/// the byte limit is not recorded: asking is free.
-fn record_no_ladder(transforms: &TransformCache, source_oid: &str, source_file: &Path, config: &VideoCompressionConfig, served_mp4_bytes: u64) {
-    if !moss_core::asset_paths::video_ladder_owed(served_mp4_bytes) || no_ladder_recorded(transforms, source_oid, config, served_mp4_bytes) {
-        return;
-    }
-    let params = no_ladder_params(config, served_mp4_bytes);
-    // The record's entries each name a blob, so the answer is stored as one.
-    let Ok(oid) = transforms.objects().store_bytes(params.to_string().as_bytes()) else { return };
-    let size = params.to_string().len() as u64;
-    crate::build::media::video::mutate_transform_record(transforms, source_oid, source_file, |record| {
-        record.transforms.insert(NO_LADDER_KEY.to_string(), TransformEntry { validation: None, oid, size, params });
     });
 }
 

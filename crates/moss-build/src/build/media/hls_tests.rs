@@ -1495,11 +1495,10 @@ fn a_clip_under_the_byte_limit_gets_no_ladder() {
     assert!(!dir.path().join("staging").join("small.hls").exists(), "nothing was written");
 }
 
-/// A clip just over the limit whose top rungs encode larger than the file the
-/// page serves gets a ladder without them, and the next build reads that
-/// ladder back instead of encoding again.
+/// The ladder is played instead of the web file, so a rung that encodes larger
+/// than that file stays: without it the best picture is never reached.
 #[test]
-fn a_ladder_drops_the_rungs_larger_than_the_served_file() {
+fn a_ladder_keeps_a_rung_larger_than_the_web_file() {
     let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("noisy.mp4");
@@ -1523,60 +1522,13 @@ fn a_ladder_drops_the_rungs_larger_than_the_served_file() {
 
     let transforms = TransformCache::new(dir.path().join("transforms"), ObjectStore::new(dir.path().join("objects")));
     let ladder_dir = dir.path().join("staging").join("noisy.hls");
-    let run = |ffmpeg: &FFmpegManager| {
-        produce_ladder(ffmpeg, &source, "oid-noisy", served, &ladder_dir, dir.path(), &transforms, &config, None, None, None)
-    };
-    let first = run(&ffmpeg).expect("produce_ladder").expect("the small rungs still make a ladder");
-    let names: Vec<&str> = first.iter().map(|(n, _)| n.as_str()).collect();
-    let rungs_written = names.iter().filter(|n| n.ends_with(".m3u8") && n.rsplit('/').next().unwrap().starts_with('v')).count();
-    assert!(rungs_written >= 2 && rungs_written < full, "kept {rungs_written} of {full} rungs");
+    let files = produce_and_record_ladder(&ffmpeg, &source, "oid-noisy", served, &ladder_dir, dir.path(), &transforms, &config, None, None, None)
+        .expect("produce_ladder");
+    let top = format!("v{}", full - 1);
+    let bytes = std::fs::metadata(ladder_dir.join(format!("{top}.m4s"))).expect("the top rung").len();
+    assert!(bytes > served, "the fixture's top rung outweighs the web file");
+    assert!(files.iter().any(|(n, _)| *n == format!("{top}.m3u8")), "the top rung is recorded");
     let master = std::fs::read_to_string(ladder_dir.join("master.m3u8")).unwrap();
-    assert_eq!(master.matches("#EXT-X-STREAM-INF").count(), rungs_written, "the master names only the kept rungs:\n{master}");
-    for (n, _) in &first {
-        let bytes = std::fs::metadata(ladder_dir.join(n.rsplit('/').next().unwrap())).unwrap().len();
-        assert!(bytes <= served, "{n} is {bytes} bytes, more than the served file");
-    }
-
-    let mut record = TransformRecord { source_oid: "oid-noisy".into(), source_size: 0, transforms: std::collections::HashMap::new() };
-    record.transforms.extend(first.iter().cloned());
-    transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
-
-    // A second build reads the kept ladder back: an encoder that cannot run proves it.
-    let again = run(&FFmpegManager::from_bin_path("no-such-ffmpeg".to_string())).expect("cached").expect("cached ladder");
-    assert_eq!(again.len(), first.len(), "the cache kept the pruned ladder");
-}
-
-/// A long clip of noise: the served file is over the byte limit, but only the
-/// lowest rung is smaller than it, so the ladder ends with fewer than two rungs
-/// and none is written. The answer is remembered, so the next run on the
-/// unchanged folder neither probes nor encodes (an encoder that cannot run
-/// proves it).
-#[test]
-fn a_clip_whose_ladder_keeps_one_rung_is_not_encoded_again() {
-    let Some(bin) = ffmpeg_or_skip() else { return };
-    let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("long.mp4");
-    let made = std::process::Command::new(&bin)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-        .arg("color=c=black:s=640x360:r=15:d=150,geq=lum='random(1)*255':cb=128:cr=128")
-        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p"])
-        .arg(&source)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !made {
-        crate::skipped::skipped("ffmpeg could not synthesise a source");
-        return;
-    }
-    let served = moss_core::asset_paths::VIDEO_LADDER_MIN_BYTES + 1024;
-    let config = VideoCompressionConfig::default();
-    let transforms = TransformCache::new(dir.path().join("transforms"), ObjectStore::new(dir.path().join("objects")));
-    let ladder_dir = dir.path().join("staging").join("long.hls");
-    let run = |ffmpeg: &FFmpegManager| {
-        crate::build::media::hls::produce_and_record_ladder(ffmpeg, &source, "oid-long", served, &ladder_dir, dir.path(), &transforms, &config, None, None, None)
-    };
-    let first = run(&FFmpegManager::from_bin_path(bin)).expect("the first run");
-    assert!(first.is_empty(), "fewer than two rungs fit, so no ladder: {first:?}");
-
-    let again = run(&FFmpegManager::from_bin_path("no-such-ffmpeg".to_string())).expect("the answer is remembered, so no encoder is asked");
-    assert!(again.is_empty(), "still no ladder: {again:?}");
+    assert_eq!(master.matches("#EXT-X-STREAM-INF").count(), full, "the master offers every rung:\n{master}");
+    assert!(master.contains(&format!("{top}.m3u8")), "the master names the top rung:\n{master}");
 }

@@ -671,7 +671,7 @@ A picture can name the one dark mode shows in its place: `![[window.png|dark:win
 
 A clip written `![[clip.mp4|loop]]` is its poster picture until it is near the window: moss's script then plays it, muted and looping, and pauses it when it is away, and a clip the reader paused with its button stays paused. Nothing of it is downloaded before then, and under reduced motion, or without scripts, it stays the poster. A hero's film is the exception: it is on screen when the page opens, so it starts at once.
 
-A video whose MP4 is under 2 MiB is sent whole: moss writes no adaptive ladder for it and no player script for it, since the ladder and the script would weigh more than the clip. A new ladder for a larger clip never keeps a rendition bigger than the MP4 itself: when fewer than two are smaller, the MP4 alone is sent, and moss remembers that, so it does not encode the ladder again on each run. A ladder an earlier build cached keeps its renditions.
+A video whose MP4 is under 2 MiB is sent whole: moss writes no adaptive ladder for it and no player script for it, since the ladder and the script would weigh more than the clip. A larger video keeps its whole ladder, up to its best picture.
 
 #### What moss makes of a picture
 
