@@ -4,7 +4,7 @@
 // (the button becomes a circle with a check, the message
 // takes the field's row), error (server refusal and a failed connection, which
 // is how a refusal without CORS headers reaches the page), and the host's bot
-// check (passed, failed and closed). Every request is mocked; no subscriber is
+// check (passed, failed and closed; and begun early, when the field takes focus). Every request is mocked; no subscriber is
 // created. In Chromium and WebKit, with reduced motion, plus one pass with
 // motion on, where the spinner must actually turn.
 //   node scripts/check-landing-subscription.mjs [url-or-build-dir] [--shots <dir>]
@@ -44,7 +44,7 @@ const COPY = Object.fromEntries(['en', 'de', 'zh-hans', 'zh-hant'].map((lang) =>
 /** One page with the network mocked; `next` sets how the next subscribe request is answered. */
 async function openForm(browser, locale, { reducedMotion = 'reduce', width = 1280, colorScheme = 'dark' } = {}) {
   const page = await browser.newPage({ reducedMotion, colorScheme, viewport: { width, height: width < 600 ? 844 : 900 } });
-  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false };
+  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false, early: [], earlySays: [], earlyMs: 0, strict: false, cleared: false };
   await page.route('https://api.mosspub.com/**', async (route) => {
     const url = new URL(route.request().url());
     if (/\/beacon$/.test(url.pathname)) {
@@ -57,17 +57,29 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
       mock.reports.push(route.request().postData() || '');
       return route.fulfill({ status: 204 });
     }
+    // The check begun early: says what a test asks for, and a pass clears the visitor's next send.
+    if (url.pathname === '/captcha/watch/') {
+      mock.early.push(url.search);
+      const says = JSON.stringify(mock.earlySays);
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><script>setTimeout(async () => { for (const s of ${says}) { if (s === 'passed') await fetch('./verify', { method: 'POST' }); parent.postMessage({ moss_captcha: s }, '*'); } }, ${mock.earlyMs})</script>` });
+    }
+    if (url.pathname === '/captcha/watch/verify') {
+      mock.cleared = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"is_pass":true}' });
+    }
     if (url.pathname === '/captcha/') {
+      mock.cleared = true;
       mock.checks.push(url.search);
       const report = `<script>parent.postMessage({moss_captcha:"${mock.holdCaptcha ? 'interactive' : mock.verdict}"},"*")</script>`;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><body style="margin:0;font:14px system-ui">Verifying…${report}</body>` });
     }
     if (url.pathname.endsWith('/subscribe/confirm')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"subscribed":true}' });
     mock.calls.push({ url: route.request().url(), body: JSON.parse(route.request().postData() || '{}') });
-    if (mock.challenge) {
+    if (mock.challenge || (mock.strict && !mock.cleared)) {
       mock.challenge = false;
       return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ need_captcha: true, captcha_url: CAPTCHA }) });
     }
+    mock.cleared = false;
     if (mock.held) await mock.held;
     if (mock.answer === 'offline') return route.abort('failed');
     return route.fulfill({ status: mock.answer.status, contentType: 'application/json', body: JSON.stringify(mock.answer.body) });
@@ -317,6 +329,28 @@ try {
           await page.close();
         }
         console.log(engine.name(), place.name, 'success circle and error icon round and one line across, one focus treatment, field and button one height, at 390 and 1280 in light and dark: PASS');
+
+        // The check begins when the field takes focus, once a page, out of sight and out of reach. A pass
+        // spares the press its own check; unfinished, failed or silent, the press asks as before. Always one sign-up.
+        for (const [how, earlySays, earlyMs, posts, checks] of [
+          ['passed', ['passed'], 0, 1, 0], ['still working', ['passed'], 60000, 2, 1], ['wants a tick', ['interactive', 'cancelled'], 0, 2, 1], ['failed', ['failed'], 0, 2, 1],
+        ]) {
+          const { page, mock } = await openForm(browser, '');
+          Object.assign(mock, { strict: true, earlySays, earlyMs });
+          if (mock.early.length) fail(`${engine.name()}: the bot check began before the reader entered the field`);
+          await page.evaluate(() => { window.__heard = []; addEventListener('message', (e) => { if (e.data?.moss_captcha) __heard.push(e.data.moss_captcha); }); });
+          for (const email of [...PLACES.map((p) => p.email), place.email]) await page.evaluate((s) => document.querySelector(s).dispatchEvent(new FocusEvent('focusin', { bubbles: true })), email);
+          if (earlyMs) await page.waitForSelector('iframe[src*="/captcha/watch/"]', { state: 'attached' });
+          else await page.waitForFunction((n) => __heard.length === n, earlySays.length, { timeout: 10000 });
+          const frames = await page.evaluate(() => [...document.querySelectorAll('iframe[src*="/captcha/watch/"]')].map((f) => [getComputedStyle(f).visibility, f.getAttribute('aria-hidden'), f.tabIndex]));
+          if (JSON.stringify(frames) !== '[["hidden","true",-1]]') fail(`${engine.name()}: the early check's frame is not one hidden frame: ${JSON.stringify(frames)}`);
+          if ((await look(page)).state !== 'idle' || await page.locator('dialog[open]').count()) fail(`${engine.name()}: an early check that ${how} shows on the page`);
+          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+          await waitState(page, 'success');
+          if (mock.calls.length !== posts || mock.checks.length !== checks || mock.early.length !== 1) fail(`${engine.name()}: early check ${how}: ${mock.calls.length} posts, ${mock.checks.length} checks at the press, ${mock.early.length} early`);
+          await page.close();
+        }
+        console.log(engine.name(), place.name, 'the bot check begins at the field, once and unseen; a pass saves the press its own, anything else leaves it as before: PASS');
 
         // motion on: the spinner turns, and the circle draws its check
         const { page, mock } = await openForm(browser, '', { reducedMotion: 'no-preference' });
