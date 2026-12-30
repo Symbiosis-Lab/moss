@@ -3139,7 +3139,8 @@ fn test_css_vertical_grid_card_layout_is_site_css() {
     // Same rule as the list card below, for the shelf: a `:::grid N` under
     // vertical typesetting is site.css's grid, rotated. The track count, the
     // gaps, the stack and the card's size all come from
-    // `grid-template-columns` on the INLINE axis; vertical.css sizes nothing.
+    // `grid-template-columns` on the INLINE axis; vertical.css sizes no card,
+    // only the track's minimum.
     // The measure-and-plate geometry that lived here for one day on
     // 2026-09-11 — a 13em card along the scroll, a plate 0.75 of it, a
     // `display: none` on the coverless card — is what this forbids coming
