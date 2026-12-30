@@ -1504,6 +1504,8 @@ async fn test_404_returns_html_with_bridge_script() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_moss_health_endpoint_returns_marker() {
+    // Other tests in this process seed the version too, and the first seed wins.
+    crate::system::seed_app_version(crate::vault::config::MEMBERS_MOSS);
     // Verify the /__moss_health/ endpoint returns the moss-specific marker.
     // This is what `verify_server_ready` checks to distinguish a moss
     // server from a foreign dev server (eleventy, vite, jekyll, ...).
@@ -1546,8 +1548,8 @@ async fn test_moss_health_endpoint_returns_marker() {
         body
     );
     assert!(
-        body.contains(env!("CARGO_PKG_VERSION")),
-        "Health body should include CARGO_PKG_VERSION, got: {}",
+        body.contains(crate::system::app_version()),
+        "Health body should include the running version, got: {}",
         body
     );
 

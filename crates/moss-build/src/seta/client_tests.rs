@@ -579,6 +579,8 @@ fn test_client_is_send_and_sync() {
 /// a reverted `.user_agent(..)` line fails here, not in production.
 #[tokio::test]
 async fn test_shared_client_sends_moss_user_agent() {
+    // Other tests in this process seed the version too, and the first seed wins.
+    crate::system::seed_app_version(crate::vault::config::MEMBERS_MOSS);
     let server = StandIn::json(200, r#"{"success":true}"#).await;
     MossSetaClient::with_url(&server.url())
         .request_auth("ua@example.com", "pk", "sid", None, &SignInFolder::default())
@@ -596,7 +598,7 @@ async fn test_shared_client_sends_moss_user_agent() {
     // "shared and wrong" without a test noticing.
     assert_eq!(
         crate::system::user_agent(),
-        format!("moss/{} (+https://mosspub.com)", env!("CARGO_PKG_VERSION")),
+        format!("moss/{} (+https://mosspub.com)", crate::system::app_version()),
         "User-Agent must identify moss and its version"
     );
 }

@@ -718,6 +718,8 @@ fn a_file_that_closes_is_named_until_a_publish_has_closed_it() {
 }
 
 /// What a page in the cloud uses is not known, so its files are not decided.
+/// Only a Mac leaves a `.name.icloud` file in a page's place.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_members_page_still_in_the_cloud_stops_the_publish() {
     let site = page_rule_site("subscribers", "[a](plan.pdf)", &[], &["plan.pdf"]);
