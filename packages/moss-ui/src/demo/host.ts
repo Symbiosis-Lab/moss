@@ -22,7 +22,8 @@ const { vault, defaultOpenRel } = seed
 (window as unknown as { __MOSS_LOCALE__: string }).__MOSS_LOCALE__ = lang;
 // The editor opens the page its address names, and the preview renders the page it names.
 const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ ...(seed && { seed: 'parent' }), lang, source })}`);
-openAt(defaultOpenRel);
+// `?file=` opens another page of the project than its own first one: the landing's home page.
+openAt(params.get('file') ?? defaultOpenRel);
 // The address follows the open page, however it opened (the files, a link, the new-page button):
 // the editor says so once a page has loaded. One that moves when it becomes a folder (Create page
 // from `[[`) follows after the command's own change. The preview is told again.
@@ -35,6 +36,14 @@ const follow = (path: string) => {
 };
 bus.on<{ path: string }>('editor:file-ready', ({ path }) => follow(path));
 document.addEventListener('editor:file-renamed', (e) => follow((e as CustomEvent<{ newPath: string }>).detail.newPath));
+
+// `?measure=` narrows the text column (the landing's frame).
+const measure = Number(params.get('measure'));
+if (Number.isFinite(measure) && measure > 0) {
+  const style = document.createElement('style');
+  style.textContent = `#moss-editor-root{--moss-editor-measure:${measure}px}`;
+  document.head.append(style);
+}
 
 // A focus inside the frame must not scroll the docs page around it.
 const focus = HTMLElement.prototype.focus;
@@ -49,7 +58,8 @@ Object.assign(window, { __mossDemoFolder: {
     engineEvents.emit('moss-event', { kind: 'SitePromoted', payload: { generation_id } } satisfies MossEvent);
   },
 } });
-const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
+// A page opened by `?file=` is one the landing types from empty, so nobody has commented on it yet.
+const comments = demoComments(params.has('file') ? '' : `${vault.root}/${vault.rootName}.md`, lang);
 const call = demoTransport(vault, comments, seed?.urlOf);
 
 // The editor in the docs' window follows the app: its scroll goes to the window around it, which

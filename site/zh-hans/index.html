@@ -559,10 +559,10 @@
         { kind: 'removed', title: '草稿', path: '/文/草稿/' },
       ];
       if (window.__LANG === 'zh') {
-        ed.src = 'home/ui/editor.html?measure=400&root=' + encodeURIComponent('八大山人') + '&file=' + encodeURIComponent('八大山人.md') + '&date=1659-12-01&home=1';
+        ed.src = 'home/ui/app-editor.html?measure=400&lang=' + window.__LANDING_LOCALE.toLowerCase() + '&file=' + encodeURIComponent('八大山人.md');
         sh.src = 'home/ui/shell.html?preview=' + encodeURIComponent('/home/zhuda/homepage/') + '&title=' + encodeURIComponent('八大山人') + '&target=zhudasnotebook.com&pages=' + encodeURIComponent(JSON.stringify(ZHUDA_PAGES));
       } else {
-        ed.src = 'home/ui/editor.html?measure=400&root=' + encodeURIComponent('William Blake') + '&file=' + encodeURIComponent('William Blake.md') + '&date=1790-06-01&home=1';
+        ed.src = 'home/ui/app-editor.html?measure=400&lang=en&file=' + encodeURIComponent('William Blake.md');
         sh.src = 'home/ui/shell.html?preview=' + encodeURIComponent('/home/blake/homepage/') + '&title=' + encodeURIComponent('William Blake') + '&target=blakesnotebook.com&pages=' + encodeURIComponent(JSON.stringify(BLAKE_PAGES));
       }
     })();

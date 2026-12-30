@@ -14,6 +14,12 @@ test.each(['en', 'zh-hant', 'zh-hans'])('%s opens a page with two older versions
   expect(new Set(texts).size).toBe(3);
 });
 
+test('the German homepage opens a first page whose Description is in German', () => {
+  const texts = (lang: string) => openProject(lang).vault.texts()['William Blake.md'];
+  expect(texts('de')).toContain('description: "Ich muss ein eigenes System schaffen');
+  expect(texts('en')).toContain('description: "I must Create a System');
+});
+
 test('a folder given as texts gives the same texts back, for the engine beside it to build', () => {
   const pages = { 'index.md': '---\ntitle: "Garden Journal"\n---\n\n# Garden Journal\n', 'posts/a.md': 'Just a body.\n' };
   expect(folderOf('Garden', pages, 'en').texts()).toEqual(pages);

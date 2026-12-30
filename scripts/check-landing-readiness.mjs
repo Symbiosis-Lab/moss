@@ -24,7 +24,7 @@ for (const engine of [chromium, webkit]) {
     await page.close();
     for (const javaScriptEnabled of [true, false]) {
       const fallback = await browser.newPage({ javaScriptEnabled, viewport: { width: 390, height: 844 } });
-      if (javaScriptEnabled) await fallback.route('**/ui/editor.html*', route => route.abort());
+      if (javaScriptEnabled) await fallback.route('**/ui/app-editor.html*', route => route.abort());
       await fallback.goto(url);
       if (javaScriptEnabled) await fallback.waitForSelector('html[data-static="1"]', { timeout: 15000 });
       const usable = await fallback.evaluate(() => {

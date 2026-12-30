@@ -3,18 +3,24 @@ import { openPath } from './host';
 import '../ui/editor/editor.css';
 import '../ui/editor/editor-main';
 import { EditorView } from '@codemirror/view';
+import { createTypist, insertAtEnd } from './typist';
 
 // Opening another page or leaving Versions mounts a new view, so it is looked up each time.
-function liveView(): EditorView {
+function mountedView(): EditorView | null {
   const el = document.querySelector<HTMLElement>('.cm-editor');
-  const view = el && EditorView.findFromDOM(el);
+  return el && EditorView.findFromDOM(el);
+}
+
+function liveView(): EditorView {
+  const view = mountedView();
   if (!view) throw new Error('demo: no editor is mounted');
   return view;
 }
 
 function ready(): void {
-  // What scripts/check-docs-demo.mjs reads the page's text and path from.
+  // The landing types through it; scripts/check-docs-demo.mjs reads the page's text and path from it.
   (window as unknown as { __editor: unknown }).__editor = {
+    ...createTypist(mountedView),
     // The end of the document can be well past the last line CodeMirror has drawn.
     revealEnd() {
       const view = liveView();
@@ -25,16 +31,7 @@ function ready(): void {
       const view = liveView();
       return view.coordsAtPos(view.state.doc.length);
     },
-    append(text: string) {
-      const view = liveView();
-      const from = view.state.doc.length;
-      view.dispatch({
-        changes: { from, insert: text },
-        selection: { anchor: from + text.length },
-        userEvent: 'input.type',
-        scrollIntoView: true,
-      });
-    },
+    append(text: string) { insertAtEnd(liveView(), text); },
     get text() { return liveView().state.doc.toString(); },
     get path() { return openPath; },
   };

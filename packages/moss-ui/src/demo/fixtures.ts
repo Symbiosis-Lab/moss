@@ -2,6 +2,7 @@
 import { parseFlatFrontmatter, Vault } from './vault';
 
 import blakeHomeMd from "./fixtures/blake/William Blake.md";
+import blakeHomeDeMd from "./fixtures/blake-de/William Blake.md";
 import songsHomeMd from "./fixtures/blake/Songs of Experience/Songs of Experience.md";
 import tygerMd from "./fixtures/blake/Songs of Experience/The Tyger.md";
 import londonMd from "./fixtures/blake/Songs of Experience/London.md";
@@ -59,6 +60,9 @@ const BLAKE: Project = {
   older: earlier,
 };
 
+// The German homepage types into this page; the poems stay in Blake's English.
+const BLAKE_DE: Project = { ...BLAKE, pages: { ...BLAKE.pages, "William Blake.md": blakeHomeDeMd } };
+
 const ZHUDA: Project = {
   name: "八大山人",
   pages: {
@@ -89,7 +93,7 @@ const ZHUDA_HANS: Project = {
   older: earlier,
 };
 
-const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
+const PROJECTS: Record<string, Project> = { de: BLAKE_DE, "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
 
 /** The project a page in `lang` opens, and the page that opens first, relative to its root. */
 export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
