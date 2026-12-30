@@ -3,9 +3,8 @@
  *
  * One state shape only: the preview always shows exactly one starter, so there is no
  * "nothing open" view to distinguish — `previewed` is always a valid index.
- * `selected` is `null` until a click/Enter commits one, and stays committed
- * across further hovering (`Leave` snaps `previewed` back to it rather than
- * clearing it).
+ * So is `selected`, the starter the button uses: click, Enter and the arrow
+ * keys move both, a hover moves only `previewed`, and `Leave` snaps it back.
  *
  * This reducer is deliberately availability-blind: it moves `previewed`
  * wherever it's told, over an unavailable placeholder card same as any
@@ -21,19 +20,24 @@
 
 export interface StarterPickerState {
   previewed: number;
-  selected: number | null;
+  selected: number;
 }
 
 export type StarterPickerAction =
   /** Pointer move onto a different card. */
   | { type: "Hover"; index: number }
-  /** Pointer leaves the card list: snap back to the selected card, if any. */
+  /** Pointer leaves the card list: snap back to the selected card. */
   | { type: "Leave" }
   /** Click or Enter on `index` — commits it as the selection. */
   | { type: "Select"; index: number }
-  /** Arrow-key move: one step, clamped at the ends (no wrap, no skip). */
+  /** Arrow-key move: selects one step on, clamped at the ends (no wrap, no skip). */
   | { type: "ArrowDown" }
   | { type: "ArrowUp" };
+
+/** `index` previewed and selected; the same object when it already is. */
+function select(state: StarterPickerState, index: number): StarterPickerState {
+  return index === state.previewed && index === state.selected ? state : { previewed: index, selected: index };
+}
 
 export function stepStarterPicker(
   state: StarterPickerState,
@@ -44,18 +48,12 @@ export function stepStarterPicker(
     case "Hover":
       return action.index === state.previewed ? state : { ...state, previewed: action.index };
     case "Leave":
-      return state.selected !== null && state.selected !== state.previewed
-        ? { ...state, previewed: state.selected }
-        : state;
+      return select(state, state.selected);
     case "Select":
-      return { previewed: action.index, selected: action.index };
-    case "ArrowDown": {
-      const next = Math.min(state.previewed + 1, count - 1);
-      return next === state.previewed ? state : { ...state, previewed: next };
-    }
-    case "ArrowUp": {
-      const next = Math.max(state.previewed - 1, 0);
-      return next === state.previewed ? state : { ...state, previewed: next };
-    }
+      return select(state, action.index);
+    case "ArrowDown":
+      return select(state, Math.min(state.previewed + 1, count - 1));
+    case "ArrowUp":
+      return select(state, Math.max(state.previewed - 1, 0));
   }
 }

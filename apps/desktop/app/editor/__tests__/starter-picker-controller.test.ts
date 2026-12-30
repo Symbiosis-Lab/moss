@@ -172,7 +172,7 @@ describe("openStarterPicker", () => {
     expect(card.querySelector(".moss-starter-card__desc")!.textContent).toBe(FUTURE.line);
   });
 
-  it("mounting previews and focuses card 0, and wants it (the starter on screen)", async () => {
+  it("mounting selects, previews and focuses card 0, and wants it (the starter on screen)", async () => {
     const commands = mockCommands();
     (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
     const host = makeHost();
@@ -182,8 +182,7 @@ describe("openStarterPicker", () => {
     expect(commands.starterWant).toHaveBeenCalledWith("essays");
     expect(commands.starterWant).toHaveBeenCalledTimes(1); // only the one on screen: nothing is fetched for a card nobody looked at
     expect(host.querySelector('[data-starter-card="0"]')!.className).toContain("--previewed");
-    // Selection is a separate, persistent concern — nothing is selected yet.
-    expect(host.querySelector('[data-starter-card="0"]')!.getAttribute("aria-selected")).toBe("false");
+    expect(host.querySelector('[data-starter-card="0"]')!.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(host.querySelector('[data-starter-card="0"]'));
   });
 
@@ -347,28 +346,12 @@ describe("openStarterPicker", () => {
       vi.useRealTimers();
     });
 
-    it("with nothing selected yet, leaving the list is a no-op — the preview stays where it is", async () => {
+    it("leaving the list slides back to the selected card", async () => {
       vi.useFakeTimers();
       const commands = mockCommands();
       (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
       const host = makeHost();
       await openStarterPicker(pickerDeps(host));
-      host.querySelector<HTMLElement>('[data-starter-card="1"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-      await vi.advanceTimersByTimeAsync(HOVER_DWELL_MS);
-      switchTo.mockClear();
-
-      host.querySelector<HTMLElement>("[data-starter-list]")!.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      expect(switchTo).not.toHaveBeenCalled();
-      expect(host.querySelector('[data-starter-card="1"]')!.className).toContain("--previewed");
-    });
-
-    it("with a selection, leaving the list slides back to the selected card", async () => {
-      vi.useFakeTimers();
-      const commands = mockCommands();
-      (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
-      const host = makeHost();
-      await openStarterPicker(pickerDeps(host));
-      host.querySelector<HTMLElement>('[data-starter-card="0"]')!.click(); // select card 0
       host.querySelector<HTMLElement>('[data-starter-card="1"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       await vi.advanceTimersByTimeAsync(HOVER_DWELL_MS);
       expect(host.querySelector('[data-starter-card="1"]')!.className).toContain("--previewed");
@@ -380,7 +363,7 @@ describe("openStarterPicker", () => {
     });
   });
 
-  it("clicking a card selects it (aria-selected, persistent accent border) and enables Use", async () => {
+  it("clicking a card selects it (aria-selected, persistent accent border) and keeps Use enabled", async () => {
     const commands = mockCommands();
     (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
     const host = makeHost();
@@ -493,17 +476,29 @@ describe("openStarterPicker", () => {
   });
 
   describe("Use this starter folder", () => {
-    it("starts disabled, and is enabled by selecting an available starter", async () => {
+    it("works at once on the starter the list opens with", async () => {
       const commands = mockCommands();
-      (commands.starterList as any).mockResolvedValue([ESSAYS]);
+      (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
+      (commands.starterApply as any).mockResolvedValue({ status: "ok", data: "/site/index.md" });
+      const loadHome = vi.fn().mockResolvedValue(undefined);
+      const host = makeHost();
+      await openStarterPicker(pickerDeps(host, { loadHome }));
+
+      host.querySelector<HTMLButtonElement>("[data-starter-use]")!.click();
+      await vi.waitFor(() => expect(loadHome).toHaveBeenCalledWith("/site/index.md"));
+      expect(commands.starterApply).toHaveBeenCalledWith("/site", "essays");
+    });
+
+    it("uses the starter the arrow keys moved to", async () => {
+      const commands = mockCommands();
+      (commands.starterList as any).mockResolvedValue([ESSAYS, VERTICAL]);
+      (commands.starterApply as any).mockResolvedValue({ status: "ok", data: "/site/index.md" });
       const host = makeHost();
       await openStarterPicker(pickerDeps(host));
-      const use = host.querySelector<HTMLButtonElement>("[data-starter-use]")!;
-      expect(use.disabled).toBe(true);
-      expect(use.hasAttribute("data-tooltip")).toBe(false); // no "Not in this prototype"
+      host.querySelector<HTMLElement>("[data-starter-list]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
 
-      host.querySelector<HTMLElement>('[data-starter-card="0"]')!.click();
-      expect(use.disabled).toBe(false);
+      host.querySelector<HTMLButtonElement>("[data-starter-use]")!.click();
+      await vi.waitFor(() => expect(commands.starterApply).toHaveBeenCalledWith("/site", "vertical"));
     });
 
     it("applies the selected starter to the folder and opens the home file it returns", async () => {
@@ -611,17 +606,21 @@ describe("openStarterPicker", () => {
 
   describe("a link to a full site made with the starter", () => {
     const DEMO = "https://essays.example.org/";
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("shows on a card whose starter names one, and opens it in the browser without selecting the card", async () => {
       const commands = mockCommands();
-      (commands.starterList as any).mockResolvedValue([{ ...ESSAYS, demo_url: DEMO }, VERTICAL]);
+      (commands.starterList as any).mockResolvedValue([ESSAYS, { ...VERTICAL, demo_url: DEMO }]);
       const host = makeHost();
       await openStarterPicker(pickerDeps(host));
-      const link = host.querySelector<HTMLButtonElement>('[data-starter-demo="0"]')!;
+      const link = host.querySelector<HTMLButtonElement>('[data-starter-demo="1"]')!;
       expect(link.textContent).toBe("See demo site");
       link.click();
       expect(openUrlSpy).toHaveBeenCalledWith(DEMO);
-      expect(host.querySelector('[data-starter-card="0"]')!.getAttribute("aria-selected")).toBe("false");
-      expect(host.querySelector('[data-starter-card="1"] [data-starter-demo]')).toBeNull();
+      expect(host.querySelector('[data-starter-card="1"]')!.getAttribute("aria-selected")).toBe("false");
+      expect(host.querySelector('[data-starter-card="0"] [data-starter-demo]')).toBeNull();
     });
 
     it("sits right after the fill line in one container, and a card without a link has no empty one", async () => {
@@ -642,13 +641,16 @@ describe("openStarterPicker", () => {
     });
 
     it("Enter on it does not also select the previewed card", async () => {
+      vi.useFakeTimers();
       const commands = mockCommands();
-      (commands.starterList as any).mockResolvedValue([{ ...ESSAYS, demo_url: DEMO }]);
+      (commands.starterList as any).mockResolvedValue([ESSAYS, { ...VERTICAL, demo_url: DEMO }]);
       const host = makeHost();
       await openStarterPicker(pickerDeps(host));
-      const link = host.querySelector<HTMLButtonElement>('[data-starter-demo="0"]')!;
+      host.querySelector<HTMLElement>('[data-starter-card="1"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(HOVER_DWELL_MS);
+      const link = host.querySelector<HTMLButtonElement>('[data-starter-demo="1"]')!;
       link.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      expect(host.querySelector('[data-starter-card="0"]')!.getAttribute("aria-selected")).toBe("false");
+      expect(host.querySelector('[data-starter-card="1"]')!.getAttribute("aria-selected")).toBe("false");
     });
   });
 

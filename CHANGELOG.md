@@ -42,6 +42,7 @@ All notable changes to moss will be documented here.
 - **A link's card opens even when you point at it early.** It used to stay away until you moved the pointer, if moss had not looked the link up yet.
 - **Scroll the editor to the top and the preview is at the top.** It could stop a little short, with the page's heading out of view.
 - `moss guide plugins` shows a working `process` plugin, the kind that runs before the pages are made: its manifest, its code, what moss hands it and what it may read, write and fetch in a build and under `moss sync`. It no longer names the enhance hook, which is gone, and `moss describe` no longer says plugins fill slots in a page.
+- In the list of starter folders, "Use this starter folder" works as soon as the list opens and uses the starter shown. Before, it stayed grey until you clicked one, although the first already looked chosen.
 
 ### New
 
