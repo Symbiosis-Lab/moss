@@ -7120,3 +7120,44 @@ body[data-path="/themed/"] .moss-card-cover img { object-position: var(--moss-at
 `,
   },
 };
+
+/** Photo sets written as plain paragraphs of pictures, one section per mix of
+ * shapes. Served by playwright/gallery-phone-rows.config.ts. */
+const PHOTO_SHAPES = { wide: [400, 300], broad: [450, 300], tall: [300, 400] } as const;
+export const GALLERY_PHONE_SETS: Record<string, (keyof typeof PHOTO_SHAPES)[]> = {
+  one: ["wide"],
+  two: ["wide", "wide"],
+  three: ["wide", "wide", "wide"],
+  four: ["wide", "wide", "wide", "wide"],
+  five: ["wide", "wide", "wide", "wide", "wide"],
+  broad: ["broad", "broad", "broad"],
+  mixed: ["wide", "tall", "wide", "tall", "wide"],
+  lone: ["wide", "wide", "tall"],
+  tallOne: ["tall"],
+  tallFive: ["wide", "wide", "wide", "wide", "tall"],
+};
+export const GALLERY_PHONE_ROWS_GATE: ScratchSiteSpec = {
+  name: "gallery-phone-rows-gate",
+  files: {
+    ...Object.fromEntries(
+      Object.entries(PHOTO_SHAPES).map(([shape, [w, h]]) => [`${shape}.png`, syntheticBusyImage(w, h)]),
+    ),
+    "index.md": `---
+title: Photo sets
+uid: "gpr00001"
+---
+
+${Object.entries(GALLERY_PHONE_SETS)
+  .map(([name, shapes]) => {
+    const pictures = shapes.map((s) => `![${name}](${s}.png)`).join("\n");
+    // A picture alone in a paragraph is a figure, so a set of one needs the fence.
+    return `## ${name}\n\n${shapes.length > 1 ? pictures : `:::gallery rows\n${pictures}\n:::`}\n`;
+  })
+  .join("\n")}`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+`,
+  },
+};

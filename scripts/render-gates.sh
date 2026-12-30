@@ -171,6 +171,7 @@ GATES_BUILD=(
   preview-morph
   series-nav
   card-min-token
+  gallery-phone-rows
 )
 
 # The rest: no config, spec, or harness in this gate's chain ever reads

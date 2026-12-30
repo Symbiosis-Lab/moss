@@ -46,6 +46,7 @@ All notable changes to moss will be documented here.
 - In the list of starter folders, "Use this starter folder" works as soon as the list opens and uses the starter shown. Before, it stayed grey until you clicked one, although the first already looked chosen.
 - The first press on a sign-up or request form counts while the pictures and fonts above it still load. Before, the page could move the button away under the finger, and the press did nothing.
 - An imported footer keeps its shape: menus and social links are one line of links instead of bulleted lists, and a Ghost sign-in import keeps the sign-up form, centred. A heading inside a `::: {center}` or classed block in `footer.md` no longer breaks the block apart.
+- On a phone, two ordinary 4:3 photos in a gallery or photo set share a row, and the last row fills the width, or is centred when it is a single portrait. Before, each took a row of its own and the last one stopped at about two thirds of the width.
 
 ### New
 

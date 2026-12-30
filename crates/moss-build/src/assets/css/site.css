@@ -10375,10 +10375,25 @@ a.moss-grid-card:hover {
   margin-left: calc(var(--moss-gallery-gap, 6px) * -1);
 }
 
-/* At phone width a 16rem row holds one photo; 9rem holds about two. */
+/* On a phone the row height follows the screen, so that two 4:3 photos share a
+   row at every width, and the last row fills the width instead of leaving a gap.
+   A photo that cannot fill it, a lone portrait, sits centred. */
 @media (max-width: 600px) {
   .moss-gallery[data-layout="rows"] {
-    --moss-gallery-row-height: 9rem;
+    --moss-gallery-row-height: min(9rem, 27vw);
+    justify-content: center;
+  }
+
+  .moss-gallery[data-layout="rows"]::after {
+    content: none;
+  }
+
+  /* Caps a portrait's height; the second term leaves a landscape uncapped. */
+  .moss-gallery[data-layout="rows"]:not([data-marquee-ready]) > .moss-gallery-item {
+    max-inline-size: max(
+      var(--ar, 1.5) * max(16rem, var(--moss-gallery-row-height)),
+      (var(--ar, 1.5) - 1) * 999rem
+    );
   }
 }
 

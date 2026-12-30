@@ -174,3 +174,4 @@ preview-morph:ui
 preview-morph:preview
 preview-parity-gate:posters-static
 preview-parity-gate:posters-preview
+gallery-phone-rows
