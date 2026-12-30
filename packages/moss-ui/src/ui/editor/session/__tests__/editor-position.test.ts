@@ -46,7 +46,7 @@ describe('deliverEditorPosition', () => {
   });
 
   it('keeps the paragraph selection through a deferred file open', () => {
-    const span = { block: 'red red', offset: 4, text: 'red', endLine: 6 };
+    const span = { block: 'red red', offset: 4, text: 'red', endLine: 6, findable: true };
     const handshake = new EditorHandshake(path => path);
     handshake.expect('about.md', sourceTargetPosition({ kind: 'body-line', line: 6, span }));
     handshake.ready('about.md');

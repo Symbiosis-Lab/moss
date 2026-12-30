@@ -293,7 +293,7 @@ describe('mapStrippedToOriginal', () => {
 // ── selectTextNearLine ────────────────────────────────────────────────
 
 test('Edit paragraph selects the rendered occurrence, excluding surrounding markup and link destinations', () => {
-  const span = { block: '🌿 red red', offset: 7, text: 'red', endLine: 3 };
+  const span = { block: '🌿 red red', offset: 7, text: 'red', endLine: 3, findable: true };
   const jump = (body: string, selected = span) => {
     const state = EditorState.create({ doc: 'red\n\n' + body, extensions: [markdown()] });
     const dispatch = vi.fn();
@@ -305,7 +305,7 @@ test('Edit paragraph selects the rendered occurrence, excluding surrounding mark
   expect(jump('🌿 red red', { ...span, offset: 3 })).toEqual({ anchor: 8, head: 11 });
   expect(jump('🌿 red red', { ...span, offset: 4 })).toEqual({ anchor: 5 });
   expect(jump('🌿 red\nred', { ...span, block: '🌿 red\nred', endLine: 4 })).toEqual({ anchor: 12, head: 15 });
-  const across = { block: 'red blue', offset: 0, text: 'red blue', endLine: 3 };
+  const across = { block: 'red blue', offset: 0, text: 'red blue', endLine: 3, findable: true };
   expect(jump('[red](url) blue', across)).toEqual({ anchor: 5 });
   expect(jump('**red** blue', across)).toEqual({ anchor: 5 });
   expect(jump('[red](url) blue', { ...across, text: 'red' })).toEqual({ anchor: 6, head: 9 });
@@ -314,8 +314,15 @@ test('Edit paragraph selects the rendered occurrence, excluding surrounding mark
   }
 });
 
+test('Edit paragraph in a quote stays there when a paragraph holds the same words', () => {
+  const state = EditorState.create({ doc: '> Overview\n\nOverview', extensions: [markdown()] });
+  const dispatch = vi.fn();
+  gotoLine({ ...layout(), state, dispatch, focus: vi.fn() } as any, 1, true, { block: 'Overview', offset: 0, text: '', endLine: 1, findable: false });
+  expect(state.doc.lineAt(dispatch.mock.calls[0][0].selection.anchor).number).toBe(1);
+});
+
 test('Edit paragraph finds the clicked paragraph after lines above it moved it', () => {
-  const span = { block: 'It’s delta, the fourth.', offset: 0, text: '', endLine: 5 };
+  const span = { block: 'It’s delta, the fourth.', offset: 0, text: '', endLine: 5, findable: true };
   const jump = (doc: string, selected = span) => {
     const state = EditorState.create({ doc, extensions: [markdown()] });
     const dispatch = vi.fn();

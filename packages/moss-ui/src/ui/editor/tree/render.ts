@@ -871,6 +871,7 @@ export class TreeRender {
       // Apply extension hiding to the last segment (file). Folders render verbatim.
       const parts = !isFolder ? fileDisplayParts(name) : { stem: name, extHint: '' };
       const el = this.seg(path, parts.stem, isFolder, isOpen ? 'open' : '', 'bc', isLast ? 'bc-current' : '');
+      el.tabIndex = -1; // focusable by a click, not a Tab stop
       // WAI-ARIA tree: aria-level is 1-indexed; breadcrumb segments use the
       // activePath index + 1 (root = 1, first child = 2, etc.)
       el.setAttribute('aria-level', String(i + 1));
@@ -1008,8 +1009,8 @@ export class TreeRender {
 
   /** A raw scroll offset is enough: a render only adds or removes rows after the one that changed.
    *  Focus that survived the detach is left alone, which is always the case outside the tree. Lost focus
-   *  goes to the first that takes it: the row's new count button, the row (a breadcrumb row has no
-   *  tabindex and refuses), the roving-tabindex row. */
+   *  goes to the first that takes it: the row's new count button, the row (not a strip name, which
+   *  the arrow keys do not reach, unless it had the focus itself), the roving-tabindex row. */
   private restoreView(saved: SavedView, body: HTMLElement, container: HTMLElement): void {
     body.scrollTop = saved.scrollTop;
     const focus = saved.focus;
@@ -1017,7 +1018,7 @@ export class TreeRender {
     const row = focus.row === null ? null : rowFor(container, focus.row);
     for (const target of [
       focus.onCount ? row?.querySelector<HTMLElement>('.tree-preflight-count') : null,
-      row,
+      focus.onCount && row?.classList.contains('bc') ? null : row,
       container.querySelector<HTMLElement>('[tabindex="0"]'),
     ]) {
       target?.focus({ preventScroll: true });

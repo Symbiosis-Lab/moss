@@ -224,7 +224,7 @@ describe('buildPreviewCtxEntries', () => {
 
   it('passes the clicked paragraph only to Edit paragraph', () => {
     const openTarget = vi.fn();
-    const paragraph = { block: 'red red', offset: 0, text: '' };
+    const paragraph = { block: 'red red', offset: 0, text: '', findable: true };
     const target = { kind: 'body-line', element: 'p', line: 6, endLine: 7 };
     const heading = { kind: 'body-line', element: 'h2', line: 4 };
     const entries = buildPreviewCtxEntries(ctx({ targets: [target, heading], paragraph }), deps({ openTarget }));

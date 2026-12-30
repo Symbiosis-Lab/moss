@@ -314,6 +314,35 @@ export function styleOrigin(el: Element | null, sheet?: CSSStyleSheet | null): S
   return rules[0] ? { selector: rules[0].selector } : null;
 }
 
+/** Selected words and where they sit in their block's text, both in UTF-16 units as CodeMirror counts. */
+export interface PlacedWords {
+  block: string; offset: number; text: string;
+  /** The editor may look for the block elsewhere when its line is out of date. */
+  findable: boolean;
+}
+
+const letters = (el: Element) => (el.textContent ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** The editor finds a moved block by its words among the paragraphs that start a line, so only one of those, alone on the page with its words, is found for certain. */
+export function isFindable(block: Element): boolean {
+  if (!block.matches("p") || block.closest("li, blockquote")) return false;
+  const own = letters(block);
+  return Array.from(block.ownerDocument.querySelectorAll("p")).every((p) => p === block || letters(p) !== own);
+}
+
+/** The words `range` holds within `owner`: which occurrence, since a block may hold the same words twice. */
+export function placeWords(owner: Element, range: Range): PlacedWords | null {
+  if (!owner.contains(range.commonAncestorContainer)) return null;
+  const block = owner.textContent ?? "";
+  const raw = range.toString();
+  const text = raw.trim();
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(owner);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const offset = prefix.toString().length + raw.indexOf(text);
+  return text && block.startsWith(text, offset) ? { block, offset, text, findable: isFindable(owner) } : null;
+}
+
 /**
  * Selection sync, preview to editor: when the user finishes selecting text in
  * the page, post its source target with the text, so the editor can select the
@@ -323,33 +352,39 @@ export function styleOrigin(el: Element | null, sheet?: CSSStyleSheet | null): S
  * is debounced: WKWebView collapses a cross-origin iframe's selection when
  * focus shifts (on mouse-up), so a read inside the timer would see nothing.
  *
- * WebKit selects the words under a right-click, before or after `contextmenu`.
- * Those belong to the menu, whose message carries them; posted here they would
- * move the caret after the menu's own command placed it.
+ * A right-click and a double-click carry the words in their own message, and
+ * WebKit may report the selection before or after it. Posted here as well, the
+ * words would move the caret the gesture's own message placed.
  */
 
 /** Longer selections are a copy, not a place to find in the source. */
 const MAX_TEXT = 500;
 
-export function installSelectionSync(win: Window, delayMs = 50): void {
+export function installSelectionSync(win: Window, delayMs = 50): {
+  /** Hand the selected words to a double-click on `el`, which posts them itself. */
+  takeWords(el: Element): PlacedWords | null;
+} {
   let pending: ReturnType<typeof setTimeout> | null = null;
-  let menuOwns = false;
+  let gestureOwns = false;
+  let held: Range | null = null;
   const cancel = () => {
     if (pending) clearTimeout(pending);
     pending = null;
   };
-  const release = () => { menuOwns = false; };
+  const own = () => { gestureOwns = true; cancel(); };
+  const release = () => { gestureOwns = false; held = null; };
 
-  win.document.addEventListener("contextmenu", () => { menuOwns = true; cancel(); });
+  win.document.addEventListener("contextmenu", own);
   win.document.addEventListener("mousedown", release, { capture: true });
   win.document.addEventListener("keydown", release, { capture: true });
   win.document.addEventListener("selectionchange", () => {
-    if (menuOwns) return;
+    if (gestureOwns) return;
     const sel = win.getSelection();
     const text = sel && !sel.isCollapsed && sel.rangeCount ? sel.toString().trim() : "";
     if (!text || text.length > MAX_TEXT) return cancel();
+    held = sel!.getRangeAt(0).cloneRange();
     // The start element is stable during a drag; its source is resolved once, when the timer fires.
-    const start = sel!.getRangeAt(0).startContainer;
+    const start = held.startContainer;
     const startEl = start instanceof Element ? start : start.parentElement;
     cancel();
     pending = setTimeout(() => {
@@ -359,4 +394,14 @@ export function installSelectionSync(win: Window, delayMs = 50): void {
       win.parent.postMessage({ type: "moss-source-target", target: { ...target, text }, interaction: "select" }, "*");
     }, delayMs);
   });
+
+  return {
+    takeWords(el) {
+      own();
+      const sel = win.getSelection();
+      const range = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : held;
+      const owner = el.closest(ANNOTATED);
+      return owner && range ? placeWords(owner, range) : null;
+    },
+  };
 }

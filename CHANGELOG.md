@@ -8,6 +8,9 @@ All notable changes to moss will be documented here.
 
 - In the preview, a looping clip in the text plays on while you edit the page around it. Before, an edit could blank the clip and start it again from its first frame.
 - On a Mac, Copy with a file focused in the file list leaves the clipboard as it was.
+- Cut after double-clicking a word in the preview takes only that word, the one you clicked when it occurs twice. It could delete the whole paragraph.
+- Cut and Copy in the editor do nothing when nothing is selected. They took the whole line.
+- Cut after clicking a page's name above the file list leaves the page's text alone.
 
 ## [0.15.39] - 2026-12-31
 

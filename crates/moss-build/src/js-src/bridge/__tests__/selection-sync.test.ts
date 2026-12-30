@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { installSelectionSync } from "../source-target";
+import { installSelectionSync, isFindable } from "../source-target";
 
 let posted: unknown[] = [];
 
@@ -20,7 +20,8 @@ afterEach(() => {
 });
 
 // One listener for the file; each test leaves no timer pending.
-beforeAll(() => installSelectionSync(window));
+let sync: ReturnType<typeof installSelectionSync>;
+beforeAll(() => { sync = installSelectionSync(window); });
 
 function select(el: Element): void {
   const range = document.createRange();
@@ -95,5 +96,37 @@ describe("selection sync", () => {
     select(p);
     vi.advanceTimersByTime(50);
     expect(posted).toHaveLength(1);
+  });
+
+  it("a double-click takes its words, which occurrence they are, and posts no second message", () => {
+    const p = document.querySelector("p")!;
+    p.textContent = "red blue red";
+    document.dispatchEvent(new MouseEvent("mousedown"));
+    const range = document.createRange();
+    range.setStart(p.firstChild!, 9);
+    range.setEnd(p.firstChild!, 12);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    vi.advanceTimersByTime(0);
+    vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: true, rangeCount: 0, toString: () => "" } as unknown as Selection);
+    expect(sync.takeWords(p)).toEqual({ block: "red blue red", offset: 9, text: "red", findable: true });
+    vi.advanceTimersByTime(50);
+    expect(posted).toEqual([]);
+    document.dispatchEvent(new MouseEvent("mousedown"));
+    expect(sync.takeWords(p)).toBeNull();
+    document.dispatchEvent(new MouseEvent("mousedown"));
+  });
+
+  it.each([
+    ["<p>Overview</p>", "p", true],
+    ["<h2>Overview</h2>", "h2", false],
+    ["<ul><li>Overview</li></ul>", "li", false],
+    ["<ul><li><p>Overview</p></li></ul>", "p", false],
+    ["<blockquote><p>Overview</p></blockquote>", "p", false],
+    ["<p>Overview</p><p>Overview.</p>", "p", false],
+    ["<h2>Overview</h2><p>Overview</p>", "p", true],
+  ])("says whether the editor may look elsewhere for the block in %s", (html, block, findable) => {
+    document.body.innerHTML = html;
+    expect(isFindable(document.querySelector(block)!)).toBe(findable);
   });
 });

@@ -12,7 +12,11 @@ export type PictureAct = 'replace' | 'focus' | 'description' | 'reveal';
 /** An act on the `picture`th picture reference on a line, counted from 0. */
 export interface PictureActRequest { act: PictureAct; picture: number }
 
-export interface ParagraphSpan { block: string; text: string; offset: number; endLine: number }
+export interface ParagraphSpan {
+  block: string; text: string; offset: number; endLine: number;
+  /** The page has one paragraph with these words, outside a list and a quote: only that is looked for when its line is out of date. */
+  findable: boolean;
+}
 
 export type EditorPosition =
   | { kind: 'line'; line: number; span?: ParagraphSpan; act?: PictureActRequest; focus?: false }
