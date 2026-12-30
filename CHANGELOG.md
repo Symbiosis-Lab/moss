@@ -4,6 +4,8 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.38] - 2026-12-30
+
 ### Fixed
 
 - An HTML page in a folder for members no longer stops the whole site from publishing: only the folder's readers can open it, and the sitemap leaves it out. When only such a page needs a list, moss asks for the list's file before it builds.
