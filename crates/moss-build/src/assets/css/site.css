@@ -10381,7 +10381,9 @@ a.moss-grid-card:hover {
    A row that cannot fill it, such as a lone portrait, sits centred. */
 @media (max-width: 600px) {
   .moss-gallery[data-layout="rows"] {
-    --moss-gallery-row-height: min(9rem, 27vw);
+    /* A share of the column, so that five 3:4 portraits break 3+2 and two 3:2
+       photos still pair. In vw, so vertical writing reads the same width. */
+    --moss-gallery-row-height: min(9rem, calc(0.32 * (100vw - 2 * var(--moss-container-padding))));
     justify-content: center;
   }
 

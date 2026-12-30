@@ -7135,6 +7135,7 @@ export const GALLERY_PHONE_SETS: Record<string, (keyof typeof PHOTO_SHAPES)[]> =
   lone: ["wide", "wide", "tall"],
   tallOne: ["tall"],
   tallFive: ["wide", "wide", "wide", "wide", "tall"],
+  portraits: ["tall", "tall", "tall", "tall", "tall"],
 };
 export const GALLERY_PHONE_ROWS_GATE: ScratchSiteSpec = {
   name: "gallery-phone-rows-gate",

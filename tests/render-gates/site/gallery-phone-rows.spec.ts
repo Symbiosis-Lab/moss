@@ -10,7 +10,7 @@ import { GALLERY_PHONE_SETS } from "../../e2e/helpers/gate-sites";
 
 const PHONES = [320, 360, 375, 390, 430, 600];
 const NAMES = Object.keys(GALLERY_PHONE_SETS);
-const PORTRAIT_LAST = ["lone", "tallOne", "tallFive"];
+const PORTRAIT_LAST = ["lone", "tallOne", "tallFive", "portraits"];
 
 /** Each gallery's rows: the space at both ends and every item's height. */
 function rows(page: Page) {
@@ -65,6 +65,16 @@ for (const width of PHONES) {
     for (const [name, want] of Object.entries(expected)) {
       expect(counts[NAMES.indexOf(name)], name).toEqual(want);
     }
+  });
+}
+
+// Wider phones reach the 9rem maximum, where the fifth portrait wraps alone.
+for (const width of [320, 360, 390, 430]) {
+  test(`at ${width}px five portraits sit three and two`, async ({ page }) => {
+    await open(page, width);
+    const portraits = (await rows(page))[NAMES.indexOf("portraits")];
+    expect(portraits.map((row) => row.count)).toEqual([3, 2]);
+    for (const row of portraits) expect(row.short).toBeLessThanOrEqual(1);
   });
 }
 
