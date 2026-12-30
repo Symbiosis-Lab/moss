@@ -7054,7 +7054,8 @@ article a:where(:not(.moss-btn)):focus {
  * siblings, same as `.moss-gallery`; zeroing the inner element's margin
  * here stops it from also contributing. */
 .moss-cards-container[data-embed]:has(> .moss-cards[data-layout="grid"]) {
-  margin: var(--moss-space-md) 0;
+  margin-block: var(--moss-space-md);
+  margin-inline: 0;
 }
 
 .moss-cards-container[data-embed] .moss-cards[data-layout="grid"] {

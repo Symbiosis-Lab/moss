@@ -7161,3 +7161,48 @@ lang = "en"
 `,
   },
 };
+
+const VERTICAL_SECTION = (title: string, uid: string, order: number): Record<string, string> => ({
+  [`${title}/${title}.md`]: `---\ntitle: ${title}\nuid: "${uid}"\norder: ${order}\ncover: ../cover.png\n---\n\n紙本墨筆。\n`,
+  [`${title}/one.md`]: `---\ntitle: ${title}一\nuid: "${uid}a"\n---\n\n紙本墨筆。\n`,
+});
+
+/** A vertical-writing home with the same three folders written twice: as
+ * `:::grid 3` and as one embedded folder. Served by
+ * playwright/vertical-card-grid.config.ts. */
+export const VERTICAL_CARD_GRID_GATE: ScratchSiteSpec = {
+  name: "vertical-card-grid-gate",
+  files: {
+    "cover.png": syntheticBusyImage(400, 300),
+    ...VERTICAL_SECTION("書", "vcg00001", 1),
+    ...VERTICAL_SECTION("畫", "vcg00002", 2),
+    ...VERTICAL_SECTION("文", "vcg00003", 3),
+    "index.md": `---
+home: true
+uid: "vcg00000"
+children: false
+---
+
+生在曹洞臨濟有。
+
+:::grid 3
+[[書]]
++++
+[[畫]]
++++
+[[文]]
+:::
+
+![[/|style:grid,sort:order]]
+
+穿過臨濟曹洞有。
+`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "zh-hant"
+typesetting = "vertical"
+implicit_figure = false
+`,
+  },
+};

@@ -444,6 +444,12 @@ body[data-typesetting="vertical"] .moss-table-scroll {
   line-height: 1.7;
 }
 
+/* A card minimum is a height here, so the widths site.css gives each kind of
+   listing do not apply: at most three to a column, fewer on a short screen. */
+[data-typesetting="vertical"] .moss-cards-container > .moss-cards[data-layout="grid"] {
+  --_card-min: max(8rem, calc((100% - 2 * var(--moss-space-lg)) / 3));
+}
+
 /* Grid columns follow the inline axis, so the shared track formula already
    stacks cards down the page. Only physical overflow needs transposing:
    logical overflow properties are not available at the supported Safari floor. */
