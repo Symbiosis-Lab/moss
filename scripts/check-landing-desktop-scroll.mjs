@@ -9,7 +9,7 @@
 // and ?snap=off leaves the page unpaged. Keys step one scene, also while the
 // editor demo holds focus; End rests on the close, and a notch up from the
 // footer rests on the close. Reduced motion lands a key step at once.
-import { loadPlaywright, whenReady } from './landing-harness.mjs';
+import { CHROMIUM_GPU, loadPlaywright, whenReady } from './landing-harness.mjs';
 
 const base = process.argv[2];
 if (!base) throw new Error('Usage: node scripts/check-landing-desktop-scroll.mjs <site-url>');
@@ -86,7 +86,7 @@ const stall = (frames) => {
 };
 
 for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
-  const browser = await type.launch(name === 'chromium' ? { args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'] } : {});
+  const browser = await type.launch(name === 'chromium' ? CHROMIUM_GPU : {});
   try {
     const { page, context, errors } = await open(browser);
     await sleep(1000);

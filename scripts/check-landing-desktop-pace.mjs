@@ -93,13 +93,15 @@ try {
     const mark = await page.evaluate(() => performance.now());
     await input();
     await page.waitForFunction((to) => { const s = __state(); return s.shown === to && !s.leg; }, to, { timeout: 30000 })
-      .catch(async () => { throw new Error(`${label}: the picture did not arrive on scene ${to + 1}: ${JSON.stringify(await page.evaluate(() => ({ y: scrollY, state: __state() })))}`); });
+      .catch(async () => { throw new Error(`${label}: the picture did not arrive on scene ${to + 1}: ${JSON.stringify(await page.evaluate(() => ({ y: scrollY, stoodAt, gesture, state: __state() })))}`); });
     await page.waitForTimeout(600);
     const frames = await page.evaluate((m) => __pace.filter((r) => r.t >= m), mark);
     const first = frames.find((r) => r.p != null), last = frames.findLast((r) => r.p != null), endY = frames.at(-1).y;
     assert(first, `${label}: no leg ran`);
     const arrivedAt = frames.find((r, i) => frames.slice(i).every((q) => Math.abs(q.y - endY) <= 1)).t;
-    return { frames, mark, start: first.t, end: last.t, ms: last.t - first.t, page: arrivedAt, endY };
+    // each sample holds the previous frame's state, so the sample before the first is when the leg began
+    const whole = last.t - (frames[frames.indexOf(first) - 1] ?? first).t;
+    return { frames, mark, start: first.t, end: last.t, ms: last.t - first.t, whole, page: arrivedAt, endY };
   };
   const rests = await page.evaluate(() => [0, 1, 2, 3, 4].map(__restY));
   const through = (r, from, to) => (r.y - rests[from]) / (rests[to] - rests[from]);
@@ -124,37 +126,58 @@ try {
   assert(through(whole, 1, 2) >= .9 && slow.end <= slow.page + 1500, `a slow drag's picture was whole with the page ${Math.round(through(whole, 1, 2) * 100)}% of the way, ${Math.round(slow.end - slow.page)}ms after it arrived`);
   // A page that has stopped short still finishes: the picture is as far through as the page, but no
   // slower than a leg in a couple of seconds.
-  await stand(2);
-  const still = await run(3, () => page.evaluate(() => __target(3)), 'a target with the page standing still');
+  await stand(1);
+  const still = await run(2, () => page.evaluate(() => __target(2)), 'a target with the page standing still');
   assert(still.ms >= 1800 && still.ms <= 5000, `the picture took ${Math.round(still.ms)}ms to a target the page did not move toward, not between 1800 and 5000`);
-  console.log(`webkit 1440×900: a notch's picture runs ${Math.round(notch.ms)}ms and is whole ${Math.round(notch.end - notch.page)}ms after the page; a slow drag's is whole ${Math.round(slow.end - slow.page)}ms after it; a stopped page's takes ${Math.round(still.ms)}ms`);
+  // The step to scene 4 is the Publish button's flight, on a clock of its own whatever the page does.
+  await stand(2);
+  const publish = await run(3, () => page.evaluate(() => __target(3)), 'the Publish step with the page standing still');
+  assert(publish.whole >= 1100 && publish.whole <= 1700, `the Publish step took ${Math.round(publish.whole)}ms, not between 1100 and 1700`);
+  console.log(`webkit 1440×900: a notch's picture runs ${Math.round(notch.ms)}ms and is whole ${Math.round(notch.end - notch.page)}ms after the page; a slow drag's is whole ${Math.round(slow.end - slow.page)}ms after it; a stopped page's takes ${Math.round(still.ms)}ms, the Publish step ${Math.round(publish.whole)}ms`);
 
   // A leg turned toward another scene goes on from where it stands: the canvas changes by no more at
-  // a turn than it does between ordinary frames.
-  await stand(0);
-  const turns = await page.evaluate(() => new Promise((done) => {
+  // a turn than it does between ordinary frames. Only frames that came on time are judged: a late one
+  // holds the change of several, so the leg is run again until each turn was once seen without one.
+  const turnLeg = () => page.evaluate(() => new Promise((done) => {
     const gl = document.getElementById('gl'), c = document.createElement('canvas'); c.width = 96; c.height = 96;
-    const g = c.getContext('2d', { willReadFrequently: true }), px = [], marks = []; let stage = 0;
+    const g = c.getContext('2d', { willReadFrequently: true }), px = [], at = [], marks = []; let stage = 0;
     __target(1);
-    const tick = () => {
+    const tick = (now) => {
       const s = __state();
       if (s.leg) {
+        at.push(now);
         g.clearRect(0, 0, 96, 96); g.drawImage(gl, 0, 0, 96, 96); px.push(Array.from(g.getImageData(0, 0, 96, 96).data));
         if (stage === 0 && s.leg.p >= .25) { stage = 1; marks.push(px.length); __target(3); }
         else if (stage === 1 && s.leg.p >= .5 && s.leg.recorded) { stage = 2; marks.push(px.length); __target(2); }
         else if (stage === 2 && s.leg.p >= .8) { stage = 3; marks.push(px.length); __target(1); }
       } else if (stage === 3) {
         const d = px.slice(1).map((b, i) => { let t = 0; for (let j = 0; j < b.length; j++) t += Math.abs(px[i][j] - b[j]); return t / b.length; });
-        done({ d, marks }); return;
+        const gaps = at.slice(1).map((t, i) => t - at[i]), usual = [...gaps].sort((x, y) => x - y)[gaps.length >> 1];
+        done({ d, gaps, usual, marks }); return;
       }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }));
-  const median = [...turns.d].sort((x, y) => x - y)[turns.d.length >> 1];
-  const worstTurn = Math.max(...turns.marks.map((i) => Math.max(...turns.d.slice(i - 2, i + 2))));
-  assert(worstTurn <= median * 2.5 + 1.5, `a leg jumped where it turned: ${worstTurn.toFixed(2)} against a median frame change of ${median.toFixed(2)}`);
-  console.log(`webkit 1440×900: a leg turned three times changes the canvas by at most ${worstTurn.toFixed(2)} (median frame ${median.toFixed(2)})`);
+  const lateTurns = [], clean = new Set(); let highest = 0;
+  for (let take = 1; ; take++) {
+    await stand(1);   // only a page that scrolls back to scene 1 takes its aim from there again
+    await stand(0);
+    const { d, gaps, usual, marks } = await turnLeg();
+    const median = [...d].sort((x, y) => x - y)[d.length >> 1], limit = median * 2.5 + 1.5;
+    const isLate = (i) => gaps[i] > usual * 1.5;
+    const turns = marks.map((m) => [m - 2, m - 1, m, m + 1].filter((i) => i >= 0 && i < d.length));
+    const worst = Math.max(...turns.flat().filter((i) => !isLate(i)).map((i) => d[i]));
+    assert(worst <= limit, `a leg jumped where it turned: ${worst.toFixed(2)} against a median frame change of ${median.toFixed(2)}`);
+    highest = Math.max(highest, worst);
+    turns.forEach((frames, turn) => { if (!frames.some(isLate)) clean.add(turn); });
+    if (clean.size === turns.length) {
+      console.log(`webkit 1440×900: a leg turned three times changes the canvas by at most ${highest.toFixed(2)} (median frame ${median.toFixed(2)}, take ${take})`);
+      break;
+    }
+    lateTurns.push(turns.flat().filter(isLate).map((i) => `${Math.round(gaps[i])}ms`).join(' '));
+    assert(take < 5, `only ${clean.size} of a leg's three turns were seen without a late frame in ${take} takes: ${lateTurns.join('; ')}`);
+  }
   await stand(1);
   // Standing in scene 2, one hairline ring at a time leaves the demo's Publish
   // button and crosses the page on the page's own canvas; the next leaves only
@@ -170,7 +193,7 @@ try {
     const root = document.documentElement.style, setProperty = root.setProperty, play = titleWash.sim.playSides;
     root.setProperty = function (name, ...rest) { if (name === '--s' || name === '--opening-lift') rootWrites++; return setProperty.call(this, name, ...rest); };
     titleWash.sim.playSides = function (...a) { titleDraws++; return play.apply(this, a); };
-    const from = cueRings.length, t0 = performance.now();
+    const t0 = performance.now();
     while (performance.now() - t0 < 7600) {
       if (!canvas.hidden) { const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; for (let i = 3; i < px.length; i += 4) if (px[i] > ink) ink = px[i]; }
       await new Promise((r) => setTimeout(r, 250));
@@ -178,7 +201,7 @@ try {
     watch.disconnect(); delete root.setProperty; titleWash.sim.playSides = play;
     const f = shFrame.getBoundingClientRect(), b = btn.getBoundingClientRect(), k = f.width / shFrame.offsetWidth;
     const cx = f.left + (b.left + b.width / 2) * k, cy = f.top + (b.top + b.height / 2) * k;
-    return { rings: cueRings.slice(from), ink, rebuilt, rootWrites, titleDraws, pulse: getComputedStyle(btn, '::after').animationName, cx, cy, hit: document.elementFromPoint(cx, cy)?.id, fixed: getComputedStyle(canvas).position, ms: CUE_MS };
+    return { rings: cueRings.filter((r) => r.t >= t0), ink, rebuilt, rootWrites, titleDraws, pulse: getComputedStyle(btn, '::after').animationName, cx, cy, hit: document.elementFromPoint(cx, cy)?.id, fixed: getComputedStyle(canvas).position, ms: CUE_MS };
   });
   const gaps = cue.rings.slice(1).map((g, i) => g.t - cue.rings[i].t);
   assert(cue.rings.length >= 2 && cue.fixed === 'fixed' && cue.ink > 20, `scene 2's Publish cue did not radiate across the page: ${JSON.stringify(cue)}`);

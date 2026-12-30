@@ -643,6 +643,7 @@ async function checkEveryMarkerPlaysToDone(browser, engine) {
   }
   for (const { path, markers } of editorPages) for (const width of [1440, 1100, 390]) {
     await withPage(browser, path, { width, height: 900 }, async (page) => {
+      await waitEditorReady(page); // the page's own reload first: WebKit cancels ours when the two meet
       // The demo warns on a command it has no answer for, and the editor on a label it lacks.
       const complaints = [];
       page.on('pageerror', (e) => complaints.push(e.message));
