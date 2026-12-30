@@ -324,10 +324,7 @@ pub(crate) fn apply(
     }
     // Every address the build serves that is not yet in the manifest: the
     // pages, and the source files copied through under their served names.
-    let sources = [&project.html_files, &project.notebook_files, &project.other_files]
-        .into_iter()
-        .flatten()
-        .map(|f| &f.path)
+    let sources = project.plain_files().map(|f| &f.path)
         .chain(project.image_files.iter().chain(&project.video_files).map(|m| &m.path));
     let mut taken: HashSet<String> = documents.iter().map(|d| d.url_path.clone()).collect();
     taken.extend(sources.filter_map(|p| ServedPath::from_source(p).ok()).map(|sp| sp.as_str().to_string()));

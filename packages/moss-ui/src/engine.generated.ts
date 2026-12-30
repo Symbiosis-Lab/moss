@@ -1211,6 +1211,25 @@ ref_text: string;
  */
 line: number }
 
+export type FileState = 
+/**
+ * Open to everyone, as every file of its kind is.
+ */
+{ is: "open_kind" } | 
+/**
+ * Open to everyone, since this public page or file uses it too.
+ */
+{ is: "open_used_by"; by: string } | 
+/**
+ * Not published: this other page, for different readers, uses it too.
+ */
+{ is: "left_out"; by: string } | 
+/**
+ * Open to everyone on the live site, at this address, and now for the
+ * page's readers only.
+ */
+{ is: "closed"; by: string }
+
 export type FolderArgs = { 
 /**
  * The folder the caller asks about; refused if it is not the open one.
@@ -1470,6 +1489,15 @@ export type LoginFailureReason =
  * A login the browser-panel can show; the shell draws each in its own words.
  */
 export type LoginKind = "matters" | "ghost"
+
+/**
+ * A file of a members page or folder whose readers a person may not expect.
+ */
+export type MembersFile = { file: string; 
+/**
+ * The members page that uses it; `None` for a file named by its folder.
+ */
+page: string | null; state: FileState }
 
 export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgress } | { kind: "AssetReady"; payload: AssetReady } | 
 /**
@@ -2264,7 +2292,11 @@ remote_pictures?: ReferenceOccurrence[];
  * Folders ordered by hand whose pages don't link to the previous and next
  * page, and whose home has not said whether they should.
  */
-unlinked_folders?: UnlinkedFolder[] }
+unlinked_folders?: UnlinkedFolder[]; 
+/**
+ * The files of members pages and folders whose readers a person may not expect.
+ */
+members_files?: MembersFile[] }
 
 /**
  * The single record a finished publish hands to the frontend, replacing

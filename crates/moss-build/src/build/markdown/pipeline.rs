@@ -1403,8 +1403,6 @@ pub fn process_markdown_file(
         placed_fields,
         thread: Vec::new(),
         title_block: frontmatter.title_block,
-        members_full: None,
-        members_gate: None,
         markdown_copy: Some(markdown_copy.titled(is_index_file, heading_inputs, is_nav_page)),
         bare: frontmatter.chrome.as_deref() == Some("none"),
         contents_list: moss_core::ast::wants_contents_list(&doc.blocks),
@@ -1580,6 +1578,7 @@ pub fn process_markdown_file(
         missing_reference_occurrences: Vec::new(),
         remote_picture_occurrences: Vec::new(),
         plain: page.plain, guest: false,
+        ..Default::default()
     })
 }
 

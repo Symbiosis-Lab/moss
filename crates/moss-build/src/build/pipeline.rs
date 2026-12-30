@@ -360,6 +360,7 @@ fn run_notebook_processing(
     robots_tag: Option<String>,
     color_scheme: crate::build::page::color_scheme::ColorScheme,
     dir_overrides: &std::collections::HashMap<String, String>,
+    file_policy: &crate::build::scan::members::FilePolicy,
 ) -> Vec<NotebookReceipt> {
     use crate::build::assets::asset_resolver::resolve_asset_directory;
     use crate::build::notebook::{collect_notebooks, generate_contents_manifest, generate_viewer_html_with_content, jupyterlite_asset_config, patch_jupyterlite_config, CONTENTS_ALL_JSON_FILE};
@@ -730,6 +731,12 @@ fn run_notebook_processing(
                             if ext == "ipynb" || crate::build::scan::classify::is_page_source(&ext) { continue; }
                             if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
                                 if fname.starts_with('.') { continue; }
+                                // A notebook reads the files everyone may.
+                                let rel = std::path::Path::new(&item.source_path).with_file_name(fname);
+                                if !crate::build::scan::members::file_access(file_policy, &crate::build::scan::path_collision::logical_path(&rel)).is_public() {
+                                    crate::build::cli_output::log_note!("{} cannot read {fname}, which is for members: anyone can open the files a notebook reads.", item.source_path);
+                                    continue;
+                                }
                                 // .unwrap(): hardcoded prefix "jupyter/files/" + fname from disk — known valid.
                                 let jl_path = crate::build::served_path::ServedPath::from_source(
                                     &format!("jupyter/files/{}", fname),
@@ -1853,6 +1860,7 @@ fn build_inner(
             site_ai.robots_tag(false),
             color_scheme,
             &background_ctx.dir_overrides,
+            &background_ctx.file_policy,
         );
         // Register the receipts. `pending` is still alive here (constructed in
         // build_inner before generate_blocking_content and passed as &mut); the

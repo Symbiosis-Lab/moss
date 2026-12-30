@@ -338,6 +338,15 @@ pub struct ProjectStructure {
     pub path_collisions: Vec<String>,
 }
 
+impl ProjectStructure {
+    /// The files that are neither a page nor a picture or video: HTML pages,
+    /// notebooks and the rest. A rule about a site's files reads them here, so
+    /// that no kind is left out of it.
+    pub fn plain_files(&self) -> impl Iterator<Item = &FileInfo> {
+        self.html_files.iter().chain(&self.notebook_files).chain(&self.other_files)
+    }
+}
+
 /// User configuration for site generation and publishing.
 ///
 /// Contains site metadata, theme settings, and deployment preferences.

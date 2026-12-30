@@ -6,6 +6,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- An HTML page in a folder for members no longer stops the whole site from publishing: only the folder's readers can open it, and the sitemap leaves it out. When only such a page needs a list, moss asks for the list's file before it builds.
+- A folder's `members` rule now treats every kind of file the same way. A notebook in such a folder stays open to everyone, and the build says which files it cannot read.
 - A change no page shows can be published by itself: who may subscribe, the reply-to address, a form or comment setting, a picture replaced under the same name. Before, moss showed a check mark and Publish did nothing, so a site switched to invite-only stayed open to new sign-ups.
 - On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
 - In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
@@ -40,6 +42,10 @@ All notable changes to moss will be documented here.
 - **A link's card opens even when you point at it early.** It used to stay away until you moved the pointer, if moss had not looked the link up yet.
 - **Scroll the editor to the top and the preview is at the top.** It could stop a little short, with the page's heading out of view.
 - `moss guide plugins` shows a working `process` plugin, the kind that runs before the pages are made: its manifest, its code, what moss hands it and what it may read, write and fetch in a build and under `moss sync`. It no longer names the enhance hook, which is gone, and `moss describe` no longer says plugins fill slots in a page.
+
+### New
+
+- A PDF, CSV or other data file used only below the members-only line of a page is for that page's readers too, as in a members folder. A file a public page also uses stays public. Before a publish, moss names the files of a members page that anyone can open, pictures, video and audio included. In `moss publish --dry-run --json`, `members_files` replaces `public_scripts`: each entry gives the file, its page and who can open it.
 
 ### Changed
 

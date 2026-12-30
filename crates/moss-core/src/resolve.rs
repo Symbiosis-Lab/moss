@@ -103,6 +103,8 @@ pub struct ResolveResult {
     pub diagnostics: Vec<Diagnostic>,
     /// (target_path, source_path) pairs for embed dependency tracking.
     pub embed_deps: Vec<(String, String)>,
+    /// See [`embeds::DeferredResult::drawn_files`].
+    pub drawn_files: Vec<String>,
     /// The first ready derived embed's facts (`title`, `description`), for
     /// pages that infer those fields from what they embed.
     pub derived_facts: embeds::derived::DerivedFacts,
@@ -250,6 +252,7 @@ pub fn resolve_content_mapped(
     // Skipped cheaply if handlers is empty.
     let deferred_result = embeds::resolve_deferred_markers_mapped(&embed_result.content, handlers, embed_result.line_map.as_ref());
     diagnostics.extend(deferred_result.diagnostics);
+    let drawn_files = deferred_result.drawn_files;
 
     // Step 3.6: splice derived text. After the passes above so the text is
     // never scanned for embed markers; it still flows through the one
@@ -293,6 +296,7 @@ pub fn resolve_content_mapped(
         outgoing_links,
         diagnostics,
         embed_deps,
+        drawn_files,
         derived_facts,
         line_map,
     }

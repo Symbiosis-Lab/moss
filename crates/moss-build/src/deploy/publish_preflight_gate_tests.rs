@@ -14,6 +14,7 @@ fn record(folder: &str, generation: u64, missing_references: Vec<ReferenceOccurr
             unresolved_inputs: Vec::new(),
             drafts_linked: Vec::new(),
             remote_pictures: Vec::new(), unlinked_folders: Vec::new(),
+            members_files: Vec::new(),
         },
     );
 }
@@ -154,6 +155,7 @@ fn a_published_page_linking_to_a_draft_blocks_the_publish() {
             unresolved_inputs: Vec::new(),
             drafts_linked: vec![draft_link("about/team.md", "/notes/wip/", "notes/wip.md")],
             remote_pictures: Vec::new(), unlinked_folders: Vec::new(),
+            members_files: Vec::new(),
         },
     );
     let err = refuse_publish("/links-a-draft").expect_err("a link to a draft must stop the publish");

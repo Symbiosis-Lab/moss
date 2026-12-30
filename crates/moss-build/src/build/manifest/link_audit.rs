@@ -66,13 +66,6 @@ use crate::build::served_path::ServedPath;
 /// than written into the scan loop so the HTML-mutation ratchet — which reads a literal
 /// `href=\"` inside a `find`/`split` argument as an HTML string-mutation pass —
 /// does not count a read-only audit as one.
-///
-/// `poster=` joined the other two 2026-09-16: `moss_core::render::video`
-/// emits it unconditionally (the still frame shown before a `<video>`'s real
-/// source lands), derived from the same source path as `src=` via the same
-/// `to_thumb`/`to_mp4` pair — so a video still mid-encode leaves exactly the
-/// same kind of unsatisfied reference in `poster=` that it does in `src=`,
-/// and until now this module could not see it.
 const URL_ATTRS: [&str; 3] = ["href=", "src=", "poster="];
 
 /// One root-relative reference whose target the build did not write.
@@ -141,7 +134,7 @@ fn without_templates(html: &str) -> String {
     out
 }
 
-/// Every `href`/`src` attribute value in `html`, in document order.
+/// Every [`URL_ATTRS`] value in `html`, attribute by attribute.
 ///
 /// A substring scan, not a parse. The alternative is a second HTML parser in a
 /// tree that has fought to keep one markdown parser, for a check whose
@@ -239,8 +232,10 @@ pub fn dead_links_in_page(
 pub fn audit(stage_dir: &Path, sealed: &SealedManifest, page_links: &PageLinks) -> Vec<DeadLink> {
     use rayon::prelude::*;
     let files = sealed.files();
-    let satisfied: HashSet<&str> = files.keys().map(String::as_str).collect();
-    let mut pages: Vec<&&str> = satisfied.iter().filter(|k| k.ends_with(".html")).collect();
+    // A members-only file is served at its own address, to its readers.
+    let satisfied: HashSet<&str> = files.keys().map(String::as_str)
+        .chain(files.keys().filter_map(|path| crate::build::emit::members::gated_address(path))).collect();
+    let mut pages: Vec<&String> = files.keys().filter(|k| k.ends_with(".html")).collect();
     pages.sort();
     pages
         .par_iter()
@@ -249,7 +244,7 @@ pub fn audit(stage_dir: &Path, sealed: &SealedManifest, page_links: &PageLinks) 
             // stub) has no memo; read it from its ship source so every page is
             // audited every seal.
             let read;
-            let hrefs = match page_links.get(**page) {
+            let hrefs = match page_links.get(page.as_str()) {
                 Some(hrefs) => hrefs,
                 None => {
                     read = unscanned_page_links(stage_dir, sealed, page);

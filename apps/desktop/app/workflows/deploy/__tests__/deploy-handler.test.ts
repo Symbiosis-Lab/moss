@@ -7849,6 +7849,64 @@ describe("DeployHandler", () => {
       mockButton.click();
     }
 
+    describe("the files of a members page", () => {
+      const page = "posts/alpha.md";
+      const files = [
+        { file: "posts/harbour.jpg", page, state: { is: "open_kind" } },
+        { file: "posts/talk.mp4", page, state: { is: "open_kind" } },
+        { file: "posts/talk.mp3", page, state: { is: "open_kind" } },
+        { file: "posts/linked.pdf", page, state: { is: "open_used_by", by: "posts/beta.md" } },
+        { file: "posts/plan.pdf", page, state: { is: "closed", by: "posts/plan.pdf" } },
+      ];
+      const listed = (...members_files: unknown[]) =>
+        (engine.getPublishPreflight as any).mockResolvedValue({
+          status: "ok",
+          data: { build_generation: 1, missing_references: [], unresolved_inputs: [], drafts_linked: [], remote_pictures: [], members_files },
+        });
+      const rows = () => [...document.querySelectorAll(".moss-publish-preflight-row")].map((row) => [...row.children].map((c) => c.textContent).join(": "));
+      afterEach(() => {
+        (engine.getPublishPreflight as any).mockResolvedValue({ status: "ok", data: null });
+      });
+
+      test("each is named with who can open it before the publish, and only once", async () => {
+        listed(...files);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        expect(rows()).toEqual([
+          "posts/harbour.jpg: On posts/alpha.md. Anyone can open it",
+          "posts/talk.mp4: On posts/alpha.md. Anyone can open it",
+          "posts/talk.mp3: On posts/alpha.md. Anyone can open it",
+          "posts/linked.pdf: On posts/alpha.md. Anyone can open it, because posts/beta.md uses it too",
+          "posts/plan.pdf: From now on, only the readers of posts/alpha.md can open it",
+        ]);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+        button("publish").click();
+        await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
+
+        const left = { file: "posts/plan.pdf", page, state: { is: "left_out", by: "posts/paid.md" } };
+        listed(...files.slice(0, 4), left);
+        await vi.waitFor(() => {
+          if (!modal()) mockButton.click();
+          expect(modal()).not.toBeNull();
+        });
+        expect(rows()).toEqual(["posts/plan.pdf: Not published, because posts/alpha.md and posts/paid.md have different readers. Keep one copy for each page"]);
+        expect(commands.deploySite).toHaveBeenCalledTimes(1);
+      });
+
+      test("Cancel sends nothing, and the next click names them again", async () => {
+        listed({ ...files[0], file: "posts/quay.jpg" });
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        button("cancel").click();
+        await vi.waitFor(() => {
+          if (!modal()) mockButton.click();
+          expect(modal()).not.toBeNull();
+        });
+        expect(rows()).toHaveLength(1);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+      });
+    });
+
     describe("folders whose pages don't link to the previous and next page", () => {
       const walks = { folder: "Walks", home: "Walks/Walks.md", step_in: null };
       const talks = { folder: "Talks", home: "Talks/index.md", step_in: "Work" };

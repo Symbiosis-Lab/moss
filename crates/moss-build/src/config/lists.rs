@@ -258,11 +258,11 @@ fn delimiter_of(text: &str) -> char {
     if first.contains(';') && !first.contains(',') { ';' } else { ',' }
 }
 
-/// Every list a page or a data file under a rule is for, with where it is named.
+/// Every list a page or a file under a rule is for, with where it is named.
 pub fn named_by<'a>(
     documents: &'a [crate::build::types::ParsedDocument],
-    files: &'a [crate::types::content::FileInfo],
-    policy: &moss_core::frontmatter::source_policy::SourcePolicy,
+    files: impl IntoIterator<Item = &'a crate::types::content::FileInfo>,
+    policy: &crate::build::scan::members::FilePolicy,
 ) -> Vec<(&'a str, ListName)> {
     use crate::build::scan::members::{file_access, FileAccess};
     use moss_core::frontmatter::members::Gate;
@@ -270,11 +270,11 @@ pub fn named_by<'a>(
         Some(Gate::List(name)) => Some((doc.source_path.as_deref().unwrap_or(&doc.url_path), name)),
         _ => None,
     });
-    let data = files.iter().filter_map(|file| match file_access(policy, &file.path) {
+    let files = files.into_iter().filter_map(|file| match file_access(policy, &file.path) {
         FileAccess::Gated(Gate::List(name)) => Some((file.path.as_str(), name)),
         _ => None,
     });
-    pages.chain(data).collect()
+    pages.chain(files).collect()
 }
 
 /// What the editor's current text of a list holds, with no file behind it.

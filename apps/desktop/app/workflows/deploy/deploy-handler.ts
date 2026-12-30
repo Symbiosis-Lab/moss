@@ -24,7 +24,7 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, membersFilesGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
 import { failedTooltip, lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
@@ -761,6 +761,7 @@ export class DeployHandler {
       ),
       ...removalGateDeps(this.folderPath, commands),
       ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
+      ...membersFilesGateDeps(this.folderPath, publishPreflightStore),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
         const r = await commands.getDeployConfig();

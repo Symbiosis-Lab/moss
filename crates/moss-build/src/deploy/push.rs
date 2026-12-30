@@ -771,6 +771,7 @@ mod tests {
                 unresolved_inputs: vec!["about.md".into()],
                 drafts_linked: vec![],
                 remote_pictures: vec![], unlinked_folders: Vec::new(),
+                members_files: Vec::new(),
             },
         );
         let identity = Identity::generate().unwrap();

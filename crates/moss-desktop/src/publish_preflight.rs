@@ -122,6 +122,7 @@ mod tests {
         let named = moss_build::build::types::UnlinkedFolder { folder: "Walks".into(), home: "Walks/Walks.md".into(), step_in: None };
         moss_build::system::build_records::records().install_publish_preflight(&folder, moss_build::build::types::PublishPreflightProjection {
             build_generation: 1, missing_references: vec![], unresolved_inputs: vec![], drafts_linked: vec![], remote_pictures: vec![], unlinked_folders: vec![named],
+            members_files: Vec::new(),
         });
         for (links, line) in [(true, "series: true"), (false, "series: false")] {
             answer_unlinked_folder(folder.clone(), "Walks/Walks.md".into(), links).await.unwrap();

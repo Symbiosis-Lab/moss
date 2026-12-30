@@ -8,8 +8,12 @@ use moss_core::frontmatter::members::{declared_access, Gate, Members};
 use crate::build::scan::{classify, page_map, path_collision::{logical_path, nfc_name_order, on_disk}};
 use crate::types::content::FileInfo;
 
+mod page_files;
+pub use page_files::{FilePolicy, FileState, MembersFile, MembersUses};
+pub(crate) use page_files::decide;
+
 /// Access policy changes invalidate cached parses and rendered pages.
-pub(crate) const CACHE_REVISION: &str = "access-2";
+pub(crate) const CACHE_REVISION: &str = "access-3";
 
 /// Who may fetch a file that is not a page, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,47 +42,95 @@ impl FileAccess {
     }
 }
 
-/// The access a folder's cascade gives the file at `rel_path`. Pictures,
-/// video and audio stay public, since a members page's public part (its
-/// cover, its preview) may show them and their encoders write beside them;
-/// so do a notebook, which its own viewer serves, and the stylesheets,
-/// scripts and fonts a public version draws with. Every other file beneath
-/// the cascade is gated by where it sits, so renaming it cannot open it.
-pub(crate) fn file_access(policy: &SourcePolicy, rel_path: &str) -> FileAccess {
+/// Why a file of this kind is public wherever it sits: pictures, video and
+/// audio, since a members page's public part (its cover, its preview) may show
+/// them and their encoders write beside them; a notebook, which its own viewer
+/// serves; and the stylesheets, scripts and fonts a public version draws with.
+fn public_kind(rel_path: &str) -> Option<PublicKind> {
     use moss_core::resolve::ext_kind::{reference_kind_for_ext, ExtKind};
-    if classify::is_page_path(Path::new(rel_path)) { return FileAccess::Public; }
-    let Some(access) = policy.inherited(rel_path).filter(|access| access.is_restricted()) else { return FileAccess::Public };
     let ext = Path::new(rel_path).extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
-    if matches!(ext.as_str(), "js" | "mjs") {
-        FileAccess::PublicByKind(PublicKind::Script)
-    } else if matches!(reference_kind_for_ext(&ext), ExtKind::Image | ExtKind::Video | ExtKind::Audio | ExtKind::Transclusion | ExtKind::Notebook)
-        || matches!(ext.as_str(), "css" | "woff" | "woff2" | "ttf" | "otf")
-    {
-        FileAccess::PublicByKind(PublicKind::Other)
-    } else {
-        access.gate().map_or(FileAccess::Withheld, FileAccess::Gated)
+    if matches!(ext.as_str(), "js" | "mjs") { return Some(PublicKind::Script); }
+    let public = matches!(reference_kind_for_ext(&ext), ExtKind::Image | ExtKind::Video | ExtKind::Audio | ExtKind::Transclusion | ExtKind::Notebook)
+        || matches!(ext.as_str(), "css" | "woff" | "woff2" | "ttf" | "otf");
+    public.then_some(PublicKind::Other)
+}
+
+/// The access a folder's cascade gives the file at `rel_path`. A file beneath
+/// a restricting cascade is gated by where it sits, unless its kind is public,
+/// so renaming it cannot open it.
+fn folder_access(policy: &SourcePolicy, rel_path: &str) -> FileAccess {
+    if classify::is_page_path(Path::new(rel_path)) { return FileAccess::Public; }
+    let Some(closed) = closed_by_folder(policy, rel_path) else { return FileAccess::Public };
+    public_kind(rel_path).map_or(closed, FileAccess::PublicByKind)
+}
+
+/// The access a restricting cascade over `rel_path` gives, whatever its kind.
+fn closed_by_folder(policy: &SourcePolicy, rel_path: &str) -> Option<FileAccess> {
+    let access = policy.inherited(rel_path).filter(|access| access.is_restricted())?;
+    Some(access.gate().map_or(FileAccess::Withheld, FileAccess::Gated))
+}
+
+/// Who may fetch the file at `rel_path`: its folder's readers when a rule
+/// covers it, else the readers of the members pages that alone use it.
+pub(crate) fn file_access(policy: &FilePolicy, rel_path: &str) -> FileAccess {
+    match folder_access(&policy.folders, rel_path) {
+        FileAccess::Public => policy.pages.get(rel_path).copied().unwrap_or(FileAccess::Public),
+        folder => folder,
     }
 }
 
 /// The scripts a members folder publishes to everyone, in the order given:
 /// each that gets an address and is public only by its kind.
-pub(crate) fn public_scripts<'a>(files: impl IntoIterator<Item = &'a FileInfo>, policy: &SourcePolicy) -> Vec<String> {
+fn folder_scripts<'a>(files: impl IntoIterator<Item = &'a FileInfo>, policy: &SourcePolicy) -> Vec<MembersFile> {
     files.into_iter().map(|file| file.path.as_str())
         .filter(|path| !crate::build::render::is_ignored_root_theme_file(path) && crate::build::served_path::ServedPath::from_source(path).is_ok())
-        .filter(|path| file_access(policy, path) == FileAccess::PublicByKind(PublicKind::Script))
-        .map(str::to_string)
+        .filter(|path| folder_access(policy, path) == FileAccess::PublicByKind(PublicKind::Script))
+        .map(|path| MembersFile { file: path.to_string(), page: None, state: FileState::OpenKind })
         .collect()
 }
 
-/// The publish summary's line for those scripts: a count and the first.
-/// `None` is a folder no build in this process has listed.
-pub(crate) fn public_scripts_line(scripts: Option<&[String]>) -> Option<String> {
-    let Some(scripts) = scripts else { return Some("Scripts in members folders: not listed.".into()) };
-    match scripts {
-        [] => None,
-        [only] => Some(format!("1 script in a members folder is published to everyone: {only}")),
-        [first, ..] => Some(format!("{} scripts in members folders are published to everyone, first {first}", scripts.len())),
+/// The publish summary's lines: those of each page, then a count of the
+/// scripts in members folders and the first. `None` is a folder no build in
+/// this process has listed.
+pub(crate) fn members_files_lines(files: Option<&[MembersFile]>) -> Vec<String> {
+    let Some(files) = files else { return vec!["Files of members pages: not listed.".into()] };
+    let mut lines = page_lines(files);
+    match files.iter().filter(|file| file.page.is_none()).map(|file| &file.file).collect::<Vec<_>>()[..] {
+        [] => {}
+        [only] => lines.push(format!("1 script in a members folder is published to everyone: {only}")),
+        [first, ref rest @ ..] => lines.push(format!("{} scripts in members folders are published to everyone, first {first}", rest.len() + 1)),
     }
+    lines
+}
+
+/// What a person is told about the files each members page uses.
+fn page_lines(files: &[MembersFile]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut pages: Vec<&str> = files.iter().filter_map(|file| file.page.as_deref()).collect();
+    pages.sort_unstable();
+    pages.dedup();
+    for page in pages {
+        let on_page = |file: &&MembersFile| file.page.as_deref() == Some(page);
+        let open: Vec<String> = files.iter().filter(on_page).filter(|file| file.state.is_open()).map(|file| match &file.state {
+            FileState::OpenUsedBy(by) if by == page => format!("{} (also in its open part)", file.file),
+            FileState::OpenUsedBy(by) => format!("{} (also used by {by})", file.file),
+            _ => file.file.clone(),
+        }).collect();
+        if !open.is_empty() {
+            let by_kind = |html: bool| files.iter().filter(on_page).any(|file| file.state == FileState::OpenKind && page_files::is_html(&file.file) == html);
+            let media = if by_kind(false) { " Pictures, video and audio are always public." } else { "" };
+            let html = if by_kind(true) { " An HTML page is public unless its folder is for members." } else { "" };
+            lines.push(format!("{page} is for members, but anyone can open these files: {}.{media}{html}", open.join(", ")));
+        }
+        for file in files.iter().filter(on_page) {
+            match &file.state {
+                FileState::LeftOut(other) => lines.push(format!("{} is used by two pages with different readers, {page} and {other}, so it is not published. Keep one copy for each page.", file.file)),
+                FileState::Closed(_) => lines.push(format!("{} was open to everyone. Now only the readers of {page} can open it.", file.file)),
+                _ => {}
+            }
+        }
+    }
+    lines
 }
 
 /// The embeds a page may not show, one line each naming the page and the
@@ -109,39 +161,78 @@ fn embeds_of(
     parse_config: &moss_core::ast::ParseConfig,
     graph: &moss_core::content_graph::ContentGraph,
 ) -> Vec<String> {
-    use moss_core::resolve::asset_class::{resolve_file_target, AssetResolution};
-    moss_core::resolve::authored_assets::extract_authored_asset_refs(source, parse_config)
-        .into_iter()
-        .filter(|reference| reference.is_embed)
-        .filter(|reference| {
-            let (target, _) = moss_core::resolve::embeds::split_embed_target(&reference.raw.text);
-            let target = target.split('|').next().unwrap_or(target).trim();
-            let file = match resolve_file_target(target, source_path, graph) {
-                AssetResolution::Resolved { root_rel, .. } => root_rel,
-                AssetResolution::Ambiguous { chosen, .. } => chosen,
-                AssetResolution::NotFound => return false,
-            };
-            match file_access(policy, &file) {
-                FileAccess::Gated(gate) => allowed != Some(gate),
-                FileAccess::Withheld => true,
-                _ => false,
-            }
+    authored_files(source_path, source, parse_config, graph)
+        .filter(|(reference, _)| reference.is_embed)
+        .filter(|(_, file)| match folder_access(policy, file) {
+            FileAccess::Gated(gate) => allowed != Some(gate),
+            FileAccess::Withheld => true,
+            _ => false,
         })
-        .map(|reference| reference.raw.text)
+        .map(|(reference, _)| reference.raw.text)
         .collect()
 }
 
+/// Each file `source` names, with the reference as the author wrote it.
+fn authored_files<'a>(
+    source_path: &'a str,
+    source: &str,
+    parse_config: &moss_core::ast::ParseConfig,
+    graph: &'a moss_core::content_graph::ContentGraph,
+) -> impl Iterator<Item = (moss_core::resolve::authored_assets::AuthoredAssetRef, String)> + 'a {
+    use moss_core::resolve::asset_class::{resolve_file_target, AssetResolution};
+    moss_core::resolve::authored_assets::extract_authored_asset_refs(source, parse_config).into_iter().filter_map(move |reference| {
+        let (target, _) = moss_core::resolve::embeds::split_embed_target(&reference.raw.text);
+        let target = target.split('|').next().unwrap_or(target).trim();
+        // Else another site's file would count as the one here of the same name.
+        if moss_core::resolve::link_class::is_external(target) { return None; }
+        let file = match resolve_file_target(target, source_path, graph) {
+            AssetResolution::Resolved { root_rel, .. } => root_rel,
+            AssetResolution::Ambiguous { chosen, .. } => chosen,
+            AssetResolution::NotFound => return None,
+        };
+        Some((reference, file))
+    })
+}
+
+/// The files a members page's `whole` source names and its public source does not.
+pub(crate) fn files_below_the_line(
+    source_path: &str,
+    public_source: &str,
+    whole: &str,
+    parse_config: &moss_core::ast::ParseConfig,
+    graph: &moss_core::content_graph::ContentGraph,
+) -> Vec<String> {
+    let public: HashSet<String> = authored_files(source_path, public_source, parse_config, graph).map(|(_, file)| file).collect();
+    authored_files(source_path, whole, parse_config, graph).map(|(_, file)| file).filter(|file| !public.contains(file)).collect()
+}
+
 /// The members checks a build makes once it has read its pages: stop on an
-/// embed its readers may not read, then name each script a members folder
-/// publishes to everyone and record the list for the publish summary.
-pub(crate) fn check_build(folder: &str, embeds: &[String], files: &[FileInfo], policy: &SourcePolicy) -> Result<(), String> {
+/// embed its readers may not read, then say which files of members pages and
+/// folders are open.
+pub(crate) fn check_build(folder: &str, embeds: &[String], files: &[FileInfo], policy: &FilePolicy, mut listed: Vec<MembersFile>) -> Result<(), String> {
     refuse_gated_embeds(embeds)?;
-    let scripts = public_scripts(files, policy);
-    for path in &scripts {
-        crate::build::cli_output::log_note!("{path} is in a members folder and is published to everyone. Put members-only data in a CSV or JSON file.");
-    }
-    crate::system::build_records::records().record_public_scripts(folder, scripts);
+    let scripts = folder_scripts(files, &policy.folders);
+    listed.extend(scripts.into_iter().filter(|script| !listed.iter().any(|file| file.file == script.file)).collect::<Vec<_>>());
+    crate::system::build_records::records().record_members_files(folder, name_files(folder, listed));
     Ok(())
+}
+
+/// Name the files on the list, and return it for the dry run and the publish
+/// dialog. A build that ends unchanged repeats the list of the build it keeps,
+/// without the closings a publish has made since.
+pub(crate) fn name_files(folder: &str, mut listed: Vec<MembersFile>) -> Vec<MembersFile> {
+    let live = crate::build::manifest::backfill::published_dir(&crate::moss_paths::MossPaths::new(Path::new(folder)));
+    listed.retain(|file| match &file.state {
+        FileState::Closed(address) => live.as_ref().is_some_and(|dir| dir.join(address).is_file()),
+        _ => true,
+    });
+    for line in page_lines(&listed) {
+        crate::build::cli_output::log_note!("{line}");
+    }
+    for MembersFile { file, .. } in listed.iter().filter(|file| file.page.is_none()) {
+        crate::build::cli_output::log_note!("{file} is in a members folder and is published to everyone. Put members-only data in a CSV or JSON file.");
+    }
+    listed
 }
 
 /// Stop a build that would show a file to readers who may not read it.
@@ -271,19 +362,19 @@ mod tests {
         let policy = |homes: &[(&str, Option<Members>)]| SourcePolicy::from_homes(homes.iter().map(|(home, access)| (*home, HomeCascade::Read(access.map(Declaration::legacy)))), false);
         let notes = policy(&[("notes/index.md", Some(Members::Subscribers)), ("notes/open/index.md", Some(Members::Public)), ("ledger/index.md", Some(Members::Paid))]);
         let script = FileAccess::PublicByKind(PublicKind::Script);
-        assert_eq!(file_access(&notes, "notes/detail.js"), script);
-        assert_eq!(file_access(&notes, "notes/charts/regions.MJS"), script);
-        assert_eq!(file_access(&notes, "ledger/totals.js"), script, "a paid cascade restricts too");
-        assert_eq!(file_access(&notes, "detail.js"), FileAccess::Public, "no cascade");
-        assert_eq!(file_access(&notes, "notes/open/detail.js"), FileAccess::Public, "the nearest cascade is public");
-        assert_eq!(file_access(&policy(&[]), "notes/detail.js"), FileAccess::Public);
-        assert_eq!(file_access(&notes, "notes/detail.json"), FileAccess::Gated(Gate::Subscribers));
-        assert_eq!(file_access(&notes, "ledger/detail.json"), FileAccess::Withheld);
+        assert_eq!(folder_access(&notes, "notes/detail.js"), script);
+        assert_eq!(folder_access(&notes, "notes/charts/regions.MJS"), script);
+        assert_eq!(folder_access(&notes, "ledger/totals.js"), script, "a paid cascade restricts too");
+        assert_eq!(folder_access(&notes, "detail.js"), FileAccess::Public, "no cascade");
+        assert_eq!(folder_access(&notes, "notes/open/detail.js"), FileAccess::Public, "the nearest cascade is public");
+        assert_eq!(folder_access(&policy(&[]), "notes/detail.js"), FileAccess::Public);
+        assert_eq!(folder_access(&notes, "notes/detail.json"), FileAccess::Gated(Gate::Subscribers));
+        assert_eq!(folder_access(&notes, "ledger/detail.json"), FileAccess::Withheld);
         for other in ["notes/site.css", "notes/face.woff2", "notes/cover.jpg"] {
-            assert_eq!(file_access(&notes, other), FileAccess::PublicByKind(PublicKind::Other), "{other}");
+            assert_eq!(folder_access(&notes, other), FileAccess::PublicByKind(PublicKind::Other), "{other}");
         }
-        assert_eq!(file_access(&notes, "notes/article.md"), FileAccess::Public, "a page's access is its render's");
-        assert!(file_access(&notes, "notes/detail.js").is_public());
+        assert_eq!(folder_access(&notes, "notes/article.md"), FileAccess::Public, "a page's access is its render's");
+        assert!(folder_access(&notes, "notes/detail.js").is_public());
     }
 
     #[test]
