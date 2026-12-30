@@ -32,6 +32,7 @@ All notable changes to moss will be documented here.
 - Opening the font sizes on an article with the keyboard puts you on the current size, and closing them returns you to the button. Before, the focus stayed on the button, which was hidden. Escape also closes sizes opened with the mouse.
 - An empty folder opens with the starter choices again, whether you open it or make it as a new site. Before, a Mac showed only a blank home page until you pressed the edit button.
 - While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
+- On macOS and Linux, `moss import` puts the readers from a Ghost export on the site's waiting list, as the app does when it opens the same file, so you can add them under Email Newsletter ▸ Subscribers once the site is published. Before, the command only printed where it had kept the reader files.
 - The Ghost sign-in form appears as soon as it loads. Before, moss held it back for 15 seconds.
 - Before the first publish, Subscribers says how many readers publishing will add, where it read "0 eligible for email".
 - In the preview, a card whose picture is not there yet looks as it does on the published site when the theme styles it by the picture's file name, such as a title tile for a poster to come. Before, it was a wide empty frame.

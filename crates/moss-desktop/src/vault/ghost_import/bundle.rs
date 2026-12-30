@@ -1,8 +1,8 @@
 //! Raw Ghost exports and private subscriber records stay outside the site.
-use std::{fs, io::Write, path::{Path, PathBuf}};
-use sha2::{Digest, Sha256};
+use std::{fs, path::{Path, PathBuf}};
 use super::Refusal;
-
+pub use moss_build::vault::import::waiting_readers::{folder_identity, private_dir, private_write, storage_outside_site, MemberHandoff, PRIVATE_STORAGE};
+use moss_build::vault::import::waiting_readers::{create_private_dir, folder_key, member_directory, unix_seconds, write_record};
 static MEMBERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Handoff directories an import in this process is writing into.
@@ -17,69 +17,8 @@ pub struct Bundle {
     pub missing: Vec<&'static str>,
 }
 
-/// Whether owner-only storage exists here. Without it nothing private is
-/// written: a Ghost import is the public site's, and no readers ever wait.
-pub const PRIVATE_STORAGE: bool = cfg!(unix);
-
 /// How long an unclaimed reader list is kept while its folder still exists.
 pub const UNCLAIMED_RETENTION: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
-
-#[cfg(unix)]
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new().mode(0o700).create(path)
-}
-
-#[cfg(not(unix))]
-fn create_private_dir(_: &Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
-pub fn private_dir(path: &Path) -> Result<(), String> {
-    if !PRIVATE_STORAGE {
-        return Err("Private Ghost imports are not supported on this platform yet.".into());
-    }
-    if !path.exists() {
-        create_private_dir(path).map_err(|_| "Could not create private import storage.".to_string())?;
-    }
-    let metadata = fs::symlink_metadata(path).map_err(|_| "Could not inspect import storage.")?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("Import storage must be a private directory.".into());
-    }
-    #[cfg(unix)] {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|_| "Could not protect private import storage.".to_string())?;
-    }
-    Ok(())
-}
-
-/// Check canonical ancestry before permissions or data are written. An app-cache
-/// ancestor symlink must not put a private export under the site's synced tree.
-pub fn storage_outside_site(path: &Path, folder: &Path) -> Result<PathBuf, String> {
-    let folder = fs::canonicalize(folder).map_err(|_| "The site folder is unavailable.")?;
-    let resolved = if path.exists() {
-        fs::canonicalize(path).map_err(|_| "Private storage is unavailable.")?
-    } else {
-        let parent = path.parent().ok_or("Private storage has no parent.")?;
-        let name = path.file_name().ok_or("Private storage needs a name.")?;
-        fs::canonicalize(parent).map_err(|_| "Private storage parent is unavailable.")?.join(name)
-    };
-    if resolved.starts_with(folder) { return Err("Import storage must be outside the site folder.".into()); }
-    private_dir(path)?;
-    fs::canonicalize(path).map_err(|_| "Private storage is unavailable.".into())
-}
-
-pub fn private_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)] {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path).and_then(|mut f| { f.write_all(bytes)?; f.sync_all() })
-        .map_err(|_| "Could not save the private import bundle.".to_string())
-}
 
 impl Bundle {
     pub fn create(cache: &Path) -> Result<Self, String> {
@@ -175,14 +114,6 @@ pub fn preserve_signed_in(app_data: &Path, folder: &Path, source: &str) -> Resul
     claim(app_data, folder, Some(site.to_string()))
 }
 
-#[cfg(unix)]
-pub(super) fn folder_identity(folder: &Path) -> Result<(u64, u64), String> {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(folder).map(|m| (m.dev(), m.ino())).map_err(|_| "Site unavailable.".into())
-}
-
-#[cfg(not(unix))]
-pub(super) fn folder_identity(_: &Path) -> Result<(u64, u64), String> { Err("Private storage is unavailable.".into()) }
 fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers, String> {
     let identity = if PRIVATE_STORAGE { Some(folder_identity(folder)?) } else { None };
     let destination = member_directory(app_data, folder)?;
@@ -199,25 +130,10 @@ fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers
         fs::remove_dir_all(&destination).map_err(|_| "Could not replace an empty reader record.")?;
     }
     create_private_dir(&destination).map_err(|_| waiting.to_string())?;
-    let record = MemberHandoff {
-        version: 2,
-        identity,
-        migrate: site.is_some() && subscribers::transfer::TRANSFER_ENABLED,
-        site,
-        id: uuid::Uuid::new_v4().to_string(),
-        readers: 0, needs_sign_in: false, withdrawals: 0,
-        directory: destination.clone(),
-        folder: fs::canonicalize(folder).map_err(|_| "The import folder is unavailable.")?,
-        created: unix_seconds(std::time::SystemTime::now()),
-    };
-    let written = serde_json::to_vec(&record).map_err(|_| "Could not record the waiting readers.".to_string())
-        .and_then(|bytes| private_write(&destination.join("pending.json"), &bytes));
-    if let Err(error) = written {
-        let _ = fs::remove_dir_all(&destination);
-        return Err(error);
-    }
+    let id = write_record(&destination, &destination, folder, site, subscribers::transfer::TRANSFER_ENABLED)
+        .inspect_err(|_| { let _ = fs::remove_dir_all(&destination); })?;
     claimed.push(destination.clone());
-    Ok(Readers { directory: destination, kept: true, id: record.id })
+    Ok(Readers { directory: destination, kept: true, id })
 }
 
 /// A private directory for readers nobody keeps: an import into a folder whose
@@ -273,49 +189,10 @@ pub struct MemberReport {
     pub withdrawals: usize,
 }
 
-/// Native-only handoff for a list importer. Never log or
-/// send this value to the site, renderer, or report. The path is validated on read.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemberHandoff {
-    version: u8,
-    #[serde(default)]
-    identity: Option<(u64, u64)>,
-    #[serde(default)]
-    site: Option<String>,
-    pub id: String,
-    /// Counted from the kept files on every read, never stored.
-    #[serde(skip)]
-    pub readers: usize,
-    #[serde(skip)]
-    needs_sign_in: bool,
-    #[serde(skip)]
-    withdrawals: usize,
-    #[serde(default)]
-    migrate: bool,
-    pub directory: PathBuf,
-    /// The folder's canonical path when the list was kept; the sweep deletes
-    /// the list once that folder is gone.
-    folder: PathBuf,
-    /// Seconds since the Unix epoch.
-    created: u64,
-}
-impl MemberHandoff {
-    pub fn report(&self) -> MemberReport {
-        MemberReport { id: self.id.clone(), readers: self.readers, needs_sign_in: self.needs_sign_in, withdrawals: self.withdrawals }
+impl From<MemberHandoff> for MemberReport {
+    fn from(list: MemberHandoff) -> Self {
+        Self { id: list.id, readers: list.readers, needs_sign_in: list.needs_sign_in, withdrawals: list.withdrawals }
     }
-}
-
-fn member_directory(app_data: &Path, folder: &Path) -> Result<PathBuf, String> {
-    let app_data = storage_outside_site(app_data, folder)?;
-    let imports = app_data.join("imports");
-    private_dir(&imports)?;
-    Ok(imports.join(folder_key(folder)?))
-}
-
-fn folder_key(folder: &Path) -> Result<String, String> {
-    let folder = fs::canonicalize(folder).map_err(|_| "The import folder is unavailable.")?;
-    Ok(format!("{:x}", Sha256::digest(folder.to_string_lossy().as_bytes())))
 }
 
 fn private_read(path: &Path) -> Result<Vec<u8>, String> {
@@ -395,10 +272,6 @@ pub fn remove_pending_members(app_data: &Path, folder: &Path, expected_id: &str)
     let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
     if record.id != expected_id { return Err(Refusal::ListChanged.into()); }
     fs::remove_dir_all(directory).map_err(|_| "Could not remove the private reader list.".into())
-}
-
-fn unix_seconds(time: std::time::SystemTime) -> u64 {
-    time.duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Run at app start. A list is keyed by its folder's path, so one whose folder

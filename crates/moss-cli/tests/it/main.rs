@@ -34,6 +34,8 @@ mod deploy_site_files_test;
 mod describe_country_map_test;
 mod describe_hosts_test;
 mod dot_named_site_test;
+#[cfg(unix)]
+mod ghost_readers_test;
 mod edit_cli_test;
 mod edit_service_test;
 mod fence_warnings_test;
