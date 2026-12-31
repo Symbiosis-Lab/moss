@@ -5,7 +5,7 @@ use url::Url;
 use super::super::scrape::{
     crawl_state::HostPacer,
     crawler::{host_of, looks_like_html_page},
-    design::{capture_site_chrome, Capture, ChromeSummary, HomePage},
+    design::{capture_site_chrome, fetch_sheets, Capture, ChromeSummary, HomePage},
     fetch::{fetch_page, observe_pace, Client},
     scope::{is_within_scope, UrlScope},
 };
@@ -42,8 +42,9 @@ pub(super) async fn capture(
         Some(url) => public_page(url, &scope, client, pacer).await,
         None => None,
     };
+    let sheets = fetch_sheets(&home, client, pacer).await;
     capture_site_chrome(&Capture {
-        out_dir, client, home: &home, keep_title: true, assets: Some(assets), listed: listed.as_ref(), post: post.as_deref(), written, menu: &[],
+        out_dir, client, home: &home, sheets: &sheets, keep_title: true, assets: Some(assets), listed: listed.as_ref(), post: post.as_deref(), written, menu: &[],
         newsletter: true,
     }, pacer).await
 }

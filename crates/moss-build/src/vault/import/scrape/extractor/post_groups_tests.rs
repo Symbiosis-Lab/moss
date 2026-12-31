@@ -40,7 +40,7 @@ fn a_card_with_a_linked_heading_needs_only_the_post_link() {
 fn a_missing_group_mark_prevents_a_partial_rewrite() {
     let found = groups(&format!("{}<h2>More</h2>{}", cards(&["kites"]), cards(&["boats"])));
     let note = mark(PLACE, 0).to_string();
-    assert!(put_back(&note, &found, &HashMap::new(), &HashSet::new(), None).is_none());
+    assert!(put_back(&note, &found, &HashMap::new(), &HashSet::new(), None, &[]).is_none());
 }
 
 #[test]
@@ -116,4 +116,65 @@ fn a_link_beside_a_sections_heading_goes_after_its_posts() {
     let at = |text: &str| out.find(text).unwrap_or_else(|| panic!("{text}: {out}"));
     assert!(at("Most read") < at("On tides") && at("On boats") < at("View all") && !out.contains("Next"), "{out}");
     assert_eq!(groups(&out)[0].leads_to, ["https://notes.example.test/blog/"]);
+}
+
+/// A topic as a theme's row of them prints one, its posts by title alone.
+fn topic(name: &str, slugs: &[&str]) -> String {
+    let titles: String = slugs.iter().map(|s| format!(r#"<article class="post"><a href="/{s}/"><h3>On {s}</h3></a></article>"#)).collect();
+    format!(r#"<div><h2>{name}</h2>{titles}<a href="/more/">More</a></div>"#)
+}
+
+/// The home page of `topics`, whose source shows them all beside each other.
+/// `edit` changes the note between its reading and its writing.
+fn beside(topics: &[String], posts: &HashMap<String, String>, edit: impl Fn(String) -> String) -> String {
+    let found = groups(&topics.concat());
+    let note = found.iter().enumerate().map(|(at, group)| format!("## {}{}\n\n{}\n\n[{}More](/more/)\n\n", mark(OVER, at), group.heading, mark(PLACE, at), mark(BESIDE, at))).collect();
+    let rows = [GroupRow { groups: found.iter().map(PostGroup::key).collect(), columns: found.len() }];
+    put_back(&edit(note), &found, posts, &HashSet::new(), None, &rows).unwrap().0
+}
+
+#[test]
+fn topics_beside_each_other_are_the_columns_of_one_grid() {
+    let same_first_post = [topic("Tin", &["kites", "boats"]), topic("Brass", &["kites"])];
+    assert_eq!(beside(&same_first_post, &HashMap::new(), |note| note).trim_end(), "\
+:::grid 2
+## Tin
+
+- [On kites](https://notes.example.test/kites/)
+- [On boats](https://notes.example.test/boats/)
+
+[More](/more/)
++++
+## Brass
+
+- [On kites](https://notes.example.test/kites/)
+
+[More](/more/)
+:::");
+}
+
+#[test]
+fn a_heading_broken_over_lines_names_the_same_topic() {
+    let key = |name| groups(&topic(name, &["kites", "boats"]))[0].key();
+    assert_eq!(key("\n    Field\n    Guide\n  "), key("Field Guide"));
+}
+
+#[test]
+fn topics_that_would_lose_something_as_columns_stay_stacked() {
+    let (tin, brass) = (topic("Tin", &["tides", "boats"]), topic("Brass", &["lamps"]));
+    let picture = brass.replace("<h3>", r#"<img src="/lamp.jpg"><h3>"#);
+    let excerpt = brass.replace("</article>", "<p>An excerpt.</p></article>");
+    let newest = topic("Latest", &["kites", "lamps"]);
+    let days = POSTS.iter().map(|(slug, day)| (norm_url(&format!("https://notes.example.test/{slug}/")).unwrap(), day.to_string())).collect();
+    let stray = |note: String| note.replacen("## ", "A line of the page's own.\n\n## ", 2).replacen("A line of the page's own.\n\n", "", 1);
+    for (why, note) in [
+        ("a picture", beside(&[tin.clone(), picture], &HashMap::new(), |note| note)),
+        ("an excerpt", beside(&[tin.clone(), excerpt], &HashMap::new(), |note| note)),
+        ("two equal topics", beside(&[tin.clone(), tin.clone()], &HashMap::new(), |note| note)),
+        ("a line that is no topic's", beside(&[tin.clone(), brass], &HashMap::new(), stray)),
+        ("the feed", beside(&[newest, tin], &days, |note| note)),
+    ] {
+        assert!(!note.contains("- [") && note.contains("+++"), "{why}: {note}");
+        assert!(note.lines().filter(|line| line.starts_with("## ")).count() == 2 && !note.contains(is_mark), "{why}: {note}");
+    }
 }

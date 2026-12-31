@@ -21,7 +21,7 @@ use crate::build::theme_lint::PROP_DECL;
 use super::facts::sel;
 use super::mapping::{self, Overrides};
 use super::style::{self, FontFace, Sheet};
-use super::{Capture, ChromePart, ChromeSummary};
+use super::{Capture, ChromePart, ChromeSummary, HomePage, HomeSheets};
 
 pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary, facts: &style::StyleFacts) -> Result<(), String> {
     capture.client.check_cancelled()?;
@@ -74,11 +74,12 @@ fn has_theme_overrides(css: &str) -> bool {
 /// Every stylesheet of the home page in document order: each `<style>` as
 /// written after the sheets it `@import`s, each linked one fetched. A sheet
 /// that cannot be fetched, and one a fetched sheet `@import`s (not followed),
-/// leave the read incomplete; `notes` names each.
-pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
-    let Ok(base) = Url::parse(page_url) else { return Vec::new() };
+/// leave the read incomplete; the notes name each.
+pub(crate) async fn fetch_sheets(home: &HomePage, client: &Client, pacer: &mut HostPacer) -> HomeSheets {
+    let mut read = HomeSheets::default();
+    let Ok(base) = Url::parse(&home.url) else { return read };
     let found: Vec<Result<String, Url>> = {
-        let doc = Html::parse_document(html);
+        let doc = Html::parse_document(&home.html);
         doc.select(&sel("style, link[rel~=stylesheet][href]"))
             .filter(|e| e.value().attr("media").is_none_or(|m| !m.trim().eq_ignore_ascii_case("print")))
             .flat_map(|e| -> Vec<Result<String, Url>> {
@@ -93,10 +94,9 @@ pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pa
             })
             .collect()
     };
-    let mut sheets = Vec::new();
     for item in found {
         match item {
-            Ok(css) => sheets.push(Sheet { css, base: base.clone() }),
+            Ok(css) => read.sheets.push(Sheet { css, base: base.clone() }),
             Err(url) => {
                 let host = host_of(url.as_str());
                 pacer.wait(&host).await;
@@ -105,16 +105,16 @@ pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pa
                 match fetched {
                     Ok(css) => {
                         for imported in crate::build::render::css_import_urls(&css) {
-                            notes.push(format!("stylesheet {url} imports {imported}, which is not read"));
+                            read.notes.push(format!("stylesheet {url} imports {imported}, which is not read"));
                         }
-                        sheets.push(Sheet { css, base: url });
+                        read.sheets.push(Sheet { css, base: url });
                     }
-                    Err(e) => notes.push(format!("stylesheet {url} could not be read ({e}), so what it styles is missing")),
+                    Err(e) => read.notes.push(format!("stylesheet {url} could not be read ({e}), so what it styles is missing")),
                 }
             }
         }
     }
-    sheets
+    read
 }
 
 /// The most font bytes one import copies. A family that would pass it is not

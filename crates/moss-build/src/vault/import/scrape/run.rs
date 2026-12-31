@@ -19,7 +19,7 @@ use super::converter::{
     extract_article_with_snapshot, linked_file_urls, rewrite_file_links,
 };
 use super::crawl_state::CrawlState;
-use super::design::{self, has_text_link, norm_url, Capture, ChromeSummary, HomePage};
+use super::design::{self, has_text_link, norm_url, Capture, ChromeSummary, HomePage, HomeSheets};
 use super::crawler::{
     extract_canonical_url, extract_links, host_of, is_non_page_file_url,
     looks_like_html_page,
@@ -256,13 +256,14 @@ impl PageKinds {
     }
 
     /// Put the posts of the home page's cards back on it, the only page read without them.
-    fn place_posts(&mut self, pages: &mut [PendingPage], paths: &OutputPaths, home: Option<&HomePage>, menu: &[design::NavEntry]) -> Result<HomePosts, String> {
+    fn place_posts(&mut self, pages: &mut [PendingPage], paths: &OutputPaths, home: Option<&HomePage>, sheets: &HomeSheets, menu: &[design::NavEntry]) -> Result<HomePosts, String> {
         let files: HashMap<String, String> = pages.iter().filter_map(|page| Some((norm_url(&page.source)?, paths.get(&page.source)?.clone()))).collect();
         let nav_bar = home.map(|home| design::nav_bar(home, menu, &files)).unwrap_or_default();
         let in_menu = self.standing_days.iter().filter(|(page, _)| files.get(*page).is_some_and(|file| nav_bar.contains(file)))
             .max_by_key(|(page, day)| (*day, *page));
+        let rows = home.map(|home| design::group_rows(home, sheets)).unwrap_or_default();
         for page in pages {
-            let placed = page.place_posts(paths, &self.posts, &self.archives, in_menu.map(|(_, day)| day.as_str()))?;
+            let placed = page.place_posts(paths, &self.posts, &self.archives, in_menu.map(|(_, day)| day.as_str()), &rows)?;
             if placed == HomePosts::Kept { self.feed_kept_for = in_menu.map(|(page, _)| page.clone()); }
             if placed != HomePosts::AsItWas { return Ok(placed); }
         }
@@ -828,11 +829,13 @@ pub(crate) async fn scrape_into(
 
     let failures = state.tally.failures();
     let redirects = link_rewrites(left_site.clone(), &duplicates, &scope);
+    // Before the settle: no network wait may fall between placing files and writing them.
+    let sheets = match &home_page { Some(home) => design::fetch_sheets(home, &config.client, &mut state.pacer).await, None => HomeSheets::default() };
     let (own, kept_edited) = first_writes.settle(out_dir, held);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
     first_writes.place(out_dir, &paths, &own);
     // Only the folder's own home page lists the folder's pages.
-    let home_posts = if paths.home() == Some("index.md") { kinds.place_posts(&mut pending, &paths, home_page.as_ref(), &config.menu)? } else { HomePosts::AsItWas };
+    let home_posts = if paths.home() == Some("index.md") { kinds.place_posts(&mut pending, &paths, home_page.as_ref(), &sheets, &config.menu)? } else { HomePosts::AsItWas };
     let (written, _) = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
@@ -848,6 +851,7 @@ pub(crate) async fn scrape_into(
                 out_dir,
                 client: &config.client,
                 home,
+                sheets: &sheets,
                 keep_title: false,
                 assets: Some(&state.assets),
                 listed: match &home_posts { HomePosts::Listed(links) => Some(links), _ => None },

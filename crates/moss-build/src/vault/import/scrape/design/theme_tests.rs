@@ -84,7 +84,8 @@ async fn a_stylesheet_is_fetched_from_the_own_site_and_not_from_another_private_
         p.own.url(), p.other.url()
     );
 
-    let sheets = fetch_sheets(&html, &format!("{}/", p.own.url()), &p.client, &mut HostPacer::default(), &mut Vec::new()).await;
+    let home = HomePage { url: format!("{}/", p.own.url()), html, is_start: true };
+    let sheets = fetch_sheets(&home, &p.client, &mut HostPacer::default()).await.sheets;
 
     assert_eq!(sheets.iter().map(|s| s.css.as_str()).collect::<Vec<_>>(), ["body { color: #111 }"]);
     own.assert_async().await;
@@ -118,7 +119,7 @@ async fn reimport_keeps_an_edited_title_without_token_overrides() {
         ..Default::default()
     };
     let capture = Capture {
-        out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
+        out_dir: root.path(), client: &Client::no_own_site(), home: &home, sheets: &HomeSheets::default(), keep_title: false,
         assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
         newsletter: false,
     };
@@ -159,7 +160,7 @@ async fn stylesheet_changes_during_font_download_survive() {
         };
         let home = super::super::HomePage { url: server.url(), html: String::new(), is_start: true };
         let capture = Capture {
-            out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
+            out_dir: root.path(), client: &Client::no_own_site(), home: &home, sheets: &HomeSheets::default(), keep_title: false,
             assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
             newsletter: false,
         };
@@ -182,7 +183,7 @@ async fn an_unreadable_stylesheet_is_never_treated_as_absent() {
     fs::write(&path, [0xff]).unwrap();
     let home = super::super::HomePage { url: "https://example.org/".into(), html: String::new(), is_start: true };
     let capture = Capture {
-        out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
+        out_dir: root.path(), client: &Client::no_own_site(), home: &home, sheets: &HomeSheets::default(), keep_title: false,
         assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
         newsletter: false,
     };

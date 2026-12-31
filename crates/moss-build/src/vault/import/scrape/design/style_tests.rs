@@ -288,3 +288,24 @@ fn important_phone_sizes_survive_later_defaults_but_yield_to_important_inline_st
     assert_eq!(facts.title[0].align, Some("center"));
     assert_eq!(post("font-size:24px !important").title[0].size, Some(24.0));
 }
+
+#[test]
+fn only_groups_alone_in_the_cells_of_a_grid_are_beside_each_other() {
+    let topic = |name: &str| format!(r#"<div class="topic"><h2>{name}</h2><article class="post"><h3><a href="/{name}/">{name}</a></h3></article></div>"#);
+    let topics = ["tin", "brass", "lead"].map(topic).concat();
+    let grid = ".row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) }";
+    for (css, cells, expected) in [
+        (grid.to_string(), topics.clone(), Some((3, 3))),
+        (grid.replace("repeat(auto-fit, minmax(280px, 1fr))", "1fr 1fr"), topics.clone(), Some((3, 2))),
+        (grid.replace("repeat(auto-fit, minmax(280px, 1fr))", "1fr"), topics.clone(), None),
+        (format!("{grid} .topic {{ grid-column: 1 }}"), topics.clone(), None),
+        (".row { display: flex }".into(), topics.clone(), None),
+        (format!("@media (max-width: 600px) {{ {grid} }}"), topics.clone(), None),
+        (grid.to_string(), format!("{topics}<p>Something else.</p>"), None),
+    ] {
+        let sheet = Sheet { css: css.clone(), base: Url::parse("https://example.org/").unwrap() };
+        let rows = group_rows(&format!(r#"<main><div class="row">{cells}</div></main>"#), "https://example.org/", &[sheet]);
+        assert_eq!(rows.first().map(|row| (row.groups.len(), row.columns)), expected, "{css}");
+        assert!(rows.len() < 2, "{css}");
+    }
+}

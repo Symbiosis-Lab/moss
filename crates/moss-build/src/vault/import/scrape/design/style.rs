@@ -22,6 +22,7 @@ use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
 use super::facts::sel;
+use super::super::extractor::post_groups::{self, card_links, GroupRow, POST_CARD};
 use crate::build::components::color_extract::{colour, Rgba};
 use moss_core::css::{declarations_with_priority, split_top_level, strip_comments, style_rules};
 use crate::build::theme_lint::{weight_of, ROOT_PX};
@@ -123,14 +124,7 @@ pub(super) enum Gate {
 /// `post` is a page of the same site whose text holds a link, where a theme's
 /// reading styles (the measure, link colour, headings in the text) show.
 pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Option<(&str, &HashSet<String>)>) -> StyleFacts {
-    let (mut author, font_faces) = collect(sheets.iter());
-    author.retain(|r| !matches!(r.gate, Gate::Opaque));
-    // A page with no stylesheet of its own shows the browser's look, not a design.
-    if author.is_empty() {
-        return StyleFacts::default();
-    }
-    let user_agent = Sheet { css: USER_AGENT_SHEET.to_string(), base: Url::parse("about:blank").expect("static url") };
-    let rules: Vec<Rule> = collect(std::iter::once(&user_agent)).0.into_iter().chain(author).collect();
+    let Some((rules, font_faces)) = page_rules(sheets) else { return StyleFacts::default() };
     let doc = Html::parse_document(html);
     let post = post.map(Html::parse_document);
     let text = post.as_ref().unwrap_or(&doc);
@@ -219,10 +213,66 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
     }
 }
 
+/// Every rule a page is drawn by, the browser's first. `None` for a page with
+/// no stylesheet of its own: it shows the browser's look, not a design.
+fn page_rules(sheets: &[Sheet]) -> Option<(Vec<Rule>, Vec<FontFace>)> {
+    let (mut author, font_faces) = collect(sheets.iter());
+    author.retain(|r| !matches!(r.gate, Gate::Opaque));
+    if author.is_empty() { return None; }
+    let user_agent = Sheet { css: USER_AGENT_SHEET.to_string(), base: Url::parse("about:blank").expect("static url") };
+    Some((collect(std::iter::once(&user_agent)).0.into_iter().chain(author).collect(), font_faces))
+}
+
+/// The groups of posts `html` shows beside each other on a wide screen: each
+/// alone in its own child of one grid.
+pub(super) fn group_rows(html: &str, url: &str, sheets: &[Sheet]) -> Vec<GroupRow> {
+    let (Some((rules, _)), Ok(base)) = (page_rules(sheets), Url::parse(url)) else { return Vec::new() };
+    let desktop = Cascade { rules: &rules, dark: false, width: Some(super::headings::WIDTHS[1]) };
+    let doc = Html::parse_document(html);
+    let groups = post_groups::read(&doc, &base);
+    let holds = |cell: ElementRef, id| doc.tree.get(id).is_some_and(|node| node.ancestors().any(|above| above.id() == cell.id()));
+    // The one group in `cell`, if all of it is there and nothing of another is.
+    let alone_in = |cell: ElementRef| {
+        let mut inside = groups.iter().enumerate().filter(|(_, group)| group.nodes().any(|id| holds(cell, id)));
+        let (at, group) = inside.next()?;
+        (inside.next().is_none() && group.nodes().all(|id| holds(cell, id))).then_some(at)
+    };
+    let mut rows = Vec::new();
+    let mut at = 0;
+    while let Some(group) = groups.get(at) {
+        let row = doc.tree.get(group.cards[0].node).into_iter().flat_map(|card| card.ancestors()).filter_map(ElementRef::wrap).find_map(|grid| {
+            let cells: Vec<ElementRef> = grid.child_elements().collect();
+            if cells.len() < 2 { return None; }
+            let held: Vec<usize> = cells.iter().map(|cell| alone_in(*cell)).collect::<Option<_>>()?;
+            let tracks = grid_tracks(&desktop.style(grid))?;
+            let plain = cells.iter().all(|cell| column_span(&desktop.style(*cell)) == Some(1));
+            (tracks > 1 && plain && held.iter().copied().eq(at..at + held.len())).then(|| (held.len(), tracks))
+        });
+        let Some((held, tracks)) = row else { at += 1; continue };
+        rows.push(GroupRow { groups: groups[at..at + held].iter().map(|group| group.key()).collect(), columns: held.min(tracks).min(4) });
+        at += held;
+    }
+    rows
+}
+
+/// How many columns a grid has. `None` for an element that is no grid.
+fn grid_tracks(style: &Computed) -> Option<usize> {
+    if !matches!(style.own.get("display").map(String::as_str), Some("grid" | "inline-grid")) { return None; }
+    style.own.get("grid-template-columns").map(|columns| track_count(columns))
+}
+
+/// The columns a grid's child takes up. A named track, unlike a span, fixes it
+/// in one place.
+fn column_span(style: &Computed) -> Option<usize> {
+    match style.own.get("grid-column").map(|v| v.trim()) {
+        None | Some("auto") => Some(1),
+        Some(value) => value.strip_prefix("span ").and_then(|n| n.trim().parse().ok()),
+    }
+}
+
 /// Follow the cards selected for the list. Another section can have its
 /// own layout, and a multi-track canvas can stack every post in one track.
 fn grid_feed(doc: &Html, desktop: &Cascade, url: &str, links: &HashSet<String>) -> bool {
-    use super::super::extractor::post_groups::{card_links, POST_CARD};
     let Ok(base) = Url::parse(url) else { return false };
     let mut feed = None;
     let mut narrowest = usize::MAX;
@@ -231,20 +281,13 @@ fn grid_feed(doc: &Html, desktop: &Cascade, url: &str, links: &HashSet<String>) 
         let Some(link) = card_links(card, &base).into_iter().find(|link| links.contains(link)) else { continue };
         let Some(parent) = card.parent().and_then(ElementRef::wrap) else { return false };
         if feed.is_some_and(|other| other != parent) { return false; }
-        // A full-width lead can precede narrower cards. A named track,
-        // unlike a span, fixes the card in one column.
-        let span = match desktop.style(card).own.get("grid-column").map(|v| v.trim()) {
-            None | Some("auto") => Some(1),
-            Some(value) => value.strip_prefix("span ").and_then(|n| n.trim().parse().ok()),
-        };
-        if let Some(n) = span.filter(|n| *n > 0) { narrowest = narrowest.min(n); }
+        // A full-width lead can precede narrower cards.
+        if let Some(n) = column_span(&desktop.style(card)).filter(|n| *n > 0) { narrowest = narrowest.min(n); }
         feed = Some(parent);
         found.insert(link);
     }
     let Some(feed) = feed.filter(|_| found.len() == links.len()) else { return false };
-    let style = desktop.style(feed);
-    matches!(style.own.get("display").map(String::as_str), Some("grid" | "inline-grid"))
-        && style.own.get("grid-template-columns").is_some_and(|columns| track_count(columns) > narrowest)
+    grid_tracks(&desktop.style(feed)).is_some_and(|tracks| tracks > narrowest)
 }
 
 fn track_count(columns: &str) -> usize {

@@ -11,7 +11,7 @@ use std::io::Write;
 use moss_core::content_graph::normalize_path;
 use std::collections::{HashMap, HashSet};
 
-use super::extractor::post_groups::{self, HomePosts, PostGroup};
+use super::extractor::post_groups::{self, GroupRow, HomePosts, PostGroup};
 use super::design::norm_url;
 use url::Url;
 
@@ -204,7 +204,7 @@ impl PendingPage {
     /// page the cards linked to, so no card goes without its page being there.
     /// A page the folder already had never takes its cards: its empty body may
     /// be one a feed left, and moss lists the posts there.
-    pub(super) fn place_posts(&mut self, paths: &OutputPaths, posts: &HashMap<String, String>, archives: &HashSet<String>, in_menu: Option<&str>) -> Result<HomePosts, String> {
+    pub(super) fn place_posts(&mut self, paths: &OutputPaths, posts: &HashMap<String, String>, archives: &HashSet<String>, in_menu: Option<&str>, rows: &[GroupRow]) -> Result<HomePosts, String> {
         let held = paths.get(&self.source).is_some_and(|path| paths.kept(path));
         let Some((rest, groups)) = self.groups.take() else { return Ok(HomePosts::AsItWas) };
         let mut links = groups.iter().flat_map(|group| &group.cards).flat_map(|card| &card.links);
@@ -215,7 +215,7 @@ impl PendingPage {
             self.content = spool(&post_groups::without_marks(&note))?;
             return Ok(HomePosts::AsItWas);
         }
-        let Some((note, outcome)) = post_groups::put_back(&note, &groups, posts, archives, in_menu) else { return Ok(HomePosts::AsItWas) };
+        let Some((note, outcome)) = post_groups::put_back(&note, &groups, posts, archives, in_menu, rows) else { return Ok(HomePosts::AsItWas) };
         self.content = spool(&note)?;
         Ok(outcome)
     }

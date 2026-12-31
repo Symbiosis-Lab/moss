@@ -13,6 +13,7 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press. If it gets no answer for eight seconds a second one starts beside it, and the press takes whichever passes.
+- An imported home page keeps topics side by side when the theme shows them that way, each a heading over a list of its posts, as Ghost's Headline does. Before, each topic became its own full-width row of cards. Topics whose posts show pictures or excerpts stay rows of cards.
 
 ## [0.15.38] - 2026-12-30
 

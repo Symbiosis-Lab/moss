@@ -34,12 +34,14 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::crawl_state::HostPacer;
+use super::extractor::post_groups::GroupRow;
 use super::fetch::Client;
 
 pub(crate) use facts::{norm_url, NavEntry};
 pub(crate) use headings::{read_sized_headings, written_as_headings, SizedHeading};
 pub(crate) use repeated_tail::lift_repeated_tail;
 pub(crate) use style::has_text_link;
+pub(crate) use theme::fetch_sheets;
 
 /// What the import did about one piece of chrome.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -133,11 +135,19 @@ pub(crate) struct HomePage {
     pub is_start: bool,
 }
 
+/// The home page's stylesheets, and a line for each that could not be read.
+#[derive(Default)]
+pub(crate) struct HomeSheets {
+    sheets: Vec<style::Sheet>,
+    notes: Vec<String>,
+}
+
 /// Everything one chrome pass needs from the finished crawl.
 pub(crate) struct Capture<'a> {
     pub out_dir: &'a Path,
     pub client: &'a Client,
     pub home: &'a HomePage,
+    pub sheets: &'a HomeSheets,
     pub keep_title: bool,
     pub assets: Option<&'a super::crawl_state::AssetMap>,
     /// Addresses of the dated feed that became the home page's own list.
@@ -159,11 +169,16 @@ pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<Stri
     write::nav_bar(written, &facts::read(&home.html, &home.url, false).nav, menu, home_note.map(String::as_str))
 }
 
+/// The groups of posts `home` shows beside each other.
+pub(super) fn group_rows(home: &HomePage, sheets: &HomeSheets) -> Vec<GroupRow> {
+    style::group_rows(&home.html, &home.url, &sheets.sheets)
+}
+
 /// Make `menu` the nav bar of the pages in `written`, for pages no home page
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu, newsletter: false })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, sheets: &HomeSheets::default(), keep_title: false, assets: None, listed: None, post: None, written, menu, newsletter: false })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.
@@ -172,12 +187,10 @@ pub(crate) async fn capture_site_chrome(
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
     let facts = facts::read(&capture.home.html, &capture.home.url, capture.newsletter);
-    let mut notes = Vec::new();
-    let sheets = theme::fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
     let listed = capture.listed.map(|links| (capture.home.url.as_str(), links));
-    let style = style::read(&capture.home.html, capture.post, &sheets, listed);
+    let style = style::read(&capture.home.html, capture.post, &capture.sheets.sheets, listed);
     let mut summary = write::apply(capture, &facts, style.grid_feed, pacer).await?;
-    summary.residuals = notes;
+    summary.residuals = capture.sheets.notes.clone();
     theme::apply(capture, pacer, &mut summary, &style).await?;
     Ok(summary)
 }

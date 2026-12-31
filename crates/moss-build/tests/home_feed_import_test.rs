@@ -341,6 +341,46 @@ fn a_front_page_of_titled_rows_keeps_every_row() {
         "Essays", "Ropes and knots", "Kites over the harbour", "Tides by heart", "Field Guide", "Tides by heart", "Boats at low water"]);
 }
 
+/// A front page whose titled rows end in a list of topics, each a linked heading
+/// with a link beside it, over its posts by title alone.
+fn front_page_of_topics(css: &str) -> Site {
+    let topic = |name: &str, slugs: &[&str]| {
+        let titles: String = slugs.iter().map(|slug| {
+            let title = SECTIONED.iter().find(|p| p.0 == *slug).unwrap().1;
+            format!("<article class=\"card post\"><a class=\"card-link\" href=\"/{slug}/\"><h3>{title}</h3></a></article>")
+        }).collect();
+        format!("<section class=\"topic\"><header><h2><a href=\"/tag/tin/\">{name}</a></h2><a href=\"/tag/tin/\">More</a></header><div class=\"topic-content\">{titles}</div></section>")
+    };
+    let topics = [topic("Harbours", &["ropes", "kites", "tides"]), topic("Field Guide", &["tides"]), topic("Diary", &["boats", "lamps"])].concat();
+    let rows = [topic_row("Latest", "/farewell/", &["kites", "lamps", "boats"]), topic_row("Essays", "/tag/tin/", &["ropes", "boats"])].concat();
+    sectioned_as(&format!("<style>body {{ color: #111 }} {css}</style>"), "", &format!("<div>{rows}<div class=\"topics\">{topics}</div></div>"))
+}
+
+#[test]
+fn topics_a_theme_shows_side_by_side_are_columns_on_the_built_page() {
+    let site = front_page_of_topics(".topics { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) }");
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    in_order(&home, &["Latest", "Essays", ":::grid 2", "[Ropes and knots](", ":::grid 3\n## [Harbours](", "- [Ropes and knots](", "- [Kites over the harbour](", "- [Tides by heart](",
+        "+++\n## [Field Guide](", "- [Tides by heart](", "+++\n## [Diary](", "- [Boats at low water](", "- [Lamps in the window](", "\n:::"]);
+    let topics = &home[home.find("## [Harbours]").unwrap()..];
+    assert!(!topics.contains(":::grid") && topics.matches("[More](").count() == 3, "{home}");
+    site::build_sync(site.folder().to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let page = fs::read_to_string(MossPaths::new(&site.folder()).staging_dir().join("index.html")).unwrap();
+    let main = &page[page.find("<main").unwrap()..page.find("</main>").unwrap()];
+    let row = &main[main.find("Harbours").unwrap()..];
+    in_order(row, &["Ropes and knots", "Field Guide", "Tides by heart", "Diary", "Boats at low water"]);
+    assert!(row.matches("<li").count() == 6 && !row.contains("moss-card"), "a topic is a heading and a list, no card: {row}");
+}
+
+#[test]
+fn topics_a_theme_stacks_stay_rows_of_cards() {
+    let site = front_page_of_topics(".topics { display: block }");
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    in_order(&home, &["## [Harbours](", ":::grid 3", "## [Field Guide](", ":::grid 1", "## [Diary](", ":::grid 2"]);
+}
+
 #[test]
 fn a_numbered_page_of_the_feed_is_no_post_and_no_topic() {
     let mut site = sectioned(&[section("Latest", "/page/2/", &["kites", "lamps"]), "<p><a href=\"/notes/page/3/\">Page three of the notebook</a></p>".into()].concat());
