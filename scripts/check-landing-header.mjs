@@ -34,13 +34,13 @@ async function headerContrast(page) {
     const g = canvas.getContext('2d'); g.drawImage(img, 0, 0);
     const lin = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
     const lum = (r, gr, b) => .2126 * lin(r) + .7152 * lin(gr) + .0722 * lin(b);
-    return [...document.querySelectorAll('.brand .moss-wordmark, .language-picker .edition-button')].map((el) => {
+    return [...document.querySelectorAll('.brand .moss-wordmark, .language-picker .nav-lang-current, .language-picker a')].map((el) => {
       const box = el.getBoundingClientRect(), [r, gr, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number), text = lum(r, gr, b);
       const d = g.getImageData(Math.round(box.left * k), Math.round(box.top * k), Math.max(1, Math.round(box.width * k)), Math.max(1, Math.round(box.height * k))).data;
       const ratios = [];
       for (let i = 0; i < d.length; i += 4) { const ground = lum(d[i], d[i + 1], d[i + 2]); ratios.push((Math.max(text, ground) + .05) / (Math.min(text, ground) + .05)); }
       ratios.sort((x, y) => x - y);
-      return { text: el.getAttribute('aria-label') || el.textContent.trim(), contrast: +ratios[Math.floor(ratios.length * .02)].toFixed(2) };
+      return { text: el.textContent.trim(), contrast: +ratios[Math.floor(ratios.length * .02)].toFixed(2) };
     });
   }, shot);
 }

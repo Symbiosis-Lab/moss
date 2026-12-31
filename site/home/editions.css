@@ -14,49 +14,41 @@
   --docs-hairline: 1px solid #383834;
 }
 
-/* One sign at every reading width. Without popover support the button cannot open
-   anything, so the homepage's panel stays a plain row of links. */
+/* One sign at every reading width. Keep the original links without scripts. */
 .nav-lang-toggle:has(.edition-button) { padding: 0; }
-.nav-lang-toggle .edition-button { display: none; }
-#editions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem .75rem; max-width: calc(100vw - 8rem); }
-#editions [aria-current] { font-weight: 600; }
-@supports selector(:popover-open) {
-  .nav-lang-toggle .edition-button {
-    display: flex; align-items: center; gap: .375rem; justify-content: center;
-    position: relative; padding: 0 .5rem; height: var(--moss-nav-toggle-size);
-    font: 500 .875rem/1 var(--moss-font-body); cursor: pointer;
-    color: var(--moss-color-text); background: none; border: 0; border-radius: .375rem;
-  }
-  .language-picker .edition-button { color: inherit; }
-  .edition-button::before { content: ""; position: absolute; inset: -4px -2px; }
-  @media (max-width: 40rem) {
-    .nav-lang-toggle .edition-button { width: var(--moss-nav-toggle-size); padding: 0; }
-    .edition-button span { display: none; }
-  }
-  #editions {
-    display: block; position: fixed; inset: auto; margin: 0; padding: .25rem;
-    width: min(11rem, 100vw - 1rem); max-height: calc(100dvh - 6rem); overflow: auto;
-    color: var(--moss-color-text); background: var(--moss-color-bg);
-    border: var(--docs-hairline); border-radius: .625rem;
-    box-shadow: 0 4px 18px rgb(0 0 0 / .1);
-  }
-  #editions:not(:popover-open) { display: none; }
-  /* Where the homepage's button stands, for a press before the script has measured it. */
-  .language-picker #editions { top: 3.25rem; right: 24px; }
-  #editions > * {
-    display: flex; align-items: center; justify-content: space-between;
-    color: inherit; min-height: 44px; padding: 0 .75rem;
-    font: 400 .9375rem/1.3 var(--moss-font-body); border-radius: .375rem;
-  }
-  #editions .nav-lang-link::before { content: none; }
-  #editions [aria-current]::after {
-    content: ""; width: .35rem; height: .65rem;
-    border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-.1rem) rotate(45deg);
-  }
-  .nav-lang-toggle:has(:popover-open) .edition-button,
-  .nav-lang-toggle .edition-button:hover, #editions a:hover { background: var(--moss-color-surface); }
-  .nav-lang-toggle .edition-button:focus-visible, #editions a:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.nav-lang-toggle .edition-button {
+  display: flex; align-items: center; gap: .375rem; justify-content: center;
+  position: relative; padding: 0 .5rem; height: var(--moss-nav-toggle-size);
+  font: 500 .875rem/1 var(--moss-font-body); cursor: pointer;
+  color: var(--moss-color-text); background: none; border: 0; border-radius: .375rem;
 }
+.language-picker .edition-button { color: inherit; }
+.edition-button::before { content: ""; position: absolute; inset: -4px -2px; }
+@media (max-width: 40rem) {
+  .nav-lang-toggle .edition-button { width: var(--moss-nav-toggle-size); padding: 0; }
+  .edition-button span { display: none; }
+}
+#editions {
+  position: fixed; inset: auto; margin: 0; padding: .25rem;
+  width: min(11rem, 100vw - 1rem); max-height: calc(100dvh - 6rem); overflow: auto;
+  color: var(--moss-color-text); background: var(--moss-color-bg);
+  border: var(--docs-hairline); border-radius: .625rem;
+  box-shadow: 0 4px 18px rgb(0 0 0 / .1);
+}
+#editions > * {
+  display: flex; align-items: center; justify-content: space-between;
+  color: inherit; min-height: 44px; padding: 0 .75rem;
+  font: 400 .9375rem/1.3 var(--moss-font-body); border-radius: .375rem;
+}
+#editions .nav-lang-link::before { content: none; }
+#editions [aria-current] { font-weight: 600; }
+#editions [aria-current]::after {
+  content: ""; width: .35rem; height: .65rem;
+  border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-.1rem) rotate(45deg);
+}
+.nav-lang-toggle:has(:popover-open) .edition-button,
+.nav-lang-toggle .edition-button:hover, #editions a:hover { background: var(--moss-color-surface); }
+.nav-lang-toggle .edition-button:focus-visible, #editions a:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 #edition-hint {
   position: fixed; inset: auto; margin: 0; padding: 0;
