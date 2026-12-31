@@ -359,6 +359,34 @@ export function carryCacheBusts(live: ParentNode, next: ParentNode): void {
   }
 }
 
+const CLIP = "video[data-loop]:not([autoplay])";
+let clipBoxes = 0;
+
+/** What a clip plays: its `src`, or the first `<source>` of one served in several sizes. Null matches nothing. */
+const clipSource = (clip: Element): string | null =>
+  clip.getAttribute("src") ?? clip.querySelector("source")?.getAttribute("src") ?? null;
+
+/**
+ * Before a body morph: a looping clip in the text stands in a box the site script put around it, which a fetched
+ * page lacks, so the morph would take box and clip out and start the clip again. Its counterpart in `next`, the
+ * clip with the same source, gets the same box under a shared id, and the morph keeps the live one wherever it goes.
+ */
+export function carryClipBoxes(live: ParentNode, next: ParentNode): void {
+  const boxed = Array.from(live.querySelectorAll<HTMLVideoElement>(`.moss-ambient-video > ${CLIP}`));
+  for (const clip of next.querySelectorAll(CLIP)) {
+    if (clip.closest(".moss-ambient-video")) continue;
+    const source = clipSource(clip);
+    const at = boxed.findIndex((video) => source !== null && clipSource(video) === source);
+    if (at < 0) continue;
+    const [video] = boxed.splice(at, 1);
+    const box = video.parentElement!;
+    box.id ||= `moss-clip-box-${++clipBoxes}`;
+    const copy = box.cloneNode(false) as Element;
+    clip.replaceWith(copy);
+    for (const child of box.children) copy.append(child === video ? clip : child.cloneNode(true));
+  }
+}
+
 function matchesLocalSheet(address: string, base: string, path: string): boolean {
   try {
     const url = new URL(address, base);

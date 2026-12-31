@@ -720,7 +720,7 @@ const RULED_OBSERVER = "mutation-observer";
   // (images, video thumbnails, converted MP4s) become available.
   // Images: cache-bust src, remove LQIP background on load.
   // Thumbnails: set poster on matching video elements.
-  // Videos: force reload of matching video elements.
+  // Videos: load matching video elements that hold no data yet.
 
   // Apply a single asset swap against the CURRENT DOM. Returns the number of
   // elements matched (0 = nothing in the DOM references this asset yet). Pure
@@ -739,12 +739,17 @@ const RULED_OBSERVER = "mutation-observer";
           }
         });
     } else if (assetType === "video") {
-      // Force reload to pick up the now-available MP4
+      // Pick up the now-available MP4. A rebuild announces every video again, and `load()` stops and rewinds
+      // one that has its file, so only a video holding nothing loads, and goes on if it had been started.
       document
         .querySelectorAll<HTMLVideoElement>("video[data-placeholder-src]")
         .forEach((video) => {
           if (toAbsPath(video.getAttribute("src")) === eventAbsPath) {
-            video.load();
+            if (video.readyState === HTMLMediaElement.HAVE_NOTHING) {
+              const started = !video.paused;
+              video.load();
+              if (started) video.play().catch(() => {});
+            }
             video.removeAttribute("data-placeholder-src");
             matched++;
           }

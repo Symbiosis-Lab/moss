@@ -134,6 +134,6 @@ export function initAmbientVideos(): void {
   videos.forEach(wrapAndInit);
 }
 
-// The preview's morph puts the served clip in place of the wrapped one, and
-// nothing else would start it.
+// The preview's morph puts in a served clip that is new to the page, and a
+// hero's film each time, and nothing else would wrap them.
 document.addEventListener("moss-morph-patched", initAmbientVideos);

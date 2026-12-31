@@ -11,7 +11,7 @@
  */
 import { Idiomorph } from "idiomorph";
 import type { Watch } from "./morph-watcher";
-import { carryCacheBusts, holdOutgoingSheets, morphCounter, releaseOutgoing, syncBodyAttributes } from "../morph-guard";
+import { carryCacheBusts, carryClipBoxes, holdOutgoingSheets, morphCounter, releaseOutgoing, syncBodyAttributes } from "../morph-guard";
 
 /** What a node held when the page last settled or was last merged. */
 interface Held { attrs?: Map<string, string>; text?: string | null; value?: string }
@@ -87,6 +87,7 @@ function fragmentOf(source: HTMLElement, live: HTMLElement, origins: WeakMap<Nod
   // Stamping a URL in the loaded frame starts a request that dies with the
   // frame. Chromium can share that cancelled request with the visible page.
   carryCacheBusts(live, holder.content);
+  carryClipBoxes(live, holder.content);
   return holder.content;
 }
 
