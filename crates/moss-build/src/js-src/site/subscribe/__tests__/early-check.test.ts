@@ -272,6 +272,38 @@ describe('a press while the early check runs', () => {
     expect(posts).toEqual([403, 200]);
   });
 
+  // Seconds: the press after entering, the wait before any check wants the reader, and the latest its box may show after the press.
+  test.each([
+    [1, 8, 15],
+    [1, 10, 17],
+    [3, 3, 3],
+    [5, 10, 15],
+    [9, 8.5, 8.5],
+    [11, 10, 10],
+    [13, 12, 12],
+    [22, 10, 10],
+  ])('pressed at %s s and wanted after %s s, the reader gets the box', async (pressAt, wantedAfter, shownBy) => {
+    enter();
+    const wants = new Map<HTMLIFrameElement, number>();
+    const pass = async (seconds: number) => {
+      for (let t = 0; t < seconds * 2; t++) {
+        for (const frame of [...early(), own()]) {
+          if (!frame) continue;
+          const age = (wants.get(frame) ?? 0) + 0.5;
+          wants.set(frame, age);
+          if (age === wantedAfter + 0.5) says(frame, 'interactive');
+        }
+        await after(0.5);
+      }
+    };
+    await pass(pressAt);
+    await press();
+    await pass(shownBy + 1);
+    expect(document.querySelector('dialog')?.open).toBe(true);
+    await after(44);
+    expect([state(), reports]).toEqual(['loading', 0]);
+  });
+
   test('a second address after a pass gets a check of its own', async () => {
     enter();
     await after(1);
