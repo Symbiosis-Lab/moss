@@ -110,6 +110,7 @@ const look = (page) => page.evaluate((selector) => {
     buttonBg: style(button).backgroundColor,
     buttonHeight: button.getBoundingClientRect().height,
     inputHeight: q('.moss-input').getBoundingClientRect().height,
+    hint: (() => { const el = q('.signup-hint'), box = el.getBoundingClientRect(), row = q('.moss-btn-slot').getBoundingClientRect(); return { shown: style(el).visibility === 'visible' && box.height > 0, below: box.top >= row.bottom && box.top <= row.bottom + 16, onPage: box.left >= 0 && box.right <= innerWidth && box.bottom + scrollY <= document.documentElement.scrollHeight, text: el.textContent }; })(),
     statusFont: style(q('.moss-subscribe-status')).fontSize,
     statusInRow: (() => { const a = q('.moss-subscribe-status').getBoundingClientRect(), b = q('.moss-btn-slot').getBoundingClientRect(); return a.top < b.bottom && a.bottom > b.top; })(),
     status: Number(style(q('.moss-subscribe-status')).opacity),
@@ -120,6 +121,9 @@ const look = (page) => page.evaluate((selector) => {
     running: document.getAnimations().filter((a) => a.playState === 'running' && a.animationName === 'moss-btn-spin').length,
   };
 }, place.form);
+
+/** After a sign-up the reader sees where else to look for the mail, right under the message. */
+const hinted = ({ hint }, where) => { if (!hint.shown || !hint.below || !hint.onPage || !hint.text) fail(`${where}: the spam hint is not under the message: ${JSON.stringify(hint)}`); };
 
 /** The mark beside the message is round and one text line across; points around the circle's centre still hit the button. */
 async function roundMark(page, where, kind, reach) {
@@ -264,6 +268,8 @@ try {
           if (success.check !== 1 || success.radius !== '50%' || success.label !== 0) fail(`Success is not the check circle: ${JSON.stringify(success)}`);
           if (success.status !== 1 || !success.statusInRow) fail(`The success message is not in the button's row: ${JSON.stringify(success)}`);
           says(success, 'check-email');
+          hinted(success, `${locale || 'en'} success`);
+          if (loading.hint.shown) fail('The spam hint shows before the sign-up is through');
           await roundMark(page, `${locale || 'en'} success`, 'circle');
           if (success.slotWidth !== loading.slotWidth) fail('The button slot moved on success');
           // tapping the circle returns to idle with an empty field, and is not counted as a sign-up
@@ -321,6 +327,7 @@ try {
           await oneFocus(page, `${at} idle`);
           await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
           await waitState(page, 'success');
+          hinted(await look(page), `${at} success`);
           await roundMark(page, `${at} success`, 'circle', width < 768 ? 21 : 11);
           await reset(page);
           await submit(page, mock, { status: 503, body: {} });

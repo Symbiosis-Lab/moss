@@ -8,6 +8,9 @@
 /* Whatever scrolls to the form, a link or moss's own focus on a refused address (an inline margin),
    must stop at the top of the page: further down the form has faded with the title. */
 #beta-form, #beta-email { scroll-margin-block-start: 200vh !important; }
+/* Under "Check your email.", on the note's line. Out of the flow, so nothing moves when it shows. */
+.signup .signup-hint { position: absolute; inset: 100% 0 auto; margin-block-start: 8px; color: var(--moss-color-muted); font-size: 13px; line-height: 1.4; visibility: hidden; }
+.signup[data-state="success"] .signup-hint { visibility: visible; }
 .opening-signup .signup { --moss-color-accent: var(--accent); --moss-color-bg: var(--bg); --moss-color-muted: var(--text2); --moss-color-text-secondary: var(--text2); --moss-error: #b3403a; --moss-focus-ring: var(--accent); --moss-subscribe-status-size: 15px; }
 .opening-signup .signup .moss-input { color: var(--text); border-bottom-color: var(--moss-field-edge, #8d867e); }
 .opening-signup .signup .moss-input::placeholder { color: #6b655f; }
