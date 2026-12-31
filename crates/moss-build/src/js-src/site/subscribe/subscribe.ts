@@ -16,7 +16,7 @@
 import { COPY, langBucket, type Lang, type SubscribeCopy } from './i18n.js';
 import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
 import { HOST_COPY } from './host-copy.js';
-import { solveCaptcha } from './captcha.js';
+import { checkEarly, solveCaptcha } from './captcha.js';
 import { answersOf, showAddress } from './questions.js';
 import { subscribedHere, waitForLink } from './reader.js';
 import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
@@ -37,6 +37,15 @@ const postJson = (url: string, body: unknown): Promise<Response> =>
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(POST_MS),
   });
+
+/**
+ * The early check's page, for a form that posts to moss's service itself. A door asks the site's own host,
+ * and an unpublished site (`action="#"`) or another endpoint has no check to load.
+ */
+function earlyCheckPage(form: HTMLFormElement): string | null {
+  const host = /^(https?:\/\/[^/]+)(\/api)?\/sites\/[^/]+\/subscribe$/.exec(form.action)?.[1];
+  return host && !form.dataset.door && !inPreview() ? `${host}/captcha/watch/` : null;
+}
 
 type StatusKey = 'check-email' | 'error';
 
@@ -67,7 +76,6 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
   if (!input || !btn) return;
   if (!claim(form)) return;
 
-
   const lang: Lang = langBucket(document.documentElement.lang);
   const copy: SubscribeCopy = COPY[lang];
 
@@ -84,6 +92,12 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
   const subscribedEl = form.querySelector<HTMLElement>('.moss-subscribe-subscribed');
   if (subscribedEl) subscribedEl.textContent = copy.subscribed;
   watchForm(form);
+  const enter = (): void => {
+    const page = earlyCheckPage(form);
+    if (page) checkEarly(page);
+  };
+  input.addEventListener('focusin', enter);
+  if (document.activeElement === input) enter();
 
   // While it holds a token the form is one line and its button. A mail scanner
   // opens links, so only the press spends it.

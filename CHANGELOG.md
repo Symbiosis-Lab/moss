@@ -10,6 +10,10 @@ All notable changes to moss will be documented here.
 - A newsletter of a members-only post starts from the part everyone may read. If a draft may still have members' text, the newsletter window says so when you open it.
 - On a Mac, a moss that can't update where it was opened, such as from Downloads or a disk image, says to drag it to Applications in the Finder instead of downloading an update that fails.
 
+### Changed
+
+- On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press.
+
 ## [0.15.38] - 2026-12-30
 
 ### Fixed
