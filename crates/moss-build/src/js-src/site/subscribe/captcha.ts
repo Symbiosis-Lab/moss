@@ -25,16 +25,17 @@ export const VERIFYING: Record<Lang, string> = {
  * resolves true. Resolves false only when the visitor closes the modal
  * (backdrop click, or Escape in this page or in the frame).
  *
- * Early checks still running (`checkEarly`) are waited for first, `STALL_MS`
- * at most. The press loads a check of its own when none runs, when the only
- * one has been silent for `RETRY_MS`, or when one wants the visitor.
+ * Early checks still running (`checkEarly`) are waited for first, silent ones
+ * `STALL_MS` at most. The press loads a check of its own when none runs, when
+ * the only one has been silent for `RETRY_MS`, or when one wants the visitor,
+ * which starts the wait again.
  */
 export const QUIET_MS = 20000;
 export const OPEN_MS = 60000;
 /** When the service's page gives up on a silent check. It must match that page: see `isStall`. */
-export const STALL_MS = 15000;
+const STALL_MS = 15000;
 /** Silence after which a second check starts beside the first. */
-export const RETRY_MS = 8000;
+const RETRY_MS = 8000;
 
 export function solveCaptcha(pageUrl: string): Promise<boolean> {
   const label = VERIFYING[langBucket(document.documentElement.lang)];
@@ -43,12 +44,10 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
     const early = running?.listening() && pageUrl.startsWith(running.pageUrl) ? running : null;
     let dialog: HTMLDialogElement | null = null;
     let frame: HTMLIFrameElement | null = null;
-    let retry = 0;
 
     // Removes every listener and timer, so it runs at most once.
     const finish = (act: () => void): void => {
       window.clearTimeout(timer);
-      window.clearTimeout(retry);
       window.removeEventListener("message", onMessage);
       early?.end();
       if (dialog) {
@@ -112,6 +111,7 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
     let timer = window.setTimeout(failOpen, joins ? STALL_MS : QUIET_MS);
     if (early) early.heard = (news) => {
       if (news === "passed") finish(() => resolve(true));
+      else if (news === "silent") open();
       else if (news === "wants the visitor") {
         // The check that asked had its time; the one that shows the box needs its own.
         window.clearTimeout(timer);
@@ -121,9 +121,7 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
       // The last one stalled, and its report lets the post through; a check of the press's own is still to answer.
       else if (!early.pending() && !dialog) finish(() => resolve(true));
     };
-    if (!early || !joins) return open();
-    const wait = early.takeRetry();
-    if (wait !== null) retry = window.setTimeout(open, wait);
+    if (!joins) open();
   });
 }
 
@@ -136,7 +134,7 @@ const said = (ev: MessageEvent): string | undefined => (ev.data as { moss_captch
  */
 const isStall = (began: number): boolean => performance.now() - began >= STALL_MS - 1000;
 
-type News = "passed" | "stalled" | "wants the visitor";
+type News = "passed" | "silent" | "stalled" | "wants the visitor";
 
 interface Early {
   pageUrl: string;
@@ -145,8 +143,6 @@ interface Early {
   pending(): boolean;
   /** Whether one may pass at all, as a check that stalled still can. */
   listening(): boolean;
-  /** Leaves a second check to the press: how long until it is due, or null if it has begun. */
-  takeRetry(): number | null;
   /** Stops them: a report they made now would take an ask that has been answered. */
   end(): void;
   /** What the press waiting on these checks is told. */
@@ -157,7 +153,7 @@ let running: Early | null = null;
 /**
  * Runs the check before anything asks for it, once a page: it takes seconds, and a pass clears the
  * visitor's next post. Silent for `RETRY_MS`, a second one starts beside it, and either may pass. One that
- * wants the visitor is dropped, since only a press may show it. `pageUrl` ends in a slash.
+ * cannot finish, or wants the visitor, which only a press may show, ends both. `pageUrl` ends in a slash.
  */
 export function checkEarly(pageUrl: string): void {
   if (running?.holder.isConnected) return;
@@ -183,10 +179,6 @@ export function checkEarly(pageUrl: string): void {
     holder,
     pending: () => checks.some((c) => c.frame.isConnected && !c.stalled),
     listening: () => checks.some((c) => c.frame.isConnected),
-    takeRetry: () => {
-      window.clearTimeout(retry);
-      return checks.length > 1 ? null : Math.max(0, checks[0].began + RETRY_MS - performance.now());
-    },
     end,
     heard: null,
   };
@@ -206,5 +198,6 @@ export function checkEarly(pageUrl: string): void {
   running = self;
   document.body.append(holder);
   begin();
-  const retry = window.setTimeout(begin, RETRY_MS);
+  // A press waiting here has a check of its own to begin, the only kind that can show itself.
+  const retry = window.setTimeout(() => (self.heard ? self.heard("silent") : begin()), RETRY_MS);
 }
