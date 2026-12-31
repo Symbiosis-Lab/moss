@@ -23,5 +23,9 @@ Während des Imports erscheinen Seiten, Titel, Datumsangaben, Titelbilder und Fo
 
 ## Auch unveröffentlichte Seiten übernehmen
 
-- **Ghost** öffnet die Anmeldung, sobald du den Ordner benannt hast. Melde dich an, um Entwürfe und vollständige Beiträge für Mitglieder zu übernehmen. Für öffentliche Seiten genügt **Public site only**.
-- **WordPress, Ghost oder Douban**. Klicke in Schritt 2 auf **Choose file…** und wähle eine Exportdatei aus WordPress oder Ghost oder eine Sicherung aus Douban. Der WordPress-Export enthält auch Entwürfe.
+- **Ghost** öffnet die Anmeldung, sobald du den Ordner benannt hast. Melde dich an, um deine Leser, Entwürfe und vollständige Beiträge für Mitglieder zu übernehmen. Mit **Public site only** kommen nur die öffentlichen Seiten. Unter Windows gibt es noch keine Ghost-Anmeldung: moss übernimmt, was jeder Besucher lesen kann, oder die Beiträge aus einer Exportdatei, aber keine Leser.
+- **WordPress, Ghost oder Douban**. Klicke in Schritt 2 auf **Choose file…** und wähle eine Exportdatei aus WordPress oder Ghost oder eine Sicherung aus Douban. In WordPress findest du den Export unter **Werkzeuge › Export**. Entwürfe kommen mit, Kommentare nicht.
+
+Deine Ghost-Leser kommen in deinen Newsletter, sobald du beim [[Hosting|Hosting mit moss]] veröffentlichst. Dort melden sie sich mit ihrer E-Mail-Adresse an und lesen die Beiträge für Abonnenten. Wer sich abgemeldet hat, bleibt außen vor. Nutzt du auf einem Mac eine Exportdatei, statt dich anzumelden, warten die Leser daraus unter Settings › **Subscribers**, bis du sie hinzufügst. Unter Linux ist die Übernahme der Leser erst wenig getestet.
+
+Zahlende Leser öffnen beim Hosting mit moss die bezahlten Beiträge auf dieselbe Weise. moss hält fest, wer am Tag des Imports zahlt. Kommt jemand dazu oder kündigt, öffne einen bezahlten Beitrag, bearbeite seine Liste unter [[Geschützte Seiten|**Who can read**]] und veröffentliche erneut. Leser mit einer geschenkten Mitgliedschaft fügst du von Hand hinzu. Die Zahlungen laufen weiter über dein eigenes Stripe-Konto, lass deine Ghost-Website also vorerst online.

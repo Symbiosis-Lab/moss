@@ -21,7 +21,7 @@ Press **+** at the bottom of the channel bar, then **Email Newsletter**. Publish
 
 ## Add readers you already have
 
-Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, then **Subscribers**, then **+ Add**. Paste up to 500 addresses a week, one per line. Add only people who asked to subscribe.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, then **Subscribers**, then **+ Add**. Paste up to 500 addresses a week, one per line. Add only people who asked to subscribe. Coming from Ghost? [[Bringing a site in|Start your site by importing it]], and your readers come with it.
 
 <figure class="app-shot">
 <img class="on-light" src="/assets/app/subscribers-add.en.light.png" width="1144" height="512" loading="lazy" alt="The box that + Add opens: Emails, one per line, with three addresses in it, and the buttons Cancel and Add.">

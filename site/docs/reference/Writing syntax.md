@@ -89,6 +89,20 @@ This form lets visitors request a photo session. After they submit it, they go t
 
 An asterisk marks a required field. Use `type=date` for dates and a nested list for choices.
 
+## Equations
+
+Write LaTeX between `$` signs inside a sentence, or between `$$` signs on their own lines.
+
+```markdown
+Energy is $E = mc^2$.
+
+$$
+\int_0^1 x^2 \, dx
+$$
+```
+
+If two dollar amounts in one paragraph turn into an equation, write each dollar sign as `\$`.
+
 ## Members-only pages
 
 ### Members-only: a public opening

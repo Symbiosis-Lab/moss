@@ -4,6 +4,10 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `moss guide` now says that paying readers can come over from Ghost and how: moss writes their addresses to a list in `.moss/lists/`. It said that paid access was not available yet. It also covers iPhone photos, equations and vertical type.
+
 ## [0.15.38] - 2026-12-30
 
 ### Fixed

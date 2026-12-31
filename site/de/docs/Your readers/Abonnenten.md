@@ -22,7 +22,7 @@ Klicke unten in der Kanalleiste auf **+** und dann auf **Email Newsletter**. Nac
 
 ## Bestehende Abonnenten hinzufügen
 
-Klicke auf das Zahnrad <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, dann auf **Subscribers** und **+ Add**. Füge pro Woche bis zu 500 Adressen ein, eine pro Zeile. Nimm nur Personen auf, die sich angemeldet haben.
+Klicke auf das Zahnrad <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, dann auf **Subscribers** und **+ Add**. Füge pro Woche bis zu 500 Adressen ein, eine pro Zeile. Nimm nur Personen auf, die sich angemeldet haben. Du kommst von Ghost? [[Website importieren|Beginne deine Website mit einem Import]], dann kommen deine Leser mit.
 
 <figure class="app-shot">
 <img class="on-light" src="/assets/app/subscribers-add.en.light.png" width="1144" height="512" loading="lazy" alt="The box that + Add opens: Emails, one per line, with three addresses in it, and the buttons Cancel and Add.">

@@ -90,6 +90,20 @@ Mit diesem Formular können Besucher ein Fotoshooting anfragen. Nach dem Absende
 
 Ein Stern kennzeichnet Pflichtfelder. Verwende `type=date` für Datumsfelder und eine eingerückte Liste für Auswahlmöglichkeiten.
 
+## Formeln
+
+Schreibe LaTeX im Satz zwischen `$`-Zeichen oder in eigenen Zeilen zwischen `$$`.
+
+```markdown
+Die Energie ist $E = mc^2$.
+
+$$
+\int_0^1 x^2 \, dx
+$$
+```
+
+Wird aus zwei Dollarbeträgen in einem Absatz eine Formel, schreibe jedes Dollarzeichen als `\$`.
+
 ## Seiten für Mitglieder
 
 ### Öffentlicher Einstieg

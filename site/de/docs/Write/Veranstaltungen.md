@@ -33,6 +33,8 @@ Für wiederkehrende Termine speicherst du eine [[Vorlagen|Vorlage]] ohne **Start
 
 Sammle die Termine in einem Ordner. Klicke auf seiner Startseite hinter den Eigenschaften auf **+** und wähle **Group By** und dann **upcoming**. Der nächste Termin steht oben. Vergangene Termine rücken bei der nächsten Veröffentlichung ans Ende.
 
+Auf der veröffentlichten Website können Leser unter der Liste auch den Kalender abonnieren. Neue Termine erscheinen dann in ihrer eigenen Kalender-App.
+
 Wie du Termine auf einer anderen Seite zeigst, steht unter [[Schreibweisen#Ordnerübersichten|Ordnerinhalt auflisten]]. Hier ein Beispiel mit Sonnenfinsternissen.
 
 ![[ Eclipses/|group:upcoming]]

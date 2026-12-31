@@ -49,6 +49,8 @@ Klicke auf eine Eigenschaft über der Seite, um sie zu ändern. Mit **+** fügst
 
 Mit **Date** sortierst du Beiträge nach Datum. **Draft** hält einen Entwurf privat. Für eine eigene Eigenschaft klicke auf **+**, gib den Namen ein und wähle **New setting**. [[Seiteneigenschaften|Alle Seiteneigenschaften]]
 
+Um eine frühere Notiz fortzusetzen, klicke auf **+**, wähle **In reply to** und trage die frühere Seite als `[[Seitenname]]` ein. Beide Seiten zeigen dann den ganzen Verlauf.
+
 ## Versionen
 
 Klicke mit der rechten Maustaste auf eine Seite, einen Ordner oder den Namen der Website und wähle **Versions…**. Öffne eine Version zum Lesen. Mit **Restore** stellst du sie wieder her. [▶](#scene=versions)

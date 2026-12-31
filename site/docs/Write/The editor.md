@@ -48,6 +48,8 @@ Click a property above the page to change it. Press **+** to add one, or right-c
 
 Set **Date** to order posts or **Draft** to keep a page private. To add a property of your own, press **+**, type its name and choose **New setting**. See [[Page properties reference|all page properties]].
 
+To continue an earlier note, press **+**, choose **In reply to** and enter the earlier page as `[[its name]]`. Both pages then show the whole thread.
+
 ## Versions
 
 Right-click a page, folder or site name and choose **Versions…**. Open a version to read it. Press **Restore** to bring it back. [▶](#scene=versions)

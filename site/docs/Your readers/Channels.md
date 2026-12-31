@@ -49,6 +49,8 @@ Turn on [[Plugins#Preview features|Preview features]] to see channels in preview
 
 Open the post in preview and press a channel’s icon. A dot marks a post queued for the next **Publish**. A check means it’s up to date.
 
+moss sends what the network accepts: a short post, a thread, a whole article, or the title, description and link. Copies link back to your page, and your edits follow where the network allows.
+
 ## Posts you already have
 
 To share an older post, open it and select the network. Each publish sends up to ten new posts per network.

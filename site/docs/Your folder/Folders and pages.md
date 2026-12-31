@@ -52,6 +52,10 @@ The same folder as **grid**:
 - **lead**: the first page large, the others small below it.
 - **stream**: every page whole, one after another.
 
+## Places on a map
+
+moss can put your pages on a map. Name where a page takes place in **Location**, and give each place its coordinates once ([[Configuration#Places on a map|setup]]). Each place then gets a page with a map of its own.
+
 ## The menu
 
 Top-level pages appear in the site menu. Until a subfolder contains a page, only **About** appears by default.

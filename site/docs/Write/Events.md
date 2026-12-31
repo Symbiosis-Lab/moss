@@ -32,6 +32,8 @@ Details: [[Page properties reference#Events|Page properties reference]]
 
 Keep your events in one folder. On its home page, press **+** at the end of the page properties, choose **Group By**, and select **upcoming**. The next event comes first. Finished events move to the end when you publish again.
 
+On your published site, readers can also subscribe to the calendar under the list, so new events show up in their own calendar app.
+
 For a list on another page, see [[Writing syntax#Folder listings|folder listings]]. Here is an example with upcoming eclipses.
 
 ![[ Eclipses/|group:upcoming]]
