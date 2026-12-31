@@ -4,21 +4,12 @@ const GEOM = { cellW: 660, cellH: 620, pad: 80 };
 const landingDE = window.__LANDING_LOCALE === 'de';
 const germanVerse = `Ich muss ein eigenes System schaffen, sonst versklavt mich das eines anderen.  
 Ich will nicht grübeln und vergleichen. Meine Aufgabe ist es, zu schaffen.`;
-const BLAKE_FRONTMATTER = `---
-uid: 8f508658
-description: "${landingDE ? germanVerse.replace(/ +\n/, ' ') : `I must Create a System, or be enslav'd by another Man's. I will not Reason & Compare: my business is to Create.`}"
-children: false
----
-
-`;
 const SEED = '';
 const TYPED = landingDE ? germanVerse : window.__LANG === 'zh'
   ? '生在曹洞臨濟有，穿過臨濟曹洞有。\n洞曹臨濟兩俱非，羸羸然若喪家之狗。\n還識得此人麼？\n羅漢道底。'
   : `I must Create a System, or be enslav'd by another Man's.${'  '}
 I will not Reason & Compare: my business is to Create.`;
 const FINAL = SEED + TYPED;
-const FULL_SOURCE = window.__LANG === 'zh' ? FINAL : BLAKE_FRONTMATTER + FINAL;
-window.__editorSource = () => FULL_SOURCE;
 const BASE_TEX_W = GEOM.cellW + 2 * GEOM.pad, BASE_TEX_H = GEOM.cellH + 2 * GEOM.pad;
 const MAX_PRINT_EDGE = 2048;
 let printRect = { x: -GEOM.pad, y: -GEOM.pad, w: BASE_TEX_W, h: BASE_TEX_H };
@@ -428,7 +419,8 @@ let sim = MossWatercolor.createSim(simOptions());
     }
     if (fe && fe.id === 'ed') {
       const style = doc.createElement('style');
-      style.textContent = '.landing-playback .insert-bar, .landing-playback .editor-band { opacity: .42; pointer-events: none; transition: none !important; } .landing-playback .insert-bar *, .landing-playback .editor-band * { transition: none !important; }';
+      // The editor puts its path away while its writer types, until the pointer moves; here nobody's pointer will.
+      style.textContent = '.nav-bc-strip.moss-quiet-chrome-faded { opacity: 1; } .landing-playback .insert-bar, .landing-playback .editor-band { opacity: .42; pointer-events: none; transition: none !important; } .landing-playback .insert-bar *, .landing-playback .editor-band * { transition: none !important; }';
       doc.head.appendChild(style);
     }
     if (fe && fe.id === 'sh') {

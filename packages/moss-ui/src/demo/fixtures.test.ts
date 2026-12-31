@@ -14,10 +14,17 @@ test.each(['en', 'zh-hant', 'zh-hans'])('%s opens a page with two older versions
   expect(new Set(texts).size).toBe(3);
 });
 
-test('the German homepage opens a first page whose Description is in German', () => {
-  const texts = (lang: string) => openProject(lang).vault.texts()['William Blake.md'];
-  expect(texts('de')).toContain('description: "Ich muss ein eigenes System schaffen');
-  expect(texts('en')).toContain('description: "I must Create a System');
+test("each homepage's first page has a Description in its language that its text does not repeat", () => {
+  const description = (lang: string, page: string) => {
+    const text = openProject(lang).vault.texts()[page];
+    const words = /^description: "(.+)"$/m.exec(text)![1];
+    expect(text.split(words)).toHaveLength(2);
+    return words;
+  };
+  expect(description('en', 'William Blake.md')).toBe('Poet and printmaker');
+  expect(description('de', 'William Blake.md')).toBe('Dichter und Maler');
+  expect(description('zh-hant', '八大山人.md')).toBe('明末清初的畫家、書法家');
+  expect(description('zh-hans', '八大山人.md')).toBe('明末清初的画家、书法家');
 });
 
 test('a folder given as texts gives the same texts back, for the engine beside it to build', () => {

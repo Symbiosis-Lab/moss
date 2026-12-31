@@ -1,5 +1,5 @@
 ---
-description: Ich muss ein eigenes System schaffen, sonst versklavt mich das eines anderen.
+description: Dichter und Maler
 ---
 
 Ich muss ein eigenes System schaffen, sonst versklavt mich das eines anderen.  

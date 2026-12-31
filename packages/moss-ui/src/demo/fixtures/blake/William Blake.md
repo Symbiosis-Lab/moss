@@ -1,5 +1,5 @@
 ---
-description: I must Create a System, or be enslav'd by another Man's.
+description: Poet and printmaker
 ---
 
 I must Create a System, or be enslav'd by another Man's.  

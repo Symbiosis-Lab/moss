@@ -15,6 +15,18 @@ for (const engine of [chromium, webkit]) {
     }
     await page.goto(url);
     await page.waitForFunction(() => window.__state?.().ready);
+    // The app's editor hides its path while someone types. In this picture the path stays.
+    const editor = () => page.evaluate(() => {
+      const { contentDocument: doc, contentWindow: win } = document.getElementById('ed');
+      return { typing: doc.documentElement.classList.contains('landing-playback'), faded: !!doc.querySelector('.nav-bc-strip.moss-quiet-chrome-faded'), path: win.getComputedStyle(doc.querySelector('.nav-bc-strip')).opacity };
+    });
+    await page.waitForFunction(() => document.getElementById('ed').contentWindow.__editor.text.length > 20, null, { timeout: 30000 });
+    const typing = await editor();
+    if (!typing.typing || !typing.faded || typing.path !== '1') throw Error(`${engine.name()}: the editor's path went while the page typed: ${JSON.stringify(typing)}`);
+    await page.waitForFunction(() => !document.getElementById('ed').contentDocument.documentElement.classList.contains('landing-playback'), null, { timeout: 60000 });
+    const resting = await editor();
+    if (resting.path !== '1') throw Error(`${engine.name()}: the editor's path was gone after the page had typed: ${JSON.stringify(resting)}`);
+    console.log(`${engine.name()}: the editor keeps its path while the page types and after`);
     await page.evaluate(() => scrollTo(0, __restY(2)));
     await page.waitForFunction(() => __state().shown === 2 && !__state().running, null, { timeout: 30000 });
     // A cold jump can reach the creative scene before its next print exists.
