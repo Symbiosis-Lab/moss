@@ -44,7 +44,7 @@ const postJson = (url: string, body: unknown): Promise<Response> =>
  */
 function earlyCheckPage(form: HTMLFormElement): string | null {
   const host = /^(https?:\/\/[^/]+)(\/api)?\/sites\/[^/]+\/subscribe$/.exec(form.action)?.[1];
-  return host && !form.dataset.door && !inPreview() ? `${host}/captcha/watch/` : null;
+  return host && !form.dataset.door && !inPreview() ? `${host}/captcha/` : null;
 }
 
 type StatusKey = 'check-email' | 'error';

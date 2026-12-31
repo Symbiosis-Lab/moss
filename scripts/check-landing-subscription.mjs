@@ -58,11 +58,11 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
       return route.fulfill({ status: 204 });
     }
     // The check begun early: it passes, which clears the visitor's next send.
-    if (url.pathname === '/captcha/watch/') {
+    if (url.pathname === '/captcha/' && url.searchParams.has('early')) {
       mock.early.push(url.search);
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: "<!doctype html><script>fetch('./verify', { method: 'POST' })</script>" });
     }
-    if (url.pathname === '/captcha/watch/verify') {
+    if (url.pathname === '/captcha/verify') {
       mock.cleared = true;
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{"is_pass":true}' });
     }

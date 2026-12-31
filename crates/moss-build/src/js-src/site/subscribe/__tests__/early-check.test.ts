@@ -16,7 +16,7 @@ const formHtml = (action = HOSTED, attrs = 'data-moss-hosted="true"') => `
 /** The form script finds its forms on a page, as it does when it arrives. */
 const arrive = () => document.dispatchEvent(new Event('moss-morph-patched'));
 const fields = () => [...document.querySelectorAll<HTMLInputElement>('input[type="email"]')];
-const early = () => [...document.querySelectorAll<HTMLIFrameElement>('body > iframe')];
+const early = () => [...document.querySelectorAll<HTMLIFrameElement>('body > div > iframe')];
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -30,10 +30,10 @@ describe('the early bot check', () => {
     expect(early()).toHaveLength(0);
     fields()[0].focus();
     const [frame] = early();
-    expect(frame.src).toBe(`${CAPTCHA}watch/?quiet=1`);
-    expect(frame.style.visibility).toBe('hidden');
+    expect(frame.src).toBe(`${CAPTCHA}?quiet=1&early=1`);
+    expect(frame.parentElement!.style.visibility).toBe('hidden');
     expect(frame.tabIndex).toBe(-1);
-    expect(frame.getAttribute('aria-hidden')).toBe('true');
+    expect(frame.parentElement!.getAttribute('aria-hidden')).toBe('true');
     expect(document.activeElement).toBe(fields()[0]);
   });
 
@@ -77,78 +77,220 @@ describe('the early bot check', () => {
   });
 });
 
-describe('a press before the early check has passed', () => {
+describe('a press while the early check runs', () => {
+  let posts: number[];
+  let reports: number;
+  /** The service: refuses a post until something clears the visitor. */
+  let cleared: boolean;
   let page: string;
   beforeEach(() => {
+    vi.useFakeTimers();
     stubDialog();
-    let posts = 0;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => (posts++ === 0
-      ? new Response(JSON.stringify({ need_captcha: true, captcha_url: page }), { status: 403 })
-      : new Response(JSON.stringify({ subscribed: true, confirmationSent: true }))));
+    [posts, reports, cleared, page] = [[], 0, false, CAPTCHA];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('report')) {
+        reports++;
+        cleared = true;
+        return new Response(null, { status: 204 });
+      }
+      posts.push(cleared ? 200 : 403);
+      return cleared
+        ? new Response(JSON.stringify({ subscribed: true, confirmationSent: true }))
+        : new Response(JSON.stringify({ need_captcha: true, captcha_url: page }), { status: 403 });
+    });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-  const says = (source: Window | null, state: string) =>
-    window.dispatchEvent(new MessageEvent('message', { data: { moss_captcha: state }, source }));
+  const form = () => document.querySelector('form')!;
+  const state = () => form().dataset.state ?? 'idle';
   const own = () => document.querySelector<HTMLIFrameElement>('dialog iframe');
-  const settle = () => new Promise((done) => setTimeout(done));
-
-  /** The reader enters the field, the early check says `states`, and the press is refused with `captchaUrl`. */
-  async function refused(captchaUrl: string, states: string[] = []): Promise<[HTMLFormElement, HTMLIFrameElement]> {
-    page = captchaUrl;
+  const after = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
+  const says = (frame: HTMLIFrameElement, word: string) =>
+    window.dispatchEvent(new MessageEvent('message', { data: { moss_captcha: word }, source: frame.contentWindow }));
+  /** The service took a pass, or a report made after the press asked, and its page says so with the one word. */
+  const clears = (frame: HTMLIFrameElement) => {
+    cleared = true;
+    says(frame, 'passed');
+  };
+  const enter = () => {
     document.body.innerHTML = formHtml();
     arrive();
-    const form = document.querySelector('form')!;
     fields()[0].focus();
-    const [frame] = early();
-    expect(frame).toBeDefined();
-    states.forEach((state) => says(frame.contentWindow, state));
-    expect(form.dataset.state ?? 'idle').toBe('idle');
+  };
+  const press = async () => {
     fields()[0].value = 'reader@example.org';
-    form.requestSubmit();
-    await vi.waitFor(() => expect(own()).not.toBeNull());
-    return [form, frame];
-  }
+    form().requestSubmit();
+    await after(0);
+    expect(posts).toEqual([403]);
+  };
 
-  /** The press's own check still runs, unseen, and is what lets the post through. */
-  async function ownCheckDecides(form: HTMLFormElement): Promise<void> {
-    await settle();
-    expect(form.dataset.state).toBe('loading');
-    expect(document.querySelector('dialog')!.open).toBe(false);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    says(own()!.contentWindow, 'passed');
-    await vi.waitFor(() => expect(form.dataset.state).toBe('success'));
-    expect(fetch).toHaveBeenCalledTimes(2);
-  }
-
-  test('a pass from the early check on the page the press was sent to ends the press\'s own, with one more post', async () => {
-    const [form, frame] = await refused(`${CAPTCHA}watch/`);
-    const ownWindow = own()!.contentWindow;
-    says(frame.contentWindow, 'passed');
-    await vi.waitFor(() => expect(form.dataset.state).toBe('success'));
-    expect(document.querySelector('dialog')).toBeNull();
-    says(ownWindow, 'failed');
-    says(frame.contentWindow, 'passed');
-    await settle();
-    expect(fetch).toHaveBeenCalledTimes(2);
+  test("both checks silent and a press at 22 s: over when the second gives up, not 15 s after the press", async () => {
+    enter();
+    await after(15);
+    says(early()[0], 'passed'); // the first check's stall, which nothing had asked for
+    await after(7);
+    await press();
+    expect(own()).toBeNull();
+    await after(1);
+    clears(early()[1]);
+    await after(0);
+    expect(state()).toBe('success');
+    expect(posts).toEqual([403, 200]);
   });
 
-  test('a pass from the early check is no answer when the press was sent to another page', async () => {
-    const [form, frame] = await refused(CAPTCHA);
-    says(frame.contentWindow, 'passed');
-    await ownCheckDecides(form);
+  test('silent for 8 s it starts a second beside the first, and never a third', async () => {
+    enter();
+    await after(7.9);
+    expect(early()).toHaveLength(1);
+    await after(0.2);
+    expect(early().map((f) => f.src)).toEqual([`${CAPTCHA}?quiet=1&early=1`, `${CAPTCHA}?quiet=1&early=2`]);
+    await after(60);
+    expect(early()).toHaveLength(2);
+  });
+
+  test.each(['passed', 'failed', 'interactive'])('no second one after the first says %s', async (word) => {
+    enter();
+    await after(2);
+    says(early()[0], word);
+    await after(30);
+    expect(early()).toHaveLength(0);
+  });
+
+  test('a pass ends the wait, with no check of its own and one more post', async () => {
+    enter();
+    await after(1);
+    await press();
+    clears(early()[0]);
+    await after(0);
+    expect(state()).toBe('success');
+    expect(own()).toBeNull();
+    await after(60);
+    expect(posts).toEqual([403, 200]);
+    expect(reports).toBe(0);
+  });
+
+  test("a press before the 8 s makes the second check its own, and either's pass counts", async () => {
+    for (const passes of [() => early()[0], () => own()!]) {
+      [posts, cleared] = [[], false];
+      enter();
+      await after(3);
+      await press();
+      await after(4.9);
+      expect(own()).toBeNull();
+      await after(0.2);
+      expect(own()).not.toBeNull();
+      expect(early()).toHaveLength(1);
+      clears(passes());
+      await after(0);
+      expect(state()).toBe('success');
+      expect(document.querySelector('dialog')).toBeNull();
+      expect(posts).toEqual([403, 200]);
+    }
+  });
+
+  test('sent to the lighter page, which gives up sooner, the press asks there at once and an early pass still counts', async () => {
+    page = `${CAPTCHA}watch/`;
+    enter();
+    await after(1);
+    await press();
+    expect(own()!.src).toContain('/captcha/watch/?quiet=1');
+    clears(early()[0]);
+    await after(0);
+    expect(state()).toBe('success');
+    expect(posts).toEqual([403, 200]);
+  });
+
+  test('once the press has its answer no early check is left to report', async () => {
+    enter();
+    await after(3);
+    await press();
+    await after(6);
+    clears(own()!);
+    await after(0);
+    expect(state()).toBe('success');
+    expect(early()).toHaveLength(0);
+  });
+
+  test("the first check's stall does not end the wait while another runs", async () => {
+    enter();
+    await after(3);
+    await press();
+    await after(12);
+    clears(early()[0]);
+    await after(0);
+    expect(state()).toBe('loading');
+    clears(own()!);
+    await after(0);
+    expect(posts).toEqual([403, 200]);
+  });
+
+  test('a stalled check that says passed again has passed', async () => {
+    enter();
+    await after(15);
+    says(early()[0], 'passed');
+    await after(3);
+    await press();
+    clears(early()[0]);
+    await after(0);
+    expect(state()).toBe('success');
+  });
+
+  test('nothing ever answers: reported, then posted, 15 s after the press', async () => {
+    enter();
+    await after(3);
+    await press();
+    await after(14.9);
+    expect([state(), reports]).toEqual(['loading', 0]);
+    await after(0.2);
+    expect([state(), reports]).toEqual(['success', 1]);
+    expect(posts).toEqual([403, 200]);
+  });
+
+  test.each([['before the press', true], ['after it', false]])('a puzzle wanted %s shows in a check of its own, and no other check ends it', async (_, before) => {
+    enter();
+    await after(9);
+    const [first, second] = early();
+    if (before) says(second, 'interactive');
+    await press();
+    if (!before) says(second, 'interactive');
+    await after(before ? 0 : 0.1);
+    if (before) {
+      says(first, 'interactive');
+      await after(0);
+    }
+    says(own()!, 'interactive');
+    expect(document.querySelector('dialog')!.open).toBe(true);
+    says(first, 'passed');
+    await after(40);
+    expect(state()).toBe('loading');
+    expect(document.querySelector('dialog')!.open).toBe(true);
+    clears(own()!);
+    await after(0);
+    expect(posts).toEqual([403, 200]);
+  });
+
+  test('a second address after a pass gets a check of its own', async () => {
+    enter();
+    await after(1);
+    clears(early()[0]);
+    fields()[0].value = 'reader@example.org';
+    form().requestSubmit();
+    await after(0);
+    expect(posts).toEqual([200]);
+    [posts, cleared] = [[], false];
+    form().dataset.state = 'idle';
+    await press();
+    expect(own()).not.toBeNull();
   });
 
   test("a pass said by any other window is not the check's", async () => {
-    const [form] = await refused(`${CAPTCHA}watch/`);
-    says(window, 'passed');
-    says(null, 'passed');
-    await ownCheckDecides(form);
-  });
-
-  test.each([['says nothing', []], ['fails', ['failed']], ['wants the reader', ['interactive', 'cancelled']]])('an early check that %s changes nothing, before the press or during it', async (_, states) => {
-    const [form, frame] = await refused(`${CAPTCHA}watch/`, states);
-    states.forEach((state) => says(frame.contentWindow, state));
-    await ownCheckDecides(form);
+    enter();
+    await press();
+    window.dispatchEvent(new MessageEvent('message', { data: { moss_captcha: 'passed' }, source: window }));
+    await after(1);
+    expect(posts).toEqual([403]);
   });
 });

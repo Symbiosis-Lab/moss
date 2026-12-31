@@ -123,7 +123,7 @@
       "letter": "e",
       "disposition": "permanent",
       "armed": true,
-      "value": 51
+      "value": 52
     },
     "direct_deps_per_crate": {
       "letter": "f",
