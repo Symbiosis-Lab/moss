@@ -19,7 +19,7 @@
 
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval, PendingRemovals, ProposedRedirect, UnlinkedFolder, MembersFile } from '../../platform/fs';
+import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval, PendingRemovals, ProposedRedirect, UnlinkedFolder } from '../../platform/fs';
 import { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 
 export type { ReferenceOccurrence, PublishPreflightProjection } from '../../platform/fs';
@@ -550,51 +550,5 @@ export class UnlinkedFoldersModal extends PreflightReportModal {
     answers.append(...buttons);
     row.append(answers);
     return row;
-  }
-}
-
-function whoCanOpen({ page, state }: MembersFile): string {
-  const on = page ?? '';
-  switch (state.is) {
-    case 'open_kind': return page === null ? t('members_files.open') : t('members_files.open_on', { page });
-    case 'open_used_by': return state.by === page
-      ? t('members_files.open_part', { page })
-      : t('members_files.open_used_by', { page: on, by: state.by });
-    case 'left_out': return t('members_files.left_out', { page: on, by: state.by });
-    case 'closed': return t('members_files.closed', { page: on });
-  }
-}
-
-/** The files of members pages whose readers the author may not expect. It
- *  never holds a publish: it says who can open each before it goes out. */
-export class MembersFilesModal extends PreflightReportModal {
-  constructor(private readonly options: { files: MembersFile[]; onPublish: () => void }) {
-    super();
-  }
-
-  protected report(): PreflightReport {
-    return {
-      title: t('members_files.title'),
-      rowsLabel: t('members_files.title'),
-      rows: this.options.files.map((file) => {
-        const row = document.createElement('li');
-        row.className = 'moss-publish-preflight-row';
-        const name = document.createElement('span');
-        name.className = 'moss-publish-preflight-reference';
-        name.textContent = file.file;
-        const note = document.createElement('div');
-        note.className = 'moss-publish-preflight-source moss-publish-preflight-cause';
-        note.textContent = whoCanOpen(file);
-        row.append(name, note);
-        return row;
-      }),
-      actions: [
-        this.button('moss-btn moss-btn-secondary', 'cancel', t('removed_addresses.cancel'), () => this.close()),
-        this.button('moss-btn moss-btn-primary', 'publish', t('toolbar.publish'), () => {
-          this.close();
-          this.options.onPublish();
-        }),
-      ],
-    };
   }
 }

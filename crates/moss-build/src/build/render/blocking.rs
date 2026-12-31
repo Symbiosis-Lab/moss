@@ -901,7 +901,6 @@ pub fn generate_blocking_content_for_build(
                     // cache's validity check and `DepGraph::back_embeds`, which
                     // would otherwise be computed over an empty relation.
                     doc.embed_deps = std::mem::take(&mut resolve_result.embed_deps);
-                    doc.drawn_files = std::mem::take(&mut resolve_result.drawn_files);
                     // Demote non-winner index files to normal pages.
                     // When multiple files qualify as home files (e.g., index.md and
                     // a self-named file like 山居.md), only the winner keeps kind = Folder.
@@ -1012,20 +1011,9 @@ pub fn generate_blocking_content_for_build(
                     };
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
-                        if access.is_restricted() && content != readable {
-                            doc.members_gate = access.gate();
-                            let full = match access.gate() {
-                                Some(gate) => parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)),
-                                None => parse(&readable),
-                            };
-                            doc.members_uses = full.as_ref().map(|full| crate::build::scan::members::MembersUses::of(access, full));
-                            match full {
-                                Some(full) if doc.members_gate.is_some() => doc.members_full = Some(Box::new(ParsedDocument { markdown_copy: None, ..full })),
-                                // No reader gets this version yet, so only what it uses is kept, and what
-                                // it embeds, so that a change there is a change of the page.
-                                Some(full) => doc.embed_deps.extend(full.embed_deps),
-                                None => {}
-                            }
+                        if let Some(gate) = access.gate().filter(|_| content != readable) {
+                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(|full| Box::new(ParsedDocument { markdown_copy: None, ..full }));
+                            doc.members_gate = Some(gate);
                         }
                         Some(doc)
                     })?;
@@ -1098,23 +1086,16 @@ pub fn generate_blocking_content_for_build(
         doc.missing_reference_occurrences = evidence.missing;
         doc.remote_picture_occurrences = evidence.remote_pictures;
         gated_embeds.extend(crate::build::scan::members::gated_embeds(source_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(&*readable).zip(access.gate()), &authored_evidence_parse_config, &content_graph));
-        if let Some(uses) = &mut doc.members_uses {
-            uses.also(crate::build::scan::members::files_below_the_line(&record.source_path, &public_source, &readable, &authored_evidence_parse_config, &content_graph));
-        }
         parse_session.note_source_bytes(&record.source_path, record.source.as_bytes(), record.stat());
         parse_session.verify_shadow(&record.source_path, doc);
         page_source_hashes.insert(record.source_path.clone(), record.source_metadata());
     }
     page_source_hashes.extend(parse_session.replayed_sources());
-    let live = crate::build::manifest::backfill::published_dir(&paths);
     // The one resolution, shared with the deploy guard so build and publish can
     // never disagree about what URL a generation embeds.
     let site_url = crate::build::site_url::resolve_for_project(source_path, site_config.site_url_override.as_deref())?;
-    let (file_policy, members_files) = crate::build::scan::members::decide(
-        source_path_buf, source_policy, project_structure, &documents, &dir_overrides, site_url.as_str(),
-        &|address| live.as_ref().is_some_and(|dir| dir.join(address).is_file()),
-    );
-    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, &file_policy, members_files)?;
+    let file_policy = crate::build::scan::members::FilePolicy::new(source_policy, project_structure);
+    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
     let lists = crate::config::lists::Lists::load(Path::new(source_path));
     drop(evidence_phase);
     for event in [crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders), crate::build::progress::advisory_event("scan", lists.advisories())].into_iter().flatten() {

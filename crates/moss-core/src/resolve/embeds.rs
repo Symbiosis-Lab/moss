@@ -423,14 +423,12 @@ pub fn resolve_deferred_markers_mapped(
             content: content.to_string(),
             diagnostics,
             line_map: map.cloned(),
-            drawn_files: Vec::new(),
         };
     }
 
     let track = map.is_some();
     let mut out = Rebuilt::new(content.len(), track);
     let mut typed: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-    let mut drawn_files = Vec::new();
     let mut remaining = content;
     let mut line = 0usize;
 
@@ -459,9 +457,8 @@ pub fn resolve_deferred_markers_mapped(
                 let first = out.lines_written();
                 let on_own_line = out.starts_line(&resolved);
                 out.push_replacement(&resolved, line, span_lines);
-                if let Some(file) = typed_file(prefix, target) {
-                    drawn_files.push(file.to_string());
-                    if on_own_line { typed.push((first..out.lines_written(), file.to_string())); }
+                if let (Some(file), true) = (typed_file(prefix, target), on_own_line) {
+                    typed.push((first..out.lines_written(), file.to_string()));
                 }
             }
             None => {
@@ -486,7 +483,6 @@ pub fn resolve_deferred_markers_mapped(
         content: text,
         diagnostics,
         line_map,
-        drawn_files,
     }
 }
 
@@ -502,9 +498,6 @@ pub struct DeferredResult {
     pub content: String,
     pub diagnostics: Vec<Diagnostic>,
     pub line_map: Option<LineMap>,
-    /// The notebook and table files whose content the markers were replaced
-    /// with. A table's HTML does not name its file, so this is the only record.
-    pub drawn_files: Vec<String>,
 }
 
 #[cfg(test)]
