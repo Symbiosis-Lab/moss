@@ -1,6 +1,6 @@
 ---
 subject: Hello from moss
-preview: You create, moss delivers.
+preview: Thanks for subscribing. Here's how moss takes your work from your folder to your website and anywhere else.
 from: Guo Liu <guo@symbiosis-lab.org>
 ---
 

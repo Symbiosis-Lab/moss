@@ -1,6 +1,6 @@
 ---
 subject: 来自青苔的问候
-preview: 你创作，青苔送达。
+preview: 谢谢你的订阅。看看青苔怎样把你的作品从文件夹送到你的网站，和你发布的其他地方。
 from: Guo Liu <guo@symbiosis-lab.org>
 ---
 
