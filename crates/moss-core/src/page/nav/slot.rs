@@ -48,8 +48,8 @@ pub enum Slot {
     Footer,
     /// Trailing footer position, after the auto-generated link list.
     /// Producers: native moss code (auto-injected subscribe form on
-    /// moss-hosted sites without `footer.md`) and plugins via the enhance
-    /// hook. Multiple producers compose by `slots.merge` priority.
+    /// moss-hosted sites without `footer.md`). Multiple producers compose by
+    /// `slots.merge` priority.
     ///
     /// NOT author-targetable — markdown authors compose footer content
     /// via `footer.md` (which fills `Slot::Footer`) instead.
@@ -95,10 +95,10 @@ impl Slot {
         match self {
             Slot::HeadEnd => "Before </head> — for stylesheets, scripts, and meta tags.",
             Slot::AfterTitle => "Inside <article>, after the title/date row — for article metadata (e.g. book block, review colophon).",
-            Slot::BeforeArticleEnd => "Inside <article>, before </article> — filled by a partial with slot: before-article-end, for the articles of its folder and the folders beneath it, and by plugins for article addenda.",
+            Slot::BeforeArticleEnd => "Inside <article>, before </article> — filled by a partial with slot: before-article-end, for the articles of its folder and the folders beneath it.",
             Slot::AfterArticle => "Between </article> and </main> — for comments, reactions (NOT part of the article).",
             Slot::Footer => "Inside footer, leading position — filled by footer.md or any file with slot: footer-left frontmatter.",
-            Slot::FooterEnd => "Inside footer, trailing position — for the auto-injected subscribe form and plugin widgets.",
+            Slot::FooterEnd => "Inside footer, trailing position — for the auto-injected subscribe form.",
             Slot::BodyEnd => "Before </body> — for scripts that must run after DOM is ready.",
         }
     }
@@ -127,13 +127,11 @@ impl Slot {
     ///
     /// `true` only for slots whose injection is content-safe and whose
     /// position in the page makes sense as an author-composed unit. Head
-    /// and trailing-widget slots are reserved for plugin and native
-    /// producers (sanitization boundaries / native-injection contracts).
+    /// and trailing-widget slots are reserved for native producers
+    /// (sanitization boundaries / native-injection contracts).
     ///
-    /// Scope: this is the **frontmatter** gate only. Plugin emits go
-    /// through the build's enhance hook with a separate trust model and
-    /// legitimately target `head-end` / `footer-end`; do NOT use
-    /// `is_authorable` to gate plugin enhance-hook output.
+    /// Scope: this is the **frontmatter** gate only. Do not use it to gate
+    /// what moss's own producers write.
     pub fn is_authorable(&self) -> bool {
         match self {
             Slot::Footer | Slot::BeforeArticleEnd => true,

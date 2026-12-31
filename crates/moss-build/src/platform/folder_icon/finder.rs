@@ -115,7 +115,7 @@ pub(super) fn write(dir: &Path, icns: &[u8], tag: &str) -> Result<(), String> {
 pub(super) fn exclude_from_git(dir: &Path) {
     // In a synced folder `.git` syncs too, so the edit would upload; leave it.
     let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    if crate::build::cloud_provider::detect_from_path(&real).is_some() {
+    if crate::build::cloud_readiness::provider::detect_from_path(&real).is_some() {
         return;
     }
     let Some(common) = git_common_dir(dir) else { return };

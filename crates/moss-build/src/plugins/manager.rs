@@ -464,7 +464,7 @@ impl PluginManager {
                     log::warn!(target: "plugin", "⚠️ Plugin '{}' process hook failed: {}", plugin.manifest.name, e);
                     failed.push(plugin.manifest.name.clone());
                     if !has_login {
-                        let advisory = Self::plugin_hook_failure_advisory(&plugin.manifest.name, &e);
+                        let advisory = Self::plugin_hook_failure_advisory(&plugin.manifest.name, &e.message);
                         self.host.reporter.report(
                             &crate::build::progress::PipelineEvent::BackgroundProgress {
                                 task: format!("plugin-process-{}", plugin.manifest.name),
@@ -664,7 +664,7 @@ impl PluginManager {
         hook_name: &str,
         context_json: &str,
         asked_by: AskedBy,
-    ) -> Result<(Option<HookResult>, Option<serde_json::Value>), String> {
+    ) -> Result<(Option<HookResult>, Option<serde_json::Value>), HookError> {
         let key = singleflight_key(&plugin.manifest.name, hook_name, asked_by);
         self.run_shared(plugin, hook_name, key, context_json, asked_by, None).await
     }
@@ -680,7 +680,7 @@ impl PluginManager {
         context_json: &str,
         asked_by: AskedBy,
         serial: Option<&tokio::sync::Mutex<()>>,
-    ) -> Result<(Option<HookResult>, Option<serde_json::Value>), String> {
+    ) -> Result<(Option<HookResult>, Option<serde_json::Value>), HookError> {
         let hook_state = &self.host.state.hooks;
 
         // --- Singleflight: deduplicate concurrent dispatch of the same hook ---
@@ -735,13 +735,11 @@ impl PluginManager {
             None => None,
         };
         match self.run_hook(plugin, hook_name, context_json, &hook_state, asked_by).await {
-            // Parse/dispatch failure: the JS never ran. Guard drop aborts the
-            // key; waiters treat the closed channel as a no-op, exactly as if
-            // the key had never been registered.
-            HookRun::NeverRan(e) => Err(e),
-            // The select! loop produced a verdict (success or timeout) —
-            // disarm the guard and share it with any waiters.
-            HookRun::Finished(result) => {
+            // The JS never ran: the guard's drop aborts the key, so waiters
+            // take the closed channel as a no-op and later callers dispatch again.
+            Err(e) if e.cause == HookCause::NeverRan => Err(e),
+            // Any other verdict, success or not, is shared with the waiters.
+            result => {
                 sf_guard.disarm();
                 hook_state.in_flight_hooks.complete(&singleflight_key, result.clone());
                 result
@@ -774,10 +772,7 @@ impl PluginManager {
         hook_name: &str,
         context_json: &str,
     ) -> Result<Option<HookResult>, String> {
-        match self.run_hook(plugin, hook_name, context_json, &self.host.state.hooks, AskedBy::Person).await {
-            HookRun::NeverRan(e) => Err(e),
-            HookRun::Finished(result) => result.map(|(hook_result, _)| hook_result),
-        }
+        self.run_hook(plugin, hook_name, context_json, &self.host.state.hooks, AskedBy::Person).await.map(|(hook_result, _)| hook_result).map_err(String::from)
     }
 
     /// The one hook-execution spine: context prep, engine dispatch, the
@@ -788,11 +783,8 @@ impl PluginManager {
     /// the select! loop below reads, and the Complete signal carries the
     /// HookResult into the completion oneshot.
     ///
-    /// The two-armed return type exists for the singleflight caller: a
-    /// `NeverRan` failure must ABORT the key — current waiters see the closed
-    /// channel as a no-op `Ok(())` and callers arriving AFTER the abort
-    /// re-dispatch — while a `Finished` verdict, success OR timeout, must
-    /// COMPLETE it, so waiters share the actual result.
+    /// A [`HookCause::NeverRan`] error tells the singleflight caller to abort
+    /// the key rather than complete it.
     async fn run_hook(
         &self,
         plugin: &Plugin,
@@ -800,9 +792,7 @@ impl PluginManager {
         context_json: &str,
         hook_state: &PluginHookState,
         asked_by: AskedBy,
-    ) -> HookRun {
-        use tokio::time::Duration;
-
+    ) -> Result<(Option<HookResult>, Option<serde_json::Value>), HookError> {
         // Held until the hook ends; the host-call arms read it to decide where
         // this plugin may write.
         let _run = match asked_by {
@@ -811,7 +801,7 @@ impl PluginManager {
                 Some(run) => run,
                 None => {
                     log::info!(target: "plugin", "{}: skipped its {hook_name} hook for this build; a hook the person started is running", plugin.manifest.name);
-                    return HookRun::Finished(Ok((None, None)));
+                    return Ok((None, None));
                 }
             },
         };
@@ -819,7 +809,7 @@ impl PluginManager {
         // Parse context JSON to send as structured data
         let mut context: serde_json::Value = match serde_json::from_str(context_json) {
             Ok(v) => v,
-            Err(e) => return HookRun::NeverRan(format!("Failed to parse context JSON: {}", e)),
+            Err(e) => return Err(HookError::new(HookCause::NeverRan, format!("Failed to parse context JSON: {}", e))),
         };
 
         // Inject project_path for SDK internal use (the engine extracts it to
@@ -864,7 +854,7 @@ impl PluginManager {
             // dispatch failure (the JS never ran, so no awaiting entry leaks;
             // this is hygiene).
             hook_state.unregister_executing_hook(&plugin.manifest.name);
-            return HookRun::NeverRan(e);
+            return Err(HookError::new(HookCause::NeverRan, e));
         }
         // Dropped when this function returns, after the sign-in page close
         // below, so the next copy's page is not closed with this one's.
@@ -874,7 +864,7 @@ impl PluginManager {
         // This allows plugins to run as long as they're making progress.
         let HookWatchdog { limit, check } = self.watchdog;
 
-        let result = loop {
+        let mut result = loop {
             tokio::select! {
                 completion = &mut complete_rx => {
                     break match completion {
@@ -884,17 +874,15 @@ impl PluginManager {
                             } else if completion_result.result.is_some() && copies::refusal_is_an_answer(hook_name) {
                                 Ok((completion_result.result, completion_result.returned))
                             } else {
-                                // Prefer .error (set for throw-path failures), then fall
-                                // back to .result.message (set when success:false is
-                                // RETURNED rather than thrown), and finally a generic
-                                // sentinel.
+                                // Only a hook that returned has a result; `error` is set either way.
+                                let cause = if completion_result.result.is_some() { HookCause::Returned } else { HookCause::Threw };
                                 let err = completion_result.error
-                                    .or_else(|| completion_result.result.as_ref().and_then(|r| r.message.clone()))
+                                    .or_else(|| completion_result.result.and_then(|r| r.message))
                                     .unwrap_or_else(|| "Unknown error".to_string());
-                                Err(format!("Hook failed: {}", err))
+                                Err(HookError::new(cause, format!("Hook failed: {}", err)))
                             }
                         }
-                        Err(_) => Err("Completion channel closed unexpectedly".to_string()),
+                        Err(_) => Err(HookError::new(HookCause::Closed, "Completion channel closed unexpectedly".to_string())),
                     };
                 }
                 _ = tokio::time::sleep(check) => {
@@ -918,10 +906,10 @@ impl PluginManager {
                              wedged by a runaway timer/interval callback (cancel cannot reach \
                              drive()-pumped JS); close and reopen the folder to recover"
                         );
-                        break Err(format!(
+                        break Err(HookError::new(HookCause::Timeout, format!(
                             "Hook '{}::{}' timed out - no progress for {} seconds",
                             plugin.manifest.name, hook_name, limit.as_secs()
-                        ));
+                        )));
                     }
                 }
             }
@@ -937,12 +925,16 @@ impl PluginManager {
 
         // The browser's return page waits for how the login ended.
         let is_login = hook_name == crate::plugins::types::Capability::Login.hook_name();
-        let signed_in = is_login && {
-            use accounts::LoginOutcome;
-            matches!(&result, Ok((_, returned)) if matches!(LoginOutcome::from_returned(returned.as_ref()), LoginOutcome::Completed(_) | LoginOutcome::Unsaid))
-        };
+        use accounts::LoginOutcome;
+        let answer = result.as_ref().ok().filter(|_| is_login).map(|(_, returned)| LoginOutcome::from_returned(returned.as_ref()));
+        let signed_in = matches!(answer, Some(LoginOutcome::Completed(_) | LoginOutcome::Unsaid));
         if is_login {
             hook_state.sign_ins.answer(&plugin.manifest.name, signed_in);
+            // A failure after the cancel is the cancel's, thrown or answered.
+            if hook_state.sign_ins.take_replaced(&plugin.manifest.name) && matches!(answer, None | Some(LoginOutcome::Failed { .. })) {
+                let message = result.err().map_or_else(|| "sign-in started again".to_string(), |e| e.message);
+                result = Err(HookError::new(HookCause::Replaced, message));
+            }
         }
 
         // A page left open waits on nobody once its hook is over. A sign-in's
@@ -971,18 +963,50 @@ impl PluginManager {
             },
         ));
 
-        HookRun::Finished(result)
+        result
     }
 }
 
-/// Outcome of one `run_hook` execution, split by what the singleflight
-/// caller must do with the key: `NeverRan` (parse/dispatch failed, the JS
-/// never started) → abort — current waiters get a no-op `Ok(())` and later
-/// callers re-dispatch; `Finished` (the watchdog loop produced a verdict,
-/// success or timeout) → complete, so waiters share the result.
-enum HookRun {
-    NeverRan(String),
-    Finished(Result<(Option<HookResult>, Option<serde_json::Value>), String>),
+/// How a hook ended without its answer: a cause moss tells apart without
+/// reading the text, which is for the log only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookError {
+    pub cause: HookCause,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookCause {
+    /// The context could not be read or the engine refused it: the JS never started.
+    NeverRan,
+    /// The watchdog stopped it.
+    Timeout,
+    /// It threw, ran over its budget, or the engine failed under it.
+    Threw,
+    /// It returned `success: false`.
+    Returned,
+    /// Its completion never came.
+    Closed,
+    /// A second press on Sign in cancelled this login.
+    Replaced,
+}
+
+impl HookError {
+    fn new(cause: HookCause, message: String) -> Self {
+        Self { cause, message }
+    }
+}
+
+impl std::fmt::Display for HookError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<HookError> for String {
+    fn from(e: HookError) -> Self {
+        e.message
+    }
 }
 
 /// The key concurrent calls of one hook share a run under.

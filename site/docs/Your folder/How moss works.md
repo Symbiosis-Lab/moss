@@ -15,15 +15,17 @@ Visits, subscribers and form responses come back into the folder, so your writin
 
 ## Open a folder
 
-Right-click the folder in Finder and choose **Preview Website**. On Windows and Linux, open moss, press **Open folder** and choose the folder.
+On a Mac, right-click your folder in Finder and choose **Preview Website**. On Windows or Linux, choose **Open folder** in moss.
 
 <!-- capture (b): live launcher, Open folder. -->
 
-[[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
+Open an empty folder and choose **Start writing**. Your first page is the home page. To begin with example pages, choose **Starter folder** instead.
+
+Already have a site? [[Bringing a site in|Import it]].
 
 ## The preview
 
-moss opens your site as readers will see it. The phone button at the top shows it at a phone's width, and **Edit page** (⌘E) opens the page in the editor.
+Check how the page will look to readers before you publish. Press the phone button to see the mobile layout.
 
 <!-- figure:preview-window -->
 <figure class="fan-out is-window" data-width>
@@ -36,15 +38,13 @@ moss opens your site as readers will see it. The phone button at the top shows i
 
 ## Write beside the preview
 
-The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it. [▶](#scene=write-and-preview)
+Press **Edit page** (⌘E). The preview updates as you type. Choose another file at the top left to switch both views. [▶](#scene=write-and-preview)
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
 
-Press the page with a plus at the top right of the editor to add a page beside the one you're on. [▶](#scene=new-page)
+Drag the divider to the left edge to close the editor. Changes stay local until you publish.
 
 ## The channel bar
-
-The icons at the right of the window are the channel bar.
 
 <!-- figure:channel-bar -->
 <figure class="fan-out is-bar" data-width>
@@ -55,14 +55,8 @@ The icons at the right of the window are the channel bar.
 </figure>
 <!-- /figure -->
 
-Beside an icon, a ring means changes are waiting for **Publish**, and a dot means that place is up to date.
+A dot marks a channel for the next **Publish**. A check means it’s up to date.
 
-## What's in the folder
+Press [[Hosting|Publish]] and choose an address. When you make changes, press **Publish** again.
 
-- A file is a page, and a folder is a section of the site ([[Folders and pages]]).
-- You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
-- Save a page as a template to start new pages from it ([[Templates]]).
-- Pictures, films and other files go in the folder too ([[Media and files]]).
-- The look is kept apart from your pages ([[Themes]]).
-
-Details: [[Folders and addresses]]
+[[Folders and pages]] · [[The editor]]

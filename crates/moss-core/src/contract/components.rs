@@ -1021,7 +1021,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-loop",
                 values: &[],
                 default: "",
-                description: "Present on a background video: it starts by itself, muted, and loops, with no controls (`![[clip.mp4|loop]]`). moss's script adds a pause button and keeps the video still for a reader who asks for reduced motion.",
+                description: "Present on a background video (`![[clip.mp4|loop]]`): muted, looping, with no controls, written without `autoplay` and with `preload=\"none\"`, so it is its poster picture until moss's script plays it near the window and pauses it away. The script adds a pause button, and a clip the reader paused stays paused. Under reduced motion, or without the script, it stays the poster. A hero's film keeps `autoplay`.",
             },
             DataAttr {
                 name: "data-width",
@@ -1036,7 +1036,7 @@ const CORE: &[ComponentEntry] = &[
                 description: "Identifies the embed provider for external URL embeds. Absent for generic iframes and local HTML embeds.",
             },
         ],
-        example_html: r#"<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>"#,
+        example_html: r#"<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>"#,
         example_markdown: "![[clip.mp4|loop]]",
         status: Status::Confirmed,
         since: "0",
@@ -2042,7 +2042,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-state",
                 values: &["idle", "loading", "success", "error"],
                 default: "idle",
-                description: "Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Style one with `.moss-subscribe-form[data-state=...]`.",
+                description: "Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Every form's button already shows loading, success and error; style the subscribe form's own with `.moss-subscribe-form[data-state=...]`.",
             },
             DataAttr {
                 name: "data-moss-pending",
@@ -2654,7 +2654,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Footer colophon credit appended by moss, the last child of the page's `<footer>` (after `</main>`, as a direct child of `<body>`, on a page with no footer). Carries its own margin and block padding, and so does its link. `[site] colophon = false` leaves the element out of every page; the footer keeps its own end space either way; a theme that places the mark in its own row sets the colophon's whole `margin` (the end margin cancels the footer's end space) and padding and keeps the link's padding, which holds the line the hover wording appears on. Shows the moss mark alone at rest, quiet in the same muted grey as the footer above it; on hover or keyboard focus the mark takes its ink and the name fades in beneath it, without moving the mark.",
+        description: "moss's mark, linking to mosspub.com, appended as the last child of the page's `<footer>` (after `</main>`, as a direct child of `<body>`, on a page with no footer). When the footer's words end in a paragraph, the mark sits on that paragraph's line, its middle on the middle of the letters: the paragraph takes the start column and the mark is centred across the footer, unless the paragraph needs more than half the row for a 24rem measure, when its column grows to that (on a phone the paragraph keeps the width it needs and the mark is centred in the rest). Otherwise it closes the footer on a row of its own, with the footer's end space above it. `[site] colophon = false` leaves the element out of every page; the footer keeps its own end space either way. The mark rests in the footer's muted grey; on hover or keyboard focus it takes its ink and the name fades in beneath it, without moving the mark.",
     },
     ComponentEntry {
         class: "moss-colophon-icon",
@@ -3654,7 +3654,7 @@ const CORE: &[ComponentEntry] = &[
             },
         ],
         example_html: r#"<div class="moss-ambient-video">
-  <video data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+  <video data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
   <button class="moss-ambient-toggle" type="button" aria-label="Pause video">⏸</button>
 </div>"#,
         example_markdown: "![[clip.mp4|loop]]",

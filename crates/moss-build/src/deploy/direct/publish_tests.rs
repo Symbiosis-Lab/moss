@@ -251,6 +251,26 @@ async fn a_publish_that_would_delete_most_of_the_site_is_refused_before_any_byte
     assert_eq!(allowed.removed, 40);
 }
 
+#[tokio::test]
+async fn a_site_of_small_clips_that_lose_their_ladders_publishes_without_refusal() {
+    let mut before: Vec<(String, String)> = (0..12).map(|i| (format!("clips/c{i}.mp4"), format!("clip {i}"))).collect();
+    before.push(("index.html".into(), "home".into()));
+    let ladders: Vec<(String, String)> = (0..12)
+        .flat_map(|c| ["master.m3u8", "v0.m3u8", "v0.m4s", "v1.m3u8", "v1.m4s", "alo.m3u8", "alo.m4s"].map(move |f| (format!("clips/c{c}.hls/{f}"), format!("{c}{f}"))))
+        .collect();
+    let with: Vec<(String, String)> = before.iter().cloned().chain(ladders).collect();
+    let pairs = |v: &[(String, String)]| -> Vec<(String, String)> { v.to_vec() };
+    let out = tempfile::tempdir().unwrap();
+    let dest = FolderDestination::new(out.path()).unwrap();
+    let as_site = |v: &[(String, String)]| site(&v.iter().map(|(p, b)| (p.as_str(), b.as_str())).collect::<Vec<_>>());
+    publish_to(&dest, &as_site(&pairs(&with))).await.unwrap();
+
+    let done = publish_to(&dest, &as_site(&before)).await.expect("ladders going is not a wipe");
+
+    assert_eq!(done.removed, 84);
+    assert!(read(out.path(), "clips/c3.hls/master.m3u8").is_none());
+}
+
 /// After every operation, looks at the folder the way a visitor would.
 struct Visitor {
     inner: FolderDestination,

@@ -225,7 +225,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-path-columns` | `.moss-breadcrumb-menu` | `1` | How many columns a folder's panel has at most: the number of folders with pages among its rows, up to four. moss's script sets it on each open, in the header and in the floating bar. Not a theme hook: a hand-set value is overwritten on the next open. |
 | `--moss-hint-max-w` | `[data-tooltip]` | `calc(100vw - 24px)` | The widest a hover hint may be before its text wraps. moss's script sets it on each hover or focus, from the window's width without the scrollbar. Not a theme hook: a hand-set value is overwritten on the next hover. |
 | `--moss-grid-ratio` | `moss-grid` | `repeat(N, minmax(0, 1fr))` | Column widths of a `:::grid`, as a `grid-template-columns` value. moss sets it from the ratio the author writes: `:::grid 2 1:2` gives `minmax(0, 1fr) minmax(0, 2fr)`. Without a ratio the columns are even. A theme that sets it replaces the author's ratio at every width. |
-| `--moss-gallery-row-height` | `moss-gallery` | `16rem` | Height of each row in a `:::gallery rows` (the justified layout). Every photo in a row is scaled to this height, so the row's widths fill the container and each photo keeps its proportions. Set it on the gallery or on an ancestor; a narrow screen (600px and under) overrides it with 9rem so a row holds about two photos. |
+| `--moss-gallery-row-height` | `moss-gallery` | `16rem` | Height of each row in a `:::gallery rows` (the justified layout). Every photo in a row is scaled to this height, so the row's widths fill the container and each photo keeps its proportions. Set it on the gallery or on an ancestor; a narrow screen (600px and under) overrides a value set on an ancestor with 0.32 of the page column's width, at most 9rem, so that two 4:3 photos share a row. |
 | `--moss-gallery-gap` | `moss-gallery` | `6px` | Space between photos in a `:::gallery rows` block, on both the row and the column axis. The grid layout keeps its own gap; this only applies to the justified rows. |
 | `--moss-grid-scroll-peek` | `moss-grid` | `2.5rem` | Exact width of the next card's visible slice at the edge of a scrolling row (`:::grid N {scroll}`) — how much of it shows, not an approximation. moss solves the row's `grid-auto-columns` so `data-columns` cards fit fully and precisely this much of the next one peeks past the edge. Raise it for a more insistent hint, lower it toward `0` to hide the cue. |
 | `--moss-container-padding-narrow` | `:root` | `1.5rem` | The page's side gutter below 48rem, a phone. `--moss-container-padding` (`2rem`) is the gutter from 48rem up; below it moss uses this value instead. Set this, on `:root`, to change the phone gutter alone (`1rem` for 16px) without touching the desktop gutter. Setting `--moss-container-padding` itself still changes the gutter at every width. |
@@ -279,7 +279,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-footer-bg` | `footer.container` | `transparent` | Background colour of the site footer's band, which runs the full page width although the footer's content stays in its column. It takes a colour, not a gradient or image. Unset, the footer has none. Set it on `:root`, with its dark-mode pair under `:root[data-theme="dark"]`. |
 | `--moss-footer-ink` | `footer.container` | `var(--moss-color-muted)` | Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for. The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band. |
 | `--moss-footer-rule` | `footer.container` | `var(--moss-border-light)` | Colour of the hairline at the top of the footer and of any horizontal rule (`---`) inside it, which is a plain line in the footer rather than the three-dot ornament. Set it to `transparent` when `--moss-footer-bg` gives the footer a band, since the band's own edge already divides it from the page. |
-| `--moss-footer-end` | `footer.container` | `var(--moss-space-2xl)` | The space at the very end of the page, below the footer's last content. moss's colophon (the "Published with moss" line) puts the same space above itself, and the footer keeps it when a theme hides the colophon. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone. |
+| `--moss-footer-end` | `footer.container` | `var(--moss-space-2xl)` | The space at the very end of the page, below the footer's last content. moss's mark keeps it below the footer's line when it sits on that line, and puts the same space above itself when it closes the footer on its own row; the footer keeps it when a theme hides the mark. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone. |
 | `--moss-bg` | `moss-card` | `var(--moss-color-bg, #fff)` | Fallback background in the `--moss-cover-color` chain, for a scope that wants a different neutral than the site background without redefining the `--moss-color-bg` token. |
 | `--moss-sheet-away` | `moss-footnotes-lifted` | `1` | How far the lifted footnote sheet is from its place at the end of the page: 1 is away, 0 is in place. moss's script sets it as the page scrolls and removes it when the sheet closes. Not a theme hook: a hand-set value is overwritten. |
 | `--moss-nav-toggle-size` | `:root` | `2.25rem` | The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button. |
@@ -1273,7 +1273,7 @@ An embed of any kind, which is in `data-type`. An audio or video embed also carr
 | Attribute | Values | Default | Description |
 |---|---|---|---|
 | `data-type` | `audio`, `video`, `pdf`, `notebook`, `table`, `iframe`, `3d` | `` | The embed's kind, on the embed element. Style one with `.moss-embed[data-type=...]`. |
-| `data-loop` | (free-form) | `` | Present on a background video: it starts by itself, muted, and loops, with no controls (`![[clip.mp4|loop]]`). moss's script adds a pause button and keeps the video still for a reader who asks for reduced motion. |
+| `data-loop` | (free-form) | `` | Present on a background video (`![[clip.mp4|loop]]`): muted, looping, with no controls, written without `autoplay` and with `preload="none"`, so it is its poster picture until moss's script plays it near the window and pauses it away. The script adds a pause button, and a clip the reader paused stays paused. Under reduced motion, or without the script, it stays the poster. A hero's film keeps `autoplay`. |
 | `data-width` | `body`, `wide`, `page`, `screen` | `body` | Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). |
 | `data-provider` | `youtube`, `vimeo`, `codepen` | `` | Identifies the embed provider for external URL embeds. Absent for generic iframes and local HTML embeds. |
 
@@ -1286,7 +1286,7 @@ An embed of any kind, which is in `data-type`. An audio or video embed also carr
 **HTML:**
 
 ```html
-<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+<video class="moss-embed moss-embed-video" data-type="video" data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
 ```
 
 ### `.moss-derived`
@@ -2441,7 +2441,7 @@ Form element inside `.moss-subscribe`.
 | `data-button-override` | `true` | `true` | Present when the author wrote the button's label (`:::subscribe{button="..."}`), which then stays as written instead of following the page's language. |
 | `data-placeholder-override` | `true` | `true` | Present when the author wrote the field's hint (`:::subscribe{placeholder="..."}`), which then stays as written instead of following the page's language. |
 | `data-moss-hosted` | `true` | `true` | Present on a form that moss's own host answers. Absent on another provider's form. |
-| `data-state` | `idle`, `loading`, `success`, `error` | `idle` | Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Style one with `.moss-subscribe-form[data-state=...]`. |
+| `data-state` | `idle`, `loading`, `success`, `error` | `idle` | Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Every form's button already shows loading, success and error; style the subscribe form's own with `.moss-subscribe-form[data-state=...]`. |
 | `data-moss-pending` | `true` | `true` | Present until the site's first publish gives the form an address to send to. Such a form shows in the preview and is hidden on a published page. |
 
 **HTML:**
@@ -3138,7 +3138,7 @@ First focusable element in `<body>`, before the header. Visually hidden until it
 
 **Kind:** chrome | **Status:** Confirmed | **Since:** 0
 
-Footer colophon credit appended by moss, the last child of the page's `<footer>` (after `</main>`, as a direct child of `<body>`, on a page with no footer). Carries its own margin and block padding, and so does its link. `[site] colophon = false` leaves the element out of every page; the footer keeps its own end space either way; a theme that places the mark in its own row sets the colophon's whole `margin` (the end margin cancels the footer's end space) and padding and keeps the link's padding, which holds the line the hover wording appears on. Shows the moss mark alone at rest, quiet in the same muted grey as the footer above it; on hover or keyboard focus the mark takes its ink and the name fades in beneath it, without moving the mark.
+moss's mark, linking to mosspub.com, appended as the last child of the page's `<footer>` (after `</main>`, as a direct child of `<body>`, on a page with no footer). When the footer's words end in a paragraph, the mark sits on that paragraph's line, its middle on the middle of the letters: the paragraph takes the start column and the mark is centred across the footer, unless the paragraph needs more than half the row for a 24rem measure, when its column grows to that (on a phone the paragraph keeps the width it needs and the mark is centred in the rest). Otherwise it closes the footer on a row of its own, with the footer's end space above it. `[site] colophon = false` leaves the element out of every page; the footer keeps its own end space either way. The mark rests in the footer's muted grey; on hover or keyboard focus it takes its ink and the name fades in beneath it, without moving the mark.
 
 **HTML:**
 
@@ -4321,7 +4321,7 @@ The box around a background video (`video[data-loop]`) that holds its pause butt
 
 ```html
 <div class="moss-ambient-video">
-  <video data-loop src="clip.mp4" autoplay muted loop playsinline preload="metadata"></video>
+  <video data-loop src="clip.mp4" poster="clip.thumb.jpg" muted loop playsinline preload="none"></video>
   <button class="moss-ambient-toggle" type="button" aria-label="Pause video">⏸</button>
 </div>
 ```

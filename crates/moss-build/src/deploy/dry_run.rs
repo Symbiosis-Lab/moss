@@ -26,7 +26,8 @@ pub enum Transfer {
     /// Files that differ from this folder's last publish record.
     /// `removed` is every output path the last publish had and this build
     /// does not; its length is the count of files a deploy would remove.
-    SinceLastPublish { upload: u32, removed: Vec<String> },
+    /// `ladders` says which of the removed files are ladders of clips that stay.
+    SinceLastPublish { upload: u32, removed: Vec<String>, ladders: Option<String> },
     /// No record of an earlier publish from this folder, so nothing to count
     /// against; only the server could say.
     NoRecord,
@@ -107,9 +108,9 @@ pub struct DryRun {
     pub copies: Vec<crate::syndication::preview::PreviewCopy>,
     /// What the server said about this folder's key and site.
     pub owner: Owner,
-    /// Scripts in a members folder that are published to everyone; `None`
-    /// when no build listed them.
-    pub public_scripts: Option<Vec<String>>,
+    /// The files of members pages and folders whose readers a person may not
+    /// expect; `None` when no build listed them.
+    pub members_files: Option<Vec<crate::build::scan::members::MembersFile>>,
     /// Pictures from other sites whose hosts say they are gone.
     pub remote_pictures: super::remote_pictures::RemotePictureReport,
 }
@@ -135,7 +136,7 @@ impl DryRun {
             pending_removals,
             copies,
             owner,
-            public_scripts,
+            members_files,
             remote_pictures,
         } = self;
         let mut change_set = serde_json::to_value(set).expect("a change set serializes");
@@ -153,7 +154,7 @@ impl DryRun {
             .map(|p| json!({ "output_path": p.path, "address": p.address, "cause": p.cause }))
             .collect();
         let transfer = match transfer {
-            Transfer::SinceLastPublish { upload, removed } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
+            Transfer::SinceLastPublish { upload, removed, .. } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
             Transfer::NoRecord => json!({ "kind": "no_record" }),
             Transfer::ServerDiffers { recorded, live } => json!({ "kind": "server_differs", "recorded_generation": recorded, "live_generation": live }),
             Transfer::NotCounted => json!({ "kind": "not_counted" }),
@@ -172,7 +173,7 @@ impl DryRun {
             "prebuilt": prebuilt,
             "copies": copies,
             "owner": owner,
-            "public_scripts": public_scripts,
+            "members_files": members_files,
             "remote_pictures": remote_pictures,
         })
     }
@@ -203,12 +204,15 @@ impl DryRun {
             out.push_str(&capped_lines_cut(&set.removed, cause_line, more_in_json));
         }
         match &self.transfer {
-            Transfer::SinceLastPublish { upload, removed } => {
+            Transfer::SinceLastPublish { upload, removed, ladders } => {
                 out.push_str(&format!(
                     "Transfer, measured against this folder's last publish: would upload {} and remove {}.\n",
                     files(*upload),
                     files(removed.len() as u32)
                 ));
+                if let Some(line) = ladders {
+                    out.push_str(&format!("{line}\n"));
+                }
             }
             Transfer::NoRecord => out.push_str(
                 "Transfer: not known, because there is no record of an earlier publish from this folder.\n",
@@ -218,7 +222,7 @@ impl DryRun {
             )),
             Transfer::NotCounted => out.push_str("Transfer: not counted for a deploy plugin.\n"),
         }
-        if let Some(line) = crate::build::scan::members::public_scripts_line(self.public_scripts.as_deref()) {
+        for line in crate::build::scan::members::members_files_lines(self.members_files.as_deref()) {
             out.push_str(&format!("{line}\n"));
         }
         for line in self.remote_pictures.lines() {
@@ -509,13 +513,18 @@ pub async fn run_dry_run(
         let mp = MossPaths::new(folder);
         let target = backfill::publish_target(&mp);
         match published_record::load_for(&mp, target.as_deref()) {
-            Some(record) => (
-                Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
-                    removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
-                },
-                Some(record.live_generation_id()),
-            ),
+            Some(record) => {
+                let removed = change_set::removed_files(&record.files, sealed.site_hashes_view());
+                let ladders = super::mass_remove::ladder_drop_line(&removed, |p| sealed.site_hashes_view().files().contains_key(p));
+                (
+                    Transfer::SinceLastPublish {
+                        upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
+                        removed,
+                        ladders,
+                    },
+                    Some(record.live_generation_id()),
+                )
+            }
             None => (Transfer::NoRecord, None),
         }
     };
@@ -549,7 +558,7 @@ pub async fn run_dry_run(
         pending_removals: crate::system::build_records::records().pending_removals(&folder_str),
         copies: crate::syndication::preview::for_dry_run(folder, &sealed),
         owner,
-        public_scripts: crate::system::build_records::records().public_scripts(&folder_str),
+        members_files: crate::system::build_records::records().members_files(&folder_str),
         remote_pictures,
     })
 }
@@ -614,7 +623,8 @@ pub async fn run_prebuilt_dry_run(
                 .then(|| crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, crate::deploy::removal_gate::prebuilt_refusal(&offline)));
             let upload = change_set::upload_count_of(&baseline.files, &manifest) as u32;
             let removed = change_set::removed_files_of(&baseline.files, &manifest);
-            (Transfer::SinceLastPublish { upload, removed }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
+            let ladders = super::mass_remove::ladder_drop_line(&removed, |p| manifest.contains_key(p));
+            (Transfer::SinceLastPublish { upload, removed, ladders }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
         }
         None => (Transfer::NoRecord, None),
     };
@@ -640,7 +650,7 @@ pub async fn run_prebuilt_dry_run(
         copies: Vec::new(),
         owner,
         // Nothing was built, so no members cascade applies.
-        public_scripts: Some(Vec::new()),
+        members_files: Some(Vec::new()),
         remote_pictures: Default::default(),
     })
 }
@@ -664,7 +674,7 @@ mod tests {
                 moved_to: None,
                 source: Some("old.md".into()),
             }]),
-            transfer: Transfer::SinceLastPublish { upload: 2, removed: vec!["old/index.html".into(), "style.1a2b3c.css".into()] },
+            transfer: Transfer::SinceLastPublish { upload: 2, removed: vec!["old/index.html".into(), "style.1a2b3c.css".into()], ladders: None },
             refusal: Some(crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, "Nothing published — REFUSED".into())),
             would_register: None,
             would_create_key: false,
@@ -674,7 +684,7 @@ mod tests {
             pending_removals: Vec::new(),
             copies: Vec::new(),
             owner: Owner::Unchecked { reason: "this folder has no site".into() },
-            public_scripts: Some(Vec::new()),
+            members_files: Some(Vec::new()),
             remote_pictures: Default::default(),
         }
     }
@@ -722,7 +732,7 @@ mod tests {
             pending_removals: Vec::new(),
             copies: Vec::new(),
             owner: Owner::Unchecked { reason: "this folder has no site".into() },
-            public_scripts: Some(Vec::new()),
+            members_files: Some(Vec::new()),
             remote_pictures: Default::default(),
         };
 
@@ -791,15 +801,15 @@ mod tests {
 
     #[test]
     fn scripts_a_members_folder_publishes_are_counted_with_the_first_named() {
-        let dry = |scripts: &[&str]| DryRun { public_scripts: Some(scripts.iter().map(|s| s.to_string()).collect()), ..small() };
+        let dry = |scripts: &[&str]| DryRun { members_files: Some(scripts.iter().map(|s| crate::build::scan::members::MembersFile { file: s.to_string(), page: None, state: crate::build::scan::members::FileState::OpenKind }).collect()), ..small() };
         assert!(dry(&["maps/detail.js"]).render().contains("\n1 script in a members folder is published to everyone: maps/detail.js\n"));
         let text = dry(&["maps/detail.js", "maps/regions.mjs", "notes/table.js"]).render();
         assert!(text.contains("\n3 scripts in members folders are published to everyone, first maps/detail.js\n"), "{text}");
         assert!(!text.contains("notes/table.js"), "one line, not one per file: {text}");
-        assert_eq!(dry(&["maps/detail.js", "notes/table.js"]).to_json()["public_scripts"], serde_json::json!(["maps/detail.js", "notes/table.js"]));
+        assert_eq!(dry(&["maps/detail.js", "notes/table.js"]).to_json()["members_files"][1], serde_json::json!({ "file": "notes/table.js", "page": null, "state": { "is": "open_kind" } }));
         assert!(!small().render().contains("script"), "{}", small().render());
-        let unlisted = DryRun { public_scripts: None, ..small() }.render();
-        assert!(unlisted.contains("\nScripts in members folders: not listed.\n"), "{unlisted}");
+        let unlisted = DryRun { members_files: None, ..small() }.render();
+        assert!(unlisted.contains("\nFiles of members pages: not listed.\n"), "{unlisted}");
     }
 
     #[test]
@@ -814,6 +824,7 @@ mod tests {
         dry.transfer = Transfer::SinceLastPublish {
             upload: 0,
             removed: vec!["a/index.html".into(), "legacy-feed.xml".into(), "style.1a2b3c.css".into()],
+            ladders: None,
         };
         let text = dry.render();
         assert_eq!(text.matches("/a/").count(), 1, "{text}");
@@ -835,7 +846,7 @@ mod tests {
             pending_removals: Vec::new(),
             copies: Vec::new(),
             owner: Owner::Unchecked { reason: "this folder has no site".into() },
-            public_scripts: Some(Vec::new()),
+            members_files: Some(Vec::new()),
             remote_pictures: Default::default(),
         };
         let text = dry.render();

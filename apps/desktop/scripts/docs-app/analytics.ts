@@ -4,7 +4,7 @@
 // app (refusal.ts), until the next input.
 import { invoke, onRefusal } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import './answers';
-import { showRefusal } from './refusal';
+import { showRefusal, type Note } from './refusal';
 import { SettingsTabs } from '../../app/settings/settings-tabs';
 import { AnalyticsSection } from '../../app/settings/sections/analytics';
 import { setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
@@ -31,7 +31,7 @@ content.className = 'moss-settings-content';
 modal.append(content);
 
 let pressed: Element | null = null;
-let note: HTMLElement | null = null;
+let note: Note | null = null;
 const input = (event: Event): void => {
   note?.remove();
   note = null;

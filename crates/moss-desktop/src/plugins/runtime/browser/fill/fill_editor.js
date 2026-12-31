@@ -284,12 +284,47 @@ function identical(el, html) {
   return have.length === want.length && have.every(function (n, i) { return n.isEqualNode(want[i]); });
 }
 
+// How many characters an editor may leave out in one place and still have only tidied the text, and how
+// many must agree before two texts are read as back in step. Small, since 8 Chinese characters are a sentence.
+var TIDY = 8;
+
+// The most of `want` that `have` leaves out in one place, less what `have` holds there instead. Texts fall
+// back in step at the nearest place both agree: the first one found would jump to an opening that repeats.
+function lost(want, have) {
+  var end = "\u0000".repeat(TIDY), most = 0, w = 0, h = 0;
+  want += end;
+  have += end;
+  while (w < want.length) {
+    if (want[w] === have[h]) { w++; h++; continue; }
+    var near = Infinity, out = 0, to = h;
+    for (var k = 0; k < near && w + k + TIDY <= want.length; k++) {
+      var j = have.indexOf(want.substr(w + k, TIDY), h);
+      if (j >= 0 && k + j - h < near) { near = k + j - h; out = k; to = j; }
+    }
+    most = Math.max(most, out - (to - h));
+    w += out;
+    h = to;
+  }
+  return most;
+}
+
+// Spacing and an editor's own typography (curly quotes, a hyphen that does not break) are not a different text.
+function bare(node) { return norm(node.textContent || "").replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u2010\u2011]/g, "-"); }
+
+// Whether most of what `el` holds is the article's text: a person's own note may quote a sentence of it.
+function shares(el, html) {
+  var have = plain(bare(cleaned(el))), want = plain(bare(parse(html))), same = 0;
+  for (var i = 0; i + TIDY <= have.length; i++) if (want.indexOf(have.substr(i, TIDY)) >= 0) same++;
+  return same > 0 && same * 2 > have.length - TIDY;
+}
+
+// An editor may draw emoji as pictures, which leaves none of them in its text.
+function plain(s) { return s.replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\ufe0f\u20e3\u{e0020}-\u{e007f}]/gu, ""); }
+
 // Editors choose their own block spacing and may drop pasted pictures.
 // Extra media or text, including a second copy, must never trigger a delete.
 // Null when `el` holds what was pasted; else the first difference as numbers and a tag name, never text.
 function difference(el, html) {
-  // Spacing and an editor's own typography (curly quotes, a hyphen that does not break) are not a different text.
-  var bare = function (node) { return norm(node.textContent || "").replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u2010\u2011]/g, "-"); };
   var want = parse(html);
   el = cleaned(el);
   var have = bare(el), wanted = bare(want);
@@ -303,7 +338,8 @@ function difference(el, html) {
       node = n.nodeType === 1 ? n.tagName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) : "text";
       return true;
     });
-    return { half: "text", want: wanted.length, have: have.length, at: at, node: node };
+    var sent = plain(wanted), held = plain(have);
+    return { half: "text", want: sent.length, have: held.length, at: at, node: node, lost: lost(sent, held) };
   }
   var media = "img:not(.ProseMirror-separator),video,audio,iframe,object,embed,svg,canvas,hr";
   var more = el.querySelectorAll(media).length, less = want.querySelectorAll(media).length;
@@ -457,6 +493,18 @@ async function fill(job) {
     answer.left = [];
     return answer;
   };
+  // The body leaves out part of the text; the answer carries about how much. Never held by `body-text`,
+  // which a plugin may read as the article having arrived.
+  var cut = function () {
+    answer.cut = Math.max(answer.diff.lost, answer.diff.want - answer.diff.have);
+    return refuse("cut", "body-short");
+  };
+  var short = function () {
+    var d = body && difference(body, shaped.html);
+    if (!d || !(d.lost > TIDY)) return false;
+    answer.diff = d;
+    return true;
+  };
   job.parts.forEach(function (p) { (job.editor.upload && p.html === undefined ? shots : pasted).push(p); });
   try {
     if (job.editor.upload) {
@@ -489,6 +537,8 @@ async function fill(job) {
     if (!current()) return refuse(undefined, "page-changed");
     if (titleTaken()) return refuse(undefined, "title");
     if (bodyHeld(body)) {
+      // An earlier paste that landed late and short.
+      if (!FRESH && shares(body, shaped.html) && short()) return cut();
       if (pictures.length || (job.title && job.editor.title && !same()) || !identical(body, shaped.html)) return refuse(undefined, text(body).trim() ? "body-text" : "body-node");
       await pastedPictures(job.editor, shaped.html, answer);
       return answer;
@@ -511,21 +561,22 @@ async function fill(job) {
       if (FRESH) titleEl = title();
     }
     // A fresh draft holds nothing but what moss put in, so it goes on whenever the paste
-    // arrived (each picture's mark exactly once) and logs how the editor reshaped it. A draft
+    // arrived (each picture's mark exactly once, no text left out) and logs how the editor reshaped it. A draft
     // that may hold a person's words must still be the very text pasted, in the same nodes.
     if (hasBody && body) answer.diff = difference(body, shaped.html) || undefined;
     var landed = function () {
       body = control(job.editor.body);
-      return !!body && pictures.every(function (_, k) { return (body.textContent.split(mark(k + 1)).length - 1) === 1; });
+      return !!body && !short() && pictures.every(function (_, k) { return (body.textContent.split(mark(k + 1)).length - 1) === 1; });
     };
     var safe = function () { return FRESH ? landed() : body && current() && (hasBody ? !difference(body, shaped.html) : !bodyHeld(body)); };
-    if (!safe() || (!FRESH && titleTaken())) return refuse("differs");
+    var differs = function () { return short() ? cut() : refuse("differs"); };
+    if (!safe() || (!FRESH && titleTaken())) return differs();
     if (job.title && job.editor.title && !same()) {
       if (!titleEl || !(await setTitle(titleEl, job.title, safe))) {
-        if (!safe() || (!FRESH && occupied(titleEl))) return refuse("differs");
+        if (!safe() || (!FRESH && occupied(titleEl))) return differs();
         answer.missing.push("title");
       }
-      if (!safe()) return refuse("differs");
+      if (!safe()) return differs();
     }
     if (!hasBody) return answer;
     // An editor that shows no change within this long after a picture's paste

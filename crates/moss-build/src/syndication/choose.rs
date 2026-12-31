@@ -13,7 +13,7 @@ use specta::Type;
 
 use super::plan::{self, ChannelInfo, PostFacts, Verdict};
 use super::Named;
-use super::record::{Records, Rest, State};
+use super::record::{Records, Rest, State, Unsure};
 use crate::build::cloud_readiness::{probe_input_to_string, rewrite_input};
 use crate::build::manifest::live_baseline::{self, Baseline};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
@@ -361,6 +361,13 @@ fn write_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<()
     record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))
 }
 
+fn turn_refused(e: std::fs::TryLockError) -> String {
+    match e {
+        std::fs::TryLockError::WouldBlock => "its copies are being sent".into(),
+        std::fs::TryLockError::Error(e) => format!("its copies could not be locked ({e})"),
+    }
+}
+
 /// Make a post's copy due a second time (a refused one, a first time again) and turn its channel on, for the next
 /// publish to send, or take that back while nothing has been sent. The page is
 /// written first: if preparing then fails, the copy stays uncertain and nothing
@@ -370,11 +377,12 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
     let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
     let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
     let records = Records::in_vault(&MossPaths::new(folder));
-    let turn = records.turn().ok_or("its copies are being sent")?;
+    let turn = records.turn().map_err(turn_refused)?;
     let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
+    let waits_for_author = super::landing::channels(folder).get(channel).and_then(|c| record.unsure(&c.spec)).is_some_and(|u| u != Unsure::MossLooks);
     if !again {
         records.save(&record.take_back())?;
-    } else if matches!(record.state, State::Posted | State::Scheduled | State::Unconfirmed) {
+    } else if matches!(record.state, State::Posted | State::Scheduled) || waits_for_author {
         write_post(folder, source, channel, true)?;
         record.start_over();
         record.touch();
@@ -385,6 +393,9 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
         record.retry();
         record.touch();
         records.save(&record)?;
+    } else if matches!(record.state, State::Sending | State::Unconfirmed) {
+        // It may be out: its record stays as it is, so the next send looks before it posts.
+        write_post(folder, source, channel, true)?;
     }
     // Any other copy is already going or being deleted: neither file is written.
     drop(turn);
@@ -401,7 +412,7 @@ pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> 
     let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
     let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
     let records = Records::in_vault(&MossPaths::new(folder));
-    let turn = records.turn().ok_or("its copies are being sent")?;
+    let turn = records.turn().map_err(turn_refused)?;
     let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
     let (from, to) = if remove { (State::Posted, State::Removing) } else { (State::Removing, State::Posted) };
     if record.state != from {
@@ -450,7 +461,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
     if !records.exists(uid, channel) {
         return Ok(write_back());
     }
-    let _turn = records.turn().ok_or(AdoptRefusal::Busy)?;
+    let _turn = records.turn().map_err(|_| AdoptRefusal::Busy)?;
     let mut record = records.get(uid, channel).ok_or(AdoptRefusal::Unreadable)?;
     match record.state {
         State::Posted => {
@@ -461,8 +472,9 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
                 Err(AdoptRefusal::AlreadyPosted { url: existing.to_string() })
             }
         }
-        State::Sending | State::Removing => Err(AdoptRefusal::Busy),
-        State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::Scheduled => {
+        State::Removing => Err(AdoptRefusal::Busy),
+        // Under the turn no send is running, so "sending" was cut short.
+        State::Sending | State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::Scheduled => {
             record.source_path = post.source_path.clone();
             record.url_path = post.url_path.clone();
             let sent = super::send::adopt(folder, &records, &info.spec, record, super::record::CopyOutcome::listed(url));

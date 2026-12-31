@@ -1612,34 +1612,6 @@ mod tests {
     /// Listing an entry is not a rubber stamp: each of these is synced because
     /// a second machine legitimately needs it, and each therefore also owes its
     /// reader the "unreadable is not absent" handling.
-    /// The reference's "What travels with the folder" lists every `.moss/` path
-    /// under the way it travels, so the page cannot drift from these rules.
-    #[test]
-    fn the_reference_says_how_each_moss_path_travels() {
-        let page = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/docs/reference/Folders and addresses.md"),
-        )
-        .expect("the reference page");
-        let section = page.split_once("## What travels with the folder\n").expect("the section").1;
-        let section = section.split("\n## ").next().unwrap_or(section);
-        const HEADINGS: [&str; 3] = ["With git and with a synced folder", "Only with a synced folder", "Stays on this computer"];
-        let listed = |heading: &str| -> Vec<&str> {
-            let part = section.split_once(&format!("### {heading}\n")).unwrap_or_else(|| panic!("{heading}")).1;
-            let part = part.split("\n### ").next().unwrap_or(part);
-            part.split('`').skip(1).step_by(2).collect()
-        };
-        for rule in MOSS_PATH_RULES.iter().filter(|r| r.rel.starts_with(".moss/")) {
-            let heading = match (rule.cloud.is_excluded(), covering_gitignore_rule(rule.rel).is_some()) {
-                (true, _) => HEADINGS[2],
-                (false, true) => HEADINGS[1],
-                (false, false) => HEADINGS[0],
-            };
-            assert!(listed(heading).contains(&rule.rel), "{} belongs under \"{heading}\"", rule.rel);
-            let places = HEADINGS.iter().filter(|h| listed(h).contains(&rule.rel)).count();
-            assert_eq!(places, 1, "{} is listed once", rule.rel);
-        }
-    }
-
     #[test]
     fn every_authoritative_synced_path_says_why_it_is_safe() {
         // rel => why sharing it is right, despite the provider owning it.

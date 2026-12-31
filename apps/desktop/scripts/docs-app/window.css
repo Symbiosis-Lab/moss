@@ -8,6 +8,11 @@ body {
   overflow: hidden;
 }
 
+/* Clipped, not hidden: a click in a frame scrolls every box around it that can scroll, by as much as the resting tooltip hangs out. */
+body {
+  overflow: clip;
+}
+
 .moss-docs-editor {
   position: fixed;
   inset: 0 auto 0 0;
@@ -24,42 +29,17 @@ body.divider-dragging iframe {
   pointer-events: none;
 }
 
-/* macOS draws these over every webview, into the space the title bar leaves for them. */
-body::after {
-  content: '';
-  position: fixed;
-  z-index: calc(var(--z-panel) + 1);
-  top: calc(var(--moss-titlebar-height) / 2 - 6px);
-  left: 20px;
-  pointer-events: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #ff5f57;
-  box-shadow:
-    20px 0 0 #febc2e,
-    40px 0 0 #28c840;
+/* Reflect the shell's two curves about the seam and the opposite pane edge. */
+.moss-divider-bump-svg.toward-editor {
+  transform: translateX(-100%) scaleX(-1);
+}
+.moss-divider-consequence-svg.toward-editor {
+  left: 0;
+  transform: scaleX(-1);
 }
 
-/* Too narrow for two panes: the editor above, the page below, as on a phone. */
-body.docs-window-stacked {
-  --action-panel-width: 0px !important;
-}
-body.docs-window-stacked .moss-docs-editor {
-  inset: 0 0 auto 0;
-  width: 100%;
-  height: 50%;
-  border-bottom: 1px solid var(--moss-border-light);
-}
-body.docs-window-stacked .moss-preview-container {
-  top: 50% !important;
-  height: 50% !important;
-}
-body.docs-window-stacked::after,
-body.docs-window-stacked .moss-titlebar,
-body.docs-window-stacked .moss-webview-divider,
-body.docs-window-stacked .moss-device-toggle,
-body.docs-window-stacked .moss-control-panel,
-body.docs-window-stacked .moss-publish-button {
-  display: none !important;
+.moss-app .moss-preview-container.mobile-mode :is(#moss-preview-iframe, #moss-preview-overlay) {
+  max-width: none;
+  max-height: none;
+  transform: translate(-50%, -50%) scale(var(--phone-scale, 1));
 }

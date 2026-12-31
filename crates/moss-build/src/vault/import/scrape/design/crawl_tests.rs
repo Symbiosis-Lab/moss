@@ -130,8 +130,7 @@ async fn a_crawl_writes_the_sites_chrome_beside_its_pages() {
 
     let footer = read(out, "footer.md");
     assert!(footer.contains("12 Example Street, Testville"), "{footer}");
-    assert!(footer.contains("- [Instagram](https://instagram.com/studioexample)"), "{footer}");
-    assert!(footer.contains("- [Facebook](https://www.facebook.com/studioexample)"), "{footer}");
+    assert!(footer.contains("[Instagram](https://instagram.com/studioexample) · [Facebook](https://www.facebook.com/studioexample)"), "{footer}");
     assert!(!footer.starts_with("---"), "a slot page needs no frontmatter: {footer}");
 
     assert_eq!(read(out, "assets/favicon.svg"), SVG);

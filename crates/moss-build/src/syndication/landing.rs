@@ -112,11 +112,12 @@ pub fn channels(folder: &Path) -> BTreeMap<String, ChannelInfo> {
 /// publish record names; the folder's state names its latest build, which may
 /// be a draft beside what is live. When the published build is not on this
 /// computer (published elsewhere, or pruned), the folder's map stands in, kept
-/// to the pages the record says are live.
-pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
+/// to the pages the record says are live. False when the post is not in the
+/// published site, or that build could not be read.
+pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) -> bool {
     let channels = channels(folder);
     if channels.is_empty() {
-        return;
+        return true;
     }
     let mp = MossPaths::new(folder);
     let target = crate::build::manifest::backfill::publish_target(&mp);
@@ -126,7 +127,7 @@ pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
     };
     let Some(generation) = generation else {
         log::warn!(target: "syndication", "no copy planned for {source}: the site has no publish on record");
-        return;
+        return false;
     };
     let baseline = live_baseline::load(&mp);
     let live = ArticleMap::from_generation(&mp, &generation).or_else(|| {
@@ -136,8 +137,9 @@ pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
     });
     let Some(live) = live else {
         log::warn!(target: "syndication", "no copy planned for {source}: the published build {generation} could not be read");
-        return;
+        return false;
     };
     let before = Before { channels, site_url: site_url.map(str::to_string), baseline, edited: HashSet::new() };
     before.apply_only(folder, &live, |e| e.source_path == source && e.action == plan::Action::Due);
+    live.articles.values().any(|a| a.source_path == source)
 }

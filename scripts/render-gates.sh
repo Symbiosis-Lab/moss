@@ -123,6 +123,8 @@ GATES_BUILD=(
   edge-clamp
   vertical-nav-chrome
   video-embed-shape
+  loop-clip
+  picture-dark-twin
   hls-short-clip
   place-map-tokens
   country-map
@@ -150,6 +152,7 @@ GATES_BUILD=(
   places-explorer-region
   footer-end-space
   colophon-credit
+  footer-mark-row
   request-form
   refused-submit
   facts-margin
@@ -160,6 +163,7 @@ GATES_BUILD=(
   subscribed-state
   subscribe-questions
   subscribe-bodyless
+  press-kept
   theme-bot-check
   type-defaults
   diagrams
@@ -167,8 +171,11 @@ GATES_BUILD=(
   address-bar
   progress-line
   preview-morph
+  clip-after-edit
   series-nav
   card-min-token
+  gallery-phone-rows
+  vertical-card-grid
 )
 
 # The rest: no config, spec, or harness in this gate's chain ever reads

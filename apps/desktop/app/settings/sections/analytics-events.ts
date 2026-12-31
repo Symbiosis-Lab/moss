@@ -19,19 +19,10 @@ export interface EventRow {
   screen: string | null;
   utmSource: string | null;
   utmMedium: string | null;
-  event: string | null;           // click: its name; out: the host; download: the path; else null
+  event: string | null;           // an event's name; null for a page view
   visitor: string | null;         // daily visitor code stamped by seta; null for rows written before it
   utmCampaign: string | null;
-  kind: RowKind;
-  scroll: number | null;          // engage only: deepest quarter reached, 25 to 100
-  visible: string | null;         // engage only: time on screen, one of VISIBLE_RANGES
 }
-
-export const ROW_KINDS = ['pageview', 'click', 'engage', 'out', 'download'] as const;
-export type RowKind = (typeof ROW_KINDS)[number];
-
-/** Time-on-screen ranges an engage row carries, shortest first. */
-export const VISIBLE_RANGES = ['<10s', '10-30s', '30s-2m', '2-10m', '>10m'] as const;
 
 /**
  * Parse events.jsonl contents. Splits on newlines, parses each non-empty
@@ -79,10 +70,8 @@ export function parseEventsJsonl(raw: string): EventRow[] {
       typeof v === 'string' ? v : null;
 
     const event = nullableString(obj['event']);
-    // Rows synced before the server stored a kind held only these two.
-    const kind = nullableString(obj['kind']) ?? (event === null ? 'pageview' : 'click');
     // A kind from a newer server has no table here yet; leave it out.
-    if (!(ROW_KINDS as readonly string[]).includes(kind)) continue;
+    if (!['pageview', 'click', null].includes(nullableString(obj['kind']))) continue;
     events.push({
       id: obj['id'] as number,
       ts: obj['ts'] as number,
@@ -97,9 +86,6 @@ export function parseEventsJsonl(raw: string): EventRow[] {
       event,
       visitor: nullableString(obj['visitor']),
       utmCampaign: nullableString(obj['utmCampaign']),
-      kind: kind as RowKind,
-      scroll: typeof obj['scroll'] === 'number' ? obj['scroll'] : null,
-      visible: nullableString(obj['visible']),
     });
   }
 

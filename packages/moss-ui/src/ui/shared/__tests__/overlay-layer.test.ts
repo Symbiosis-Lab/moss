@@ -34,13 +34,17 @@ it("a settled overlay is not written again, and a stopped one no longer follows"
   expect(el.style.left).toBe("292px");
 });
 
-it("an overlay stays by the last place of an anchor its surface repainted away", () => {
+it.each([
+  ["repainted away", (anchor: HTMLElement) => anchor.remove()],
+  ["hid", (anchor: HTMLElement) => { anchor.style.display = "none"; }],
+])("an overlay stays by the last place of an anchor its surface %s", (_, lose) => {
   const anchor = document.body.appendChild(document.createElement("button"));
-  anchor.getBoundingClientRect = () => anchor.isConnected ? new DOMRect(300, 100, 20, 20) : new DOMRect();
+  anchor.getBoundingClientRect = () => anchor.isConnected && !anchor.style.display ? new DOMRect(300, 100, 20, 20) : new DOMRect();
   const el = document.createElement("div");
   const placed = placeOverlay(el, elementAnchor(anchor), "bottom", { align: "start", gap: 4 });
-  anchor.remove();
+  lose(anchor);
   placed.update();
   expect([el.style.left, el.style.top]).toEqual(["300px", "124px"]);
   placed.stop();
+  anchor.remove();
 });

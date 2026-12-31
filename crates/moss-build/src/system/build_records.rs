@@ -125,8 +125,8 @@ pub struct BuildRecords {
     /// `(old, served)` output paths the last seal kept answering — see
     /// `feeds::kept_addresses`.
     kept: FolderSlot<Vec<(String, String)>>,
-    /// Scripts the last build published to everyone from a members folder.
-    public_scripts: FolderSlot<Vec<String>>,
+    /// The files of members pages and folders the last build listed.
+    members_files: FolderSlot<Vec<crate::build::scan::members::MembersFile>>,
     /// The last build's file copies and folder redirects, for its seal to write.
     late_redirects: FolderSlot<crate::build::feeds::kept_addresses::LateRedirects>,
     /// The top-level entries the last shown build listed before its scan.
@@ -220,6 +220,9 @@ impl BuildRecords {
     /// build that ended at its entry. Each slot starts empty in a new process,
     /// and an empty slot would permit the publish.
     pub(crate) fn install_kept_seal(&self, folder_path: &str, evidence: &crate::build::inputs::SealEvidence) {
+        if let Some(files) = &evidence.members_files {
+            self.record_members_files(folder_path, crate::build::scan::members::name_files(folder_path, files.clone()));
+        }
         let build_generation = crate::build::ship::next_promotion_epoch();
         self.install_publish_preflight(folder_path, PublishPreflightProjection {
             build_generation,
@@ -228,15 +231,13 @@ impl BuildRecords {
             drafts_linked: evidence.drafts_linked.clone(),
             remote_pictures: evidence.remote_pictures.clone(),
             unlinked_folders: evidence.unlinked_folders.clone().unwrap_or_default(),
+            members_files: self.members_files(folder_path).unwrap_or_default(),
         });
         self.record_promised_dead_links(folder_path, PromisedDeadLinks::default());
         self.record_pending_derivations(folder_path, 0);
         self.record_unverifiable_moderation(folder_path, 0);
         self.record_build_end(folder_path, build_generation, BuildEnd::Publishable);
         self.record_kept(folder_path, evidence.kept.clone());
-        if let Some(scripts) = &evidence.public_scripts {
-            self.record_public_scripts(folder_path, scripts.clone());
-        }
     }
 
     /// The last completed build's atomic publish evidence. `None` means no
@@ -337,13 +338,13 @@ impl BuildRecords {
     }
 
     /// Always called by a build, empty included, so moving the data out clears it.
-    pub(crate) fn record_public_scripts(&self, folder_path: &str, scripts: Vec<String>) {
-        self.public_scripts.record(Self::key(folder_path), scripts);
+    pub(crate) fn record_members_files(&self, folder_path: &str, files: Vec<crate::build::scan::members::MembersFile>) {
+        self.members_files.record(Self::key(folder_path), files);
     }
 
     /// `None` means no build of the folder has recorded a list, which is not "none".
-    pub(crate) fn public_scripts(&self, folder_path: &str) -> Option<Vec<String>> {
-        self.public_scripts.get(&Self::key(folder_path))
+    pub(crate) fn members_files(&self, folder_path: &str) -> Option<Vec<crate::build::scan::members::MembersFile>> {
+        self.members_files.get(&Self::key(folder_path))
     }
 
     /// What the last seal of `folder_path` found going offline. `None` means
@@ -429,7 +430,7 @@ impl BuildRecords {
         self.build_end.forget(&key);
         self.removals.forget(&key);
         self.kept.forget(&key);
-        self.public_scripts.forget(&key);
+        self.members_files.forget(&key);
     }
 
     pub fn record_late_redirects(&self, folder_path: &str, late: crate::build::feeds::kept_addresses::LateRedirects) {
@@ -453,6 +454,24 @@ pub fn records() -> &'static BuildRecords {
 mod tests {
     use super::*;
 
+    /// A publish may follow a build that ended unchanged, so its files are named
+    /// too, but not a closing that is on the live site already.
+    #[test]
+    fn a_kept_seal_hands_the_publish_its_members_files() {
+        use crate::build::scan::members::{FileState, MembersFile};
+        let site = tempfile::tempdir().unwrap();
+        let folder = site.path().to_string_lossy();
+        let file = |name: &str, state| MembersFile { file: name.into(), page: Some("alpha.md".into()), state };
+        let open = file("harbour.jpg", FileState::OpenKind);
+        let evidence = crate::build::inputs::SealEvidence {
+            members_files: Some(vec![open.clone(), file("plan.pdf", FileState::Closed("plan.pdf".into()))]),
+            ..Default::default()
+        };
+        let records = BuildRecords::default();
+        records.install_kept_seal(&folder, &evidence);
+        assert_eq!(records.publish_preflight(&folder).unwrap().members_files, [open]);
+    }
+
     fn projection(generation: u64, reference: &str) -> PublishPreflightProjection {
         PublishPreflightProjection {
             build_generation: generation,
@@ -469,6 +488,7 @@ mod tests {
             unresolved_inputs: vec![],
             drafts_linked: vec![],
             remote_pictures: vec![], unlinked_folders: Vec::new(),
+            members_files: Vec::new(),
         }
     }
 

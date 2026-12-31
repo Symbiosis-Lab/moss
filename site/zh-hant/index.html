@@ -46,12 +46,15 @@
 <meta name="twitter:description" content="在資料夾裡寫。按一下就送到你的網站、訂閱者的信箱和你常用的社群平台。">
 <!-- landing-discovery:start -->
 <link rel="canonical" href="https://mosspub.com/zh-hant/">
+<link rel="alternate" hreflang="de" href="https://mosspub.com/de/">
 <link rel="alternate" hreflang="en" href="https://mosspub.com/">
 <link rel="alternate" hreflang="zh-Hant" href="https://mosspub.com/zh-hant/">
 <link rel="alternate" hreflang="zh-Hans" href="https://mosspub.com/zh-hans/">
 <link rel="alternate" hreflang="x-default" href="https://mosspub.com/">
 <!-- landing-discovery:end -->
 <link rel="stylesheet" href="home/subscribe-form.css">
+<link rel="stylesheet" href="home/prompt.css">
+<link rel="stylesheet" href="home/opening.css">
 <style>
   :root {
     --bg: #faf8f5; --text: #2c2825; --text2: #5d5853; --border: #e5e1da; --accent: #2d5a2d;
@@ -324,7 +327,6 @@
   #col { opacity: calc(1 - var(--xf)); }
   #c4 .scene-text { color: color-mix(in srgb, var(--text), white calc(var(--xf) * 100%)); }
   #c4 .lede { color: inherit; }
-  #c4 .lede a { color: inherit; text-underline-offset: 3px; }
   /* faded to nothing is not gone: settled on the close, the page behind it is
      made inert so no control of scenes 1-4 can still be clicked or tabbed into */
   .page[inert] { pointer-events: none; }
@@ -370,9 +372,8 @@
      to the measured desktop composition. The script supplies these variables
      after it knows the viewport and copy heights. */
   #intro { pointer-events: none; display: grid; place-items: start center; min-height: 108svh; padding: 0 32px; text-align: center; }
-  #intro .intro-in { position: sticky; top: 18svh; }
+  #intro .intro-in { position: sticky; z-index: 3; top: 15svh; }
   #intro h1 { margin: 0 auto; font-family: var(--heading); font-weight: 400; max-width: 18ch; font-size: clamp(48px, min(6.2vw, 10svh), 92px); line-height: .98; letter-spacing: -.045em; font-variant-ligatures: none; text-wrap: balance; opacity: 1; }
-  .intro-lede { max-width: 30em; margin: 28px auto 0; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; color: var(--text2); text-wrap: pretty; }
   #title-gl { position: absolute; display: none; pointer-events: none; }
   .page { margin-top: -42svh; }
   .page { grid-template-columns: calc(var(--vis-w) * var(--layout-s, var(--s)) - clamp(168px, calc(23vw - 126px), 238px)) minmax(0, 1fr); }
@@ -386,21 +387,34 @@
   .moss-btn { min-height: 44px; }
   #downloads .download-choice { display: grid; justify-items: center; gap: 7px; min-width: 136px; }
   #downloads .availability { font-size: 11px; opacity: .68; }
-  #downloads a[data-role="secondary"] { background: transparent; color: #fff; border-color: #a4a8a2; }
-  #downloads a[data-role="secondary"] img { filter: invert(1); }
   #loop { width: 100vw; height: 100dvh; object-fit: cover; }
   #closing-film { overflow: hidden; }
   #downloads svg, #downloads img { width: 19px; height: 19px; margin-right: 8px; }
   :focus-visible { outline: 2px solid #8aa778; outline-offset: 4px; }
   #closing-film { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #101110; }
   #five-in { z-index: 1; width: min(1000px, calc(100% - 144px)); padding: 72px 0; }
-  #five h2 { max-width: 22ch; margin-inline: auto; }
-  #five-headline span { display: inline-block; }
-  .closing-lede { max-width: 48ch; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
-  .closing-lede a { color: #fff; }
+  #five h2 { max-width: 29ch; margin-inline: auto; }
   #downloads, #routes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   #downloads .moss-btn, #routes a { min-width: 44px; min-height: 44px; justify-content: center; }
-  #commands { display: grid; gap: 10px; width: min(600px, 100%); margin: 28px auto 0; }
+  #commands { display: grid; gap: 10px; width: min(560px, 100%); margin-top: 10px; }
+  #copy-status { margin: 0; min-height: 1.4em; font-size: 14px; }
+  #downloads [data-role="secondary"] { color: white; border-color: #ffffff90; }
+  #downloads [data-role="secondary"]:hover { border-color: white; }
+  #downloads [data-role="secondary"] img { filter: invert(1); }
+  #downloads .moss-btn { width: 100%; }
+  .first-steps { margin: 0 0 30px; font-size: 16px; }
+  .first-steps a { color: inherit; text-underline-offset: .25em; text-decoration-color: #ffffff85; }
+  .first-steps a:hover { text-decoration-color: white; }
+  .first-steps span { margin-inline: .65em; }
+  @media (max-width: 510px) {
+    #five h2:lang(zh) { text-wrap: wrap; }
+    #five h2 span { display: block; }
+    #downloads .availability { text-wrap: balance; }    #downloads { width: 100%; gap: 6px; }
+    #downloads .download-choice { min-width: 0; flex: 1; }
+    #downloads .moss-btn { padding-inline: 2px; font-size: 14px; }
+    #downloads img { width: 15px; height: 15px; margin-right: 4px; }
+    .first-steps { font-size: 14px; }
+  }
   .command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 2px 0 9px; border-bottom: 1px solid rgba(255,255,255,.3); text-align: left; }
   .command code { min-width: 0; overflow-wrap: anywhere; color: #fff; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
   .command button { min-height: 40px; padding: 8px 12px; color: #fff; background: transparent; border: 1px solid rgba(255,255,255,.52); border-radius: 4px; cursor: pointer; }
@@ -421,7 +435,7 @@
      own resting values (the gap, the status line) weigh at least as much and
      come later, so they win. */
   /* moss sizes the field and button as one reading line, 1.75 x this; 44px tall. */
-  .signup { align-self: end; --moss-reading-size: calc(44px / 1.75); --moss-color-accent: #8aa778; --moss-color-bg: #101110; --moss-color-muted: rgba(255,255,255,.75); --moss-error: #f08c84; --moss-subscribe-status-size: 13px; line-height: 1.4; --moss-focus-ring: #8aa778; }
+  .signup { align-self: end; --moss-reading-size: calc(44px / 1.75); --moss-color-accent: #8aa778; --moss-color-bg: #101110; --moss-color-muted: rgba(255,255,255,.75); --moss-color-text-secondary: rgba(255,255,255,.75); --moss-error: #f08c84; --moss-subscribe-status-size: 13px; line-height: 1.4; --moss-focus-ring: #8aa778; }
   .signup.moss-subscribe-form[data-moss-hosted] { gap: 8px; }
   .signup.moss-subscribe-form .moss-subscribe-status { position: absolute; inset: calc(100% + 8px) 0 auto; margin: 0; }
   .signup[data-state="success"] .moss-subscribe-status { position: static; }
@@ -444,21 +458,17 @@
   @media (min-width: 901px) and (max-height: 800px) {
     #beta { margin-top: 40px; padding-top: 0; }
     #five h2 { margin-bottom: 28px; }
-    .closing-lede { margin-bottom: 24px; }
-    #commands { margin-top: 22px; }
   }
 
-  /* a small phone keeps the title, its line and scene 1's art on one screen */
+  /* a small phone keeps the title, the sign-up and scene 1's art on one screen */
   @media (max-width: 360px) {
     html #intro { padding: 76px 24px 16px; }
-    html .intro-lede { font-size: 15px; margin-top: 12px; }
   }
   @media (max-width: 900px) {
     body::before { opacity: 1; }
-    #intro { min-height: 0; justify-items: start; padding: 88px 34px 32px; }
+    #intro { min-height: 0; justify-items: stretch; padding: 88px 34px 24px; text-align: left; }
     #intro .intro-in { position: static; }
-    #intro h1 { text-align: left; font-size: clamp(34px, 11vw, 58px); opacity: 1; }
-    .intro-lede { margin: 20px 0 0; text-align: left; }
+    #intro h1 { font-size: clamp(34px, 11vw, 58px); opacity: 1; }
     .page { position: relative; display: block; width: 100%; margin-top: 0; padding: 0 16px; }
     #col { margin-top: 0; position: absolute; inset: 0; height: auto; z-index: 0; pointer-events: none; }
     #copy { position: relative; z-index: 1; min-width: 0; }
@@ -494,15 +504,22 @@
 <script>document.documentElement.classList.add('js'); history.scrollRestoration = 'manual';</script>
 <!-- Mirrors the beacon moss injects into rendered pages; these pages are copied verbatim, so it is repeated here. -->
 <script src="/_moss/js/beacon.js" defer></script>
+<link rel="stylesheet" href="/home/editions.css">
+<script defer src="/home/editions.js"></script>
 </head>
 <body>
 
 <div class="brand"><span class="moss-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288"><path fill="currentColor" d="m127 67-5 3q-3 5-4 2l-12 4c-10 3-10 4-10 6l-1 3-2 3-1 3q-2 0-4 5-4 11-12-1-4-6-6-4-4 0 1 5c2 2 2 2 2 10q-1 11 6 18v2l3 8 4 8 2 3c3 3 6 12 4 12l-12-5-4-1c-3 0-11-4-15-8q-4-5-6-2t-7-1l-5-2q-2 0-3-3-1-6-5 0-2 3 3 7c7 7 9 17 4 18l4 4q14 8 3 21-4 6-8 5-4 1 0 2h8q7-2 11 4 3 3 0 7-4 9 2 14l3 4q-1 1 1 1 3-2 8 5c6 6 3 15-5 17q-9 3-9 5c1 1 8 0 13-2l11-2 9-1h8l8-1 2-1 1 1 1 2 2 3 2 1q4-1-5 12c-2 3-3 14-1 14l4-4q5-6 9-7l6-1 4-2 4-1c2-2 9-3 9-1v5q-1 9 3 6l2-4 2-8q5-10 8-4l8 5c10 4 12 6 17 12q6 8 8 6 3-1-3-8-9-11-9-14c1-2 12-5 17-5 4 0 11-5 13-10l3-4 1-2v-2c3-1 11-8 11-10q3-8 16-5l8 1c2-1-8-4-14-5-4 0-12-3-16-6s2-13 7-13l3-2 4-2 6-5 4-5c7-5 16-15 15-17q-1-3-2 0c-3 3-18 6-19 4-1-3 4-23 7-27q5-9-1-5l-4 1-5 3q-2 3-3 1h-5l-12 6q-10 4-13 7l-11 5 3-4c6-6 18-27 19-34l6-13q6-9 2-11c-1-2-35-17-52-24l-3 2-3 5-2 4-2 6-2 5-1 6-2 7-2 3-3 4-1 5-1 2-1 2q-2-1-3-7l-2-5-1-3-1-13-2-12-2-1q-2 0-1-3l-3-8-1-3q-1-3-5-1"/><path fill="#4f7031" d="m199 4-7 19-2 6-2 6-5 10-5 10-2 5-3 6-4 6 40 16c14 6 14 6 16 3q3-3 3-16l1-11q2-8-3 1-3 8-10 9-4 0 0-4l2-7q1-7-2-2-2 6-8 5t-4-3l1-3 2-4q4-5 1-6-3 1-4 5c0 2-5 7-8 7q-12 0-2-24 5-9 5-16l2-11c2-10 2-11 0-11q-2 0-2 4M39 41l1 3 9 9 4 7 2 7 4 9 3 4 3 7q2 7 5 4 5-2 0-5c-3-2-9-11-9-13l-6-13-2-4-2-4q-3-2-4-6c-2-6-9-10-8-5M23 23l3 6c3 5 4 6 4 12q0 13 8 21l4 5 5 7-4-15-3-3q-3-2-4-8l-1-3q-2 0-2-7 1-6-3-8l-4-5zM0 114l7 5q5 0 11 5l8 5q7 4 7 7t3-1 0-6l-4-3q-4-3-12-5l-5-2c-2-2-15-7-15-5m277-1-3 2-3 3q-4 4-6 3-3-2-7 2l-6 6q-5 3-4 5 1 3 3 1l5-3q7-2 7-6l3-2c7-4 15-9 15-11q1-4-4 0M108 41l1 5c3 14 0 27-7 28q-7 2-6 5c1 1 20-7 21-9l-1-8-2-12q-3-10-6-9M51 81l7 13c0 2 5 7 6 7q1-4-8-14zm178-59-5 15c-1 6 2 0 5-9l2-10zM49 249c-6 0-6 7-1 7 3 0 10-5 10-6q-3-2-9-1m75-199v9c0 9 0 9 3 8q4 0 1-6l-2-5-1-5zm140 109q-6 2-3 5c2 2 9-2 9-5q1-3-6 0"/></svg></span><span class="moss-wordmark">青苔</span></div>
 
-<nav class="language-picker nav-lang-toggle" aria-label="語言"><a class="nav-lang-link" hreflang="en" lang="en" aria-label="English" href="/">EN</a><span aria-hidden="true">/</span><span class="nav-lang-current" lang="zh-hant" aria-label="繁體中文">繁</span><span aria-hidden="true">/</span><a class="nav-lang-link" hreflang="zh-hans" lang="zh-hans" aria-label="简体中文" href="/zh-hans/">简</a></nav>
+<nav class="language-picker nav-lang-toggle" aria-label="語言"><a class="nav-lang-link" hreflang="en" lang="en" aria-label="English" href="/">EN</a><span aria-hidden="true">/</span><span class="nav-lang-current" lang="zh-hant" aria-label="繁體中文">繁</span><span aria-hidden="true">/</span><a class="nav-lang-link" hreflang="zh-hans" lang="zh-hans" aria-label="简体中文" href="/zh-hans/">简</a><span aria-hidden="true">/</span><a class="nav-lang-link" lang="de" hreflang="de" href="/de/">Deutsch</a></nav>
 
 
-<header id="intro"><div class="intro-in"><h1>只管創作。<br>青苔把它帶到<br>讀者面前。</h1><p class="intro-lede">在資料夾裡寫。按一下就送到你的網站、訂閱者的信箱和你常用的社群平台。</p></div></header>
+<header id="intro"><div class="intro-in"><h1>你創作，<br>青苔送達</h1>
+  <div class="opening-more">
+    <p class="opening-lede">在資料夾裡寫。按一下就送到你的網站、訂閱者的信箱和你常用的社群平台。</p>
+    <div class="opening-signup"><p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span></form><p class="opening-note">不定期一封，來自青苔團隊的消息。</p></div>
+  </div>
+</div></header>
 <div class="page">
   <div id="col"><div id="vis"><div id="stage"><div id="cell">
     <!-- Scene 1's plates: built by JS (buildPlates(), in this page's script,
@@ -542,10 +559,10 @@
         { kind: 'removed', title: '草稿', path: '/文/草稿/' },
       ];
       if (window.__LANG === 'zh') {
-        ed.src = 'home/ui/editor.html?measure=400&root=' + encodeURIComponent('八大山人') + '&file=' + encodeURIComponent('八大山人.md') + '&date=1659-12-01&home=1';
+        ed.src = 'home/ui/app-editor.html?measure=400&lang=' + window.__LANDING_LOCALE.toLowerCase() + '&file=' + encodeURIComponent('八大山人.md');
         sh.src = 'home/ui/shell.html?preview=' + encodeURIComponent('/home/zhuda/homepage/') + '&title=' + encodeURIComponent('八大山人') + '&target=zhudasnotebook.com&pages=' + encodeURIComponent(JSON.stringify(ZHUDA_PAGES));
       } else {
-        ed.src = 'home/ui/editor.html?measure=400&root=' + encodeURIComponent('William Blake') + '&file=' + encodeURIComponent('William Blake.md') + '&date=1790-06-01&home=1';
+        ed.src = 'home/ui/app-editor.html?measure=400&lang=en&file=' + encodeURIComponent('William Blake.md');
         sh.src = 'home/ui/shell.html?preview=' + encodeURIComponent('/home/blake/homepage/') + '&title=' + encodeURIComponent('William Blake') + '&target=blakesnotebook.com&pages=' + encodeURIComponent(JSON.stringify(BLAKE_PAGES));
       }
     })();
@@ -564,21 +581,28 @@
       <h2>隨處寫作，<br>隨處發布。</h2>
       <p class="lede">青苔將你的資料夾發布成網站。在本機資料夾裡寫 Markdown，用任何雲端硬碟協作。按一下就能預覽，再按一下就能發布到任何地方。</p>
       <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">下載青苔</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/zh-hant/docs/">開始使用 →</a></div>
+      <div class="command agent-prompt">
+        <code><span>用青苔做一個網站：</span><span>mosspub.com/start.md</span></code>
+        <button type="button" data-copy>
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2"/></svg>
+          <span>複製提示詞</span><span>已複製</span>
+        </button>
+      </div>
     </div></section>
     <section class="scene" id="c2"><div class="scene-text">
       <h2>柔軟如人，<br>強大如機器。</h2>
       <p class="lede">所有資料都保存在本機檔案中，你慣用的編輯器、程式助理都能直接使用。直覺的介面，讓你的網站始終易讀、好維護。</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/zh-hant/docs/write/editor/">青苔編輯器 →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/zh-hant/docs/make-it-yours/themes/">編寫主題 →</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/zh-hant/開始使用/editor/">青苔編輯器 →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/zh-hant/開始使用/design/">編寫主題 →</a></div>
     </div></section>
     <section class="scene" id="c3"><div class="scene-text">
       <h2 id="c3-h2">廣如網路，<br>輕如資料夾。</h2>
       <p class="lede">從文章、影片到 JavaScript 作品與 Jupyter 筆記本，青苔會最佳化檔案並打包成網站。</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/zh-hant/docs/write/links/">媒體檔案類型 →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">申請檔案支援</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/zh-hant/開始使用/links/">媒體檔案類型 →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">申請檔案支援</a></div>
     </div></section>
     <section class="scene" id="c4"><div class="scene-text">
       <h2>用你的方式，<br>發布到你的網路。</h2>
-      <p class="lede">選擇網站代管服務，將同一份內容同步到多個管道。自行編寫外掛，或從外掛目錄安裝，連接電子報、IPFS 與 Nostr。AI 公司會被告知，不使用你的網站訓練模型；除非，你願意如此。<a href="/zh-hant/docs/on-the-web/ai/">如何變更 →</a></p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/zh-hant/docs/make-it-yours/plugins/">編寫外掛 →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">青苔外掛目錄</a></div>
+      <p class="lede">選擇網站代管服務，將同一份內容同步到多個管道。自行編寫外掛，或從外掛目錄安裝，連接電子報、IPFS 與 Nostr。</p>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/zh-hant/開始使用/extend/">編寫外掛 →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">青苔外掛目錄</a></div>
     </div></section>
     <section class="scene" id="c5" aria-hidden="true"><div class="edge"></div></section>
   </div>
@@ -591,13 +615,13 @@
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
     <noscript><style>.signup, [data-copy] { display: none; }</style><p>要訂閱更新，請啟用 JavaScript。下載和安裝指令無需 JavaScript 即可使用。</p></noscript>
-    <h2 id="five-headline">只管創作。<br><span>青苔把它帶到</span><span>讀者面前。</span></h2>
-    <p class="closing-lede">已經有網站？<a href="/zh-hant/docs/your-folder/import/">可以從 Squarespace、WordPress 或 Ghost 搬過來 →</a></p>
+    <h2 id="five-headline"><span>認識你的</span>網路出版人。</h2>
+    <p class="first-steps"><a href="/zh-hant/docs/your-folder/how-moss-works/#開啟資料夾">從資料夾開始</a><span aria-hidden="true">·</span><a href="/zh-hant/docs/your-folder/import/">匯入網站</a></p>
     <div id="install">
       <div id="downloads" aria-label="下載青苔">
-        <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="下載適用於 macOS 的青苔" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 或更新版本</small></div>
-        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" title="下載 Windows 版青苔（安裝程式）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">64 位元安裝程式</small></div>
-        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" title="下載 Linux 版青苔（.deb）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04 或更新版本</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="下載適用於 macOS 的青苔" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12+</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">安裝檔 · .exe</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04+ · .deb</small></div>
       </div>
       <div id="commands" aria-label="從終端機安裝">
         <div class="command"><code>npm install -g @symbiosis-lab/moss</code><button type="button" data-copy="npm install -g @symbiosis-lab/moss" aria-label="複製 npm 安裝指令">複製</button></div>
@@ -607,10 +631,10 @@
     </div>
     <section id="beta" aria-labelledby="beta-title" tabindex="-1">
       <div><h3 id="beta-title">取得更新</h3><p>不定期一封，來自青苔團隊的消息。</p></div>
-      <p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div></form>
+      <p class="static-signup-note">啟用 JavaScript 即可訂閱。</p><form id="closing-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="closing-email">你的電子郵件地址</label><input type="hidden" name="scope" value=""><input id="closing-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="你的電子郵件地址" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit-end"><span class="moss-btn__label">訂閱</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span></form>
     </section>
     <footer id="footer">
-      <nav aria-label="頁尾"><a href="/zh-hant/docs/data-and-privacy/privacy/">隱私</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="在 GitHub 查看青苔" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
+      <nav aria-label="頁尾"><a href="/zh-hant/docs/on-the-web/search/#ai-與搜尋引擎">AI 訓練</a><span aria-hidden="true">·</span><a href="/zh-hant/privacy/">隱私權</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="在 GitHub 查看青苔" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
     </footer>
   </div>
 </section>

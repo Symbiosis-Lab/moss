@@ -1,8 +1,8 @@
 // The space at the end of the page belongs to the footer. moss's colophon is
-// the footer's last child and, when visible, closes it: the gap above the mark
-// equals the footer's end space and a negative end margin cancels the footer's
-// end padding. A site that hides the mark with theme CSS must still get that
-// end space, so the footer's last text is never left 24px (the container
+// the footer's last child; when the footer's words end in a paragraph it sits
+// on that paragraph's line, and the footer's end space stays below the row. In
+// any other footer it closes the footer, with that space above it. A site that
+// hides the mark with theme CSS must still get that end space, so the footer's last text is never left 24px (the container
 // padding) from the page end.
 //
 // Only a rendered cascade resolves `--moss-footer-end` (a different value at
@@ -12,6 +12,7 @@ import { gatePort } from '../../../playwright/gate-ports';
 
 const hiddenUrl = `http://localhost:${gatePort('footer-end-space:hidden')}/`;
 const defaultUrl = `http://localhost:${gatePort('footer-end-space:default')}/`;
+const creditUrl = `http://localhost:${gatePort('footer-end-space:credit')}/`;
 
 const WIDTHS = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -51,8 +52,15 @@ for (const { name, width, height } of WIDTHS) {
       expect(m.footerBottom - m.lastBottom).toBeCloseTo(m.end, 1);
     });
 
-    test('a visible colophon closes the footer, with the end space above it', async ({ page }) => {
+    test('a mark on the footer\'s line leaves the end space below the row', async ({ page }) => {
       await page.goto(defaultUrl, { waitUntil: 'load' });
+      const m = await measure(page);
+      expect(m.colophonBottom).not.toBeNull();
+      expect(m.footerBottom - Math.max(m.colophonBottom!, m.lastBottom)).toBeCloseTo(m.end, 1);
+    });
+
+    test('a colophon on its own row closes the footer, with the end space above it', async ({ page }) => {
+      await page.goto(creditUrl, { waitUntil: 'load' });
       const m = await measure(page);
       expect(m.colophonBottom).not.toBeNull();
       expect(m.footerBottom - m.colophonBottom!).toBeCloseTo(0, 1);

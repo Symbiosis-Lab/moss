@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { stepStarterPicker, type StarterPickerState } from "../starter-picker-state";
 
 const COUNT = 4;
-const start = (previewed = 0, selected: number | null = null): StarterPickerState => ({ previewed, selected });
+const start = (previewed = 0, selected = previewed): StarterPickerState => ({ previewed, selected });
 
 describe("Hover", () => {
   it("moves previewed to the hovered index", () => {
     const state = stepStarterPicker(start(0), { type: "Hover", index: 2 }, COUNT);
-    expect(state).toEqual({ previewed: 2, selected: null });
+    expect(state).toEqual({ previewed: 2, selected: 0 });
   });
 
   it("is a no-op when hovering the already-previewed card", () => {
@@ -27,12 +27,7 @@ describe("Leave", () => {
     expect(state).toEqual({ previewed: 1, selected: 1 });
   });
 
-  it("is a no-op when nothing is selected yet", () => {
-    const state = start(2, null);
-    expect(stepStarterPicker(state, { type: "Leave" }, COUNT)).toBe(state);
-  });
-
-  // Ablated: dropping the `!== state.previewed` guard makes this return a
+  // Ablated: dropping `select`'s same-index guard makes this return a
   // fresh object every time, which is harmless for the value here but would
   // defeat a caller that skips repainting on reference equality (the
   // controller's hover/leave paint does exactly that).
@@ -44,7 +39,7 @@ describe("Leave", () => {
 
 describe("Select", () => {
   it("commits the clicked index as both previewed and selected", () => {
-    const state = stepStarterPicker(start(0, null), { type: "Select", index: 2 }, COUNT);
+    const state = stepStarterPicker(start(0), { type: "Select", index: 2 }, COUNT);
     expect(state).toEqual({ previewed: 2, selected: 2 });
   });
 
@@ -55,14 +50,18 @@ describe("Select", () => {
 });
 
 describe("ArrowDown / ArrowUp", () => {
-  it("moves previewed by one step", () => {
-    expect(stepStarterPicker(start(1), { type: "ArrowDown" }, COUNT)).toEqual({ previewed: 2, selected: null });
-    expect(stepStarterPicker(start(1), { type: "ArrowUp" }, COUNT)).toEqual({ previewed: 0, selected: null });
+  it("selects the card one step on, so the button uses the starter on screen", () => {
+    expect(stepStarterPicker(start(1), { type: "ArrowDown" }, COUNT)).toEqual({ previewed: 2, selected: 2 });
+    expect(stepStarterPicker(start(1), { type: "ArrowUp" }, COUNT)).toEqual({ previewed: 0, selected: 0 });
   });
 
   it("clamps at the last index instead of wrapping", () => {
     const state = start(COUNT - 1);
     expect(stepStarterPicker(state, { type: "ArrowDown" }, COUNT)).toBe(state);
+  });
+
+  it("at the last card, selects it when only a hover had brought it on screen", () => {
+    expect(stepStarterPicker(start(COUNT - 1, 0), { type: "ArrowDown" }, COUNT)).toEqual({ previewed: COUNT - 1, selected: COUNT - 1 });
   });
 
   it("clamps at index 0 instead of wrapping", () => {
@@ -74,6 +73,6 @@ describe("ArrowDown / ArrowUp", () => {
     // Arrow keys move exactly one step regardless of which starters are
     // available; the caller decides whether to build a live preview for
     // wherever that lands, the reducer just does the arithmetic.
-    expect(stepStarterPicker(start(0), { type: "ArrowDown" }, COUNT)).toEqual({ previewed: 1, selected: null });
+    expect(stepStarterPicker(start(0), { type: "ArrowDown" }, COUNT)).toEqual({ previewed: 1, selected: 1 });
   });
 });

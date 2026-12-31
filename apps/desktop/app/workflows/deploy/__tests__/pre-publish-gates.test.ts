@@ -36,6 +36,7 @@ function readyDeps(over: Partial<GateDeps> = {}): GateDeps {
     acceptRemovedAddresses: vi.fn(async () => [] as string[] | null),
     unlinkedFolders: vi.fn(async () => []),
     answerUnlinkedFolder: vi.fn(async () => null),
+    membersFiles: vi.fn(async () => ({ untold: [], tell: vi.fn() })),
     deployConfig: vi.fn(async () => ({ deploy_method: 'ipfs', site_url: 'https://x.example' })),
     setupNeeds: vi.fn(async () => null),
     storeSecret: vi.fn(async () => true),
@@ -59,6 +60,7 @@ describe('the pre-publish gate list', () => {
       'no-deploy-config',
       'removed-addresses',
       'unlinked-folders',
+      'members-files',
       'declared-credentials',
       'plugin-probe',
     ]);

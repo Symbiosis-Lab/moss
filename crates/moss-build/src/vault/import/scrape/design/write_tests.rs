@@ -49,7 +49,7 @@ async fn run(root: &Path, written: &HashMap<String, String>, facts: &Facts) -> C
 
 async fn run_as(root: &Path, written: &HashMap<String, String>, facts: &Facts, client: &Client) -> ChromeSummary {
     let home = HomePage { url: BASE.to_string(), html: String::new(), is_start: true };
-    let capture = Capture { out_dir: root, client, home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu: &[] };
+    let capture = Capture { out_dir: root, client, home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu: &[], newsletter: false };
     apply(&capture, facts, false, &mut HostPacer::default()).await.unwrap()
 }
 
@@ -344,4 +344,17 @@ fn ghost_failed_asset_write_is_never_reused_as_a_finished_file() {
     create_file(&path, b"complete").unwrap();
     assert_eq!(create_file(&path, b"other").unwrap_err().kind(), ErrorKind::AlreadyExists);
     assert_eq!(fs::read(path).unwrap(), b"complete");
+}
+
+#[tokio::test]
+async fn the_written_footer_keeps_a_sign_up_only_when_the_readers_come_to_moss() {
+    let html = "<footer><form data-members-form><input type=\"email\"></form></footer>";
+    let home = HomePage { url: BASE.to_string(), html: html.to_string(), is_start: true };
+    for newsletter in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let capture = Capture { out_dir: tmp.path(), client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[], newsletter };
+        super::super::capture_site_chrome(&capture, &mut HostPacer::default()).await.unwrap();
+        let footer = fs::read_to_string(tmp.path().join("footer.md")).unwrap_or_default();
+        assert_eq!(footer.contains(":::subscribe"), newsletter, "{footer}");
+    }
 }

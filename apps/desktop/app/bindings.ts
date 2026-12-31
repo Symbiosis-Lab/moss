@@ -4351,6 +4351,10 @@ export type Cause =
  */
 "locked" | 
 /**
+ * The network's editor left out part of the text, so its draft is cut short.
+ */
+"cut" | 
+/**
  * Also any cause this moss does not know yet, so a newer plugin's answer still parses.
  */
 "unknown"
@@ -4401,9 +4405,11 @@ export type ChangeSet = {
  */
 classified: boolean; added: number; edited: number; deleted: number; restyled: number; 
 /**
- * Changed output files with no source mapping: OG cards, webp variants,
- * video renditions, feeds, the sitemap. Counted, never enumerated, never
- * part of the ring — they are consequences of page changes, not peers.
+ * Changed output files with no source mapping: published settings such as
+ * `_moss/members.json`, replaced pictures, OG cards, webp variants, feeds,
+ * and the files only moss's service is sent. Counted, never enumerated,
+ * never part of the ring: beside a page change they are its consequences,
+ * but alone they are still something to publish.
  * 
  * Only *changed* ones. Counting every unmapped output would report
  * "1,847 assets" on a publish that changes nothing.
@@ -4775,7 +4781,11 @@ export type CopyRefusal = { cause?: Cause;
 /**
  * The network's own words.
  */
-message?: string | null }
+message?: string | null; 
+/**
+ * With `Cause::Cut`: about how many characters the draft lacks.
+ */
+cut?: number | null }
 /**
  * What an into-vault copy actually did.
  * 
@@ -5576,7 +5586,7 @@ export type DropVerdict =
 /**
  * What held a copy back, and the words for it.
  */
-export type EditorRefusal = { cause: Cause; reason: string }
+export type EditorRefusal = { cause: Cause; reason: string; cut?: number | null }
 /**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
@@ -5893,7 +5903,23 @@ export type HeldWhy =
 /**
  * The page no longer names the channel, or the author skipped it; it waits for the page to name it again.
  */
-"not_named"
+"not_named" | 
+/**
+ * Another send holds the folder.
+ */
+"busy" | 
+/**
+ * The site's settings could not be read.
+ */
+"settings" | 
+/**
+ * The site asks for a newer moss than this one.
+ */
+"newer_moss" | 
+/**
+ * The channels, or this one's plugin, did not load.
+ */
+"not_loaded"
 /**
  * Per-hook outcome. Each variant carries enough information for the UI
  * to render/log/ignore without re-fetching.
@@ -8416,6 +8442,10 @@ export type Rest =
  */
 { at: "goes"; second: boolean } | 
 /**
+ * It may be out, and the next publish looks before it sends.
+ */
+{ at: "looks" } | 
+/**
  * On the network, with nothing to send. `since`: when moss last heard of it.
  * `scheduled`: the network publishes it later.
  */
@@ -8652,9 +8682,9 @@ export type SecretError =
 "gone" | "unreadable"
 export type SendAnswer = { answer: "sent"; copies: Sent[] } | 
 /**
- * Another send holds the folder; nothing was sent and every copy stays due.
+ * The send could not run; nothing was sent and every copy stays as it was.
  */
-{ answer: "busy" }
+{ answer: "unsent"; why: HeldWhy }
 export type SendArticleArgs = { project_path: string; article_id: string; title: string; description: string | null; body_markdown: string; 
 /**
  * Scope = top-level folder ("en", "zh") or "" for single-lang sites.
@@ -8776,7 +8806,11 @@ export type Sent = (
  * Its page is in the panel, for the author to finish there. `refused`: the
  * network's editor took none of the text, said while the page stays open.
  */
-{ outcome: "open"; refused?: EditorRefusal | null } | { outcome: "posted"; url: string } | { outcome: "updated"; url: string } | 
+{ outcome: "open"; refused?: EditorRefusal | null } | 
+/**
+ * `missing`: what the draft it was published from went without, as in `HandedOff`.
+ */
+{ outcome: "posted"; url: string; missing: string[] } | { outcome: "updated"; url: string } | 
 /**
  * The page changed but its copy would not.
  */
@@ -8797,13 +8831,15 @@ export type Sent = (
 { outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean } | 
 /**
  * Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
+ * `cut`: about how many characters the network's draft lacks, with `Cause::Cut`.
  */
-{ outcome: "refused"; cause: Cause; reason: string } | 
+{ outcome: "refused"; cause: Cause; reason: string; cut?: number | null } | 
 /**
  * Whether a copy exists is unknown; not retried until the author says so.
- * `editor`: the copy waits in its network's editor, where moss cannot look it up.
+ * `author_looks`: moss cannot look it up, because it waits in its network's
+ * editor or its channel has no lookup.
  */
-{ outcome: "unconfirmed"; reason: string; editor: boolean } | 
+{ outcome: "unconfirmed"; reason: string; author_looks: boolean } | 
 /**
  * Left due and sent by a later run. `why` is what a person is told;
  * `reason` is the detail, for the log and the command line.

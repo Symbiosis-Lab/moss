@@ -412,7 +412,7 @@ pub fn session(folder: &std::path::Path) -> Session {
         machine: machine(),
         power: power_source(),
         disk_free_mb: fs2::available_space(folder).map_or(0, |b| b / (1024 * 1024)),
-        provider: moss_build::build::cloud_provider::detect_from_path(folder).map_or("none", |p| p.id()),
+        provider: moss_build::build::cloud_readiness::provider::detect_from_path(folder).map_or("none", |p| p.id()),
     }
 }
 

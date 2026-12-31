@@ -198,6 +198,20 @@ describe('applyOwnTitlebarClass', () => {
   });
 });
 
+describe('a host without window controls', () => {
+  afterEach(() => { delete host.windowControls; vi.unstubAllGlobals(); });
+
+  test('keeps no room for window buttons and draws none, whatever the platform', () => {
+    host.windowControls = 'none';
+    for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
+      vi.stubGlobal('navigator', { ...navigator, platform, userAgent: platform });
+      document.body.className = 'own-titlebar controls-trailing platform-linux';
+      applyOwnTitlebarClass(platform.startsWith('Linux') ? 'appmenu:close' : undefined);
+      expect(document.body.className).toBe('');
+    }
+  });
+});
+
 describe('applyCaptionOwnerClass', () => {
   afterEach(() => {
     document.body.classList.remove('owns-caption');

@@ -333,14 +333,36 @@ describe("MossApp lifecycle", () => {
     const slot = document.getElementById("moss-panel-loading")!;
     expect(slot.textContent).toContain("Opening Ghost…");
     expect(slot.getAttribute("aria-hidden")).toBe("false");
-    expect(slot.querySelector(".moss-progress-bar-fill.indeterminate")).not.toBeNull();
-    expect(slot.querySelector("[role=progressbar]")?.hasAttribute("aria-valuenow")).toBe(false);
+    // The waiting screen every other wait uses, not a toast's bar.
+    expect(slot.querySelector(".moss-waiting-screen__meter")).not.toBeNull();
+    expect(slot.querySelector(".moss-toast-progress")).toBeNull();
+    // No fraction, so no fill and no claim of one.
+    expect(slot.querySelector(".moss-waiting-screen__meter")?.getAttribute("data-mode")).toBe("unknown");
+    expect(slot.querySelector("[role=progressbar]")).toBeNull();
     fireMossEvent({ kind: "ActionPanelLoaded" });
     fireMossEvent(waiting);
     expect(panelLoadingVisible()).toBe(false);
     expect(slot.textContent).toBe("");
     expect(slot.getAttribute("aria-hidden")).toBe("true");
     fireMossEvent({ kind: "ActionPanelClosed" });
+  });
+
+  test("Ghost's sign-in wait counts the time without filling the line", async () => {
+    await makeApp().initialize();
+    fireMossEvent(importTick("Opening Ghost…", null, 1500));
+    fireMossEvent({ kind: "ActionPanelOpened", payload: ghost });
+    const slot = document.getElementById("moss-panel-loading")!;
+    const screen = slot.querySelector(".moss-waiting-screen");
+    expect(slot.querySelector("[data-meta]")?.textContent).toBe("0:01");
+    fireMossEvent(importTick("Opening Ghost…", null, 40000));
+    expect(slot.querySelector("[data-meta]")?.textContent).toBe("0:40");
+    // Moved in place: a new screen would restart the crossing light every second.
+    expect(slot.querySelector(".moss-waiting-screen")).toBe(screen);
+    expect(slot.querySelector<HTMLElement>(".moss-waiting-screen__meter-fill")?.style.width).toBe("0%");
+    // Read aloud on change, not once a second.
+    expect(slot.querySelector("[aria-live]")?.textContent).toBe("Opening Ghost…");
+    fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "not_loaded", host: "Ghost" } });
+    expect(slot.textContent).toBe("");
   });
 
   test("Ghost's transfer keeps the same Stop button and bar across real counts and hides on replacement", async () => {
@@ -353,14 +375,18 @@ describe("MossApp lifecycle", () => {
       fireMossEvent(importTick("Importing posts", null));
       const slot = document.getElementById("moss-panel-loading")!;
       const stop = slot.querySelector("button")!;
-      const bar = slot.querySelector<HTMLElement>(".moss-progress-bar-fill")!;
       fireMossEvent(importTick("2 of 8", 0.25, 65100));
       expect(slot.textContent).toContain("2 of 8");
       expect(slot.textContent).toContain("1:05");
       expect(slot.querySelector("button")).toBe(stop);
-      expect(slot.querySelector(".moss-progress-bar-fill")).toBe(bar);
+      const bar = slot.querySelector<HTMLElement>(".moss-waiting-screen__meter-fill")!;
       expect(bar.style.width).toBe("25%");
+      expect(slot.querySelector("[role=progressbar]")?.getAttribute("aria-label")).toBe("2 of 8");
       expect(slot.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("25");
+      fireMossEvent(importTick("3 of 8", 0.375, 66000));
+      expect(slot.querySelector(".moss-waiting-screen__meter-fill")).toBe(bar);
+      expect(slot.querySelector("[data-title]")?.textContent).toBe("3 of 8");
+      expect(slot.querySelector("[role=progressbar]")?.getAttribute("aria-label")).toBe("3 of 8");
       stop.click();
       expect(host.cancelTask).toHaveBeenCalledExactlyOnceWith("site");
       fireMossEvent({ kind: "ActionPanelOpened", payload: { ...ghost, title: "Matters", login: "matters" } });
@@ -463,11 +489,12 @@ describe("MossApp lifecycle", () => {
     await makeApp().initialize();
     expect(panelLoadingVisible()).toBe(true);
     const slot = document.getElementById("moss-panel-loading")!;
-    expect(slot.querySelector("[role=status]")?.textContent).toContain("Ghost");
-    expect(slot.querySelector("time")).toBeNull();
+    expect(slot.querySelector("[data-title]")?.textContent).toContain("Ghost");
+    // No task yet, so no clock to show.
+    expect(slot.querySelector("[data-meta]")).toBeNull();
     fireMossEvent(importTick("Opening Ghost…", null, 2000));
-    expect(slot.querySelectorAll("[role=status]")).toHaveLength(1);
-    expect(slot.querySelector("time")?.textContent).toBe("0:02");
+    expect(slot.querySelectorAll(".moss-waiting-screen")).toHaveLength(1);
+    expect(slot.querySelector("[data-meta]")?.textContent).toContain("0:02");
     expect(commands.actionPanelLoadingPainted).not.toHaveBeenCalled();
     fireMossEvent({ kind: "ActionPanelLoaded" });
     expect(panelLoadingVisible()).toBe(false);

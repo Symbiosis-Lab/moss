@@ -44,5 +44,6 @@ pub(super) async fn capture(
     };
     capture_site_chrome(&Capture {
         out_dir, client, home: &home, keep_title: true, assets: Some(assets), listed: listed.as_ref(), post: post.as_deref(), written, menu: &[],
+        newsletter: true,
     }, pacer).await
 }

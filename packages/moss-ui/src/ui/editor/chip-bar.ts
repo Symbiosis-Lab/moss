@@ -249,7 +249,7 @@ export class ChipBar {
     | null = null;
 
   // Overflow state
-  private chipEls: { el: HTMLElement; field: ChipField; priority: number }[] = [];
+  private chipEls: { el: HTMLElement; field: ChipField }[] = [];
   // The clipping content box that holds the chips. Sibling of unifiedBtn
   // inside the chip-bar. Overflow is measured against THIS box's right edge,
   // not the bar's — see the two-box layout note on the layout constants.
@@ -867,12 +867,11 @@ export class ChipBar {
     this.track = track;
 
     // Render chips into the track
-    const chipEls: { el: HTMLElement; field: ChipField; priority: number }[] = [];
+    const chipEls: { el: HTMLElement; field: ChipField }[] = [];
     for (const f of fields) {
       const el = this.mkChip(f.key, f.def, f.value, signal, this.provisional?.key === f.key);
       if (f.suggestion) paintSuggestion(el, el.querySelector('.chip-value') as HTMLElement, f.suggestion);
-      const priority = f.def?.priority || 100;
-      chipEls.push({ el, field: f, priority });
+      chipEls.push({ el, field: f });
       track.appendChild(el);
     }
     this.chipEls = chipEls;
@@ -952,60 +951,22 @@ export class ChipBar {
     // Show all chips first to get accurate measurements
     for (const { el } of this.chipEls) el.style.display = '';
 
-    // Fast check — does any chip exceed the track edge?
-    const hasOverflow = this.chipEls.some(({ el }) =>
-      el.getBoundingClientRect().right > trackRight
-    );
-
-    if (!hasOverflow) {
-      // Restore the button to its narrow round form and update label.
-      // `updateUnifiedBtn` writes the correct text and class — no need to
-      // manually re-add `.round` here.
-      this.hiddenFields = [];
-      this.updateUnifiedBtn();
-      return;
+    // Hide from the end: renderChips puts the chips opened from the more menu
+    // first, the newest foremost, then the rest by priority. So the chip a
+    // popover was just opened on hides LAST, not NEVER: one that overflows the
+    // track on its own goes to the more menu too, whole and never clipped.
+    // Every chip left is measured each time, since one still sliding into place
+    // can fit where an earlier one does not.
+    const focused = document.activeElement;
+    const shown = [...this.chipEls];
+    while (shown.some(({ el }) => el.getBoundingClientRect().right > trackRight)) {
+      shown.pop()!.el.style.display = 'none';
     }
-
-    // Sort by priority descending (highest number = lowest priority = hide first).
-    // Promoted keys get an artificial priority of -1 so they sort to the end and
-    // are the LAST chips to be hidden — the user just expressed interest by
-    // editing them from the more menu, so don't snap them back into overflow.
-    //
-    // CRITICAL: "-1" makes promoted chips hide LAST, not NEVER. The loop still
-    // visits them, so a promoted chip that overflows the track even as the sole
-    // visible chip IS demoted to the more menu (whole-chip granularity — it is
-    // hidden entirely, never left straddling the track edge to be clipped).
-    // This cap is what keeps a wide promoted chip from clipping the more-menu
-    // button. Do not special-case promoted chips out of this loop.
-    // (Principles 2+4 in the design doc.)
-    const sortedByHidePriority = [...this.chipEls].sort((a, b) => {
-      const ap = this.promotedKeys.includes(a.field.key) ? -1 : a.priority;
-      const bp = this.promotedKeys.includes(b.field.key) ? -1 : b.priority;
-      return bp - ap;
-    });
-
-    const hidden = new Set<HTMLElement>();
-    for (const entry of sortedByHidePriority) {
-      entry.el.style.display = 'none';
-      hidden.add(entry.el);
-
-      // Check if remaining visible chips now fit within the track.
-      const stillOverflows = this.chipEls
-        .filter(c => !hidden.has(c.el))
-        .some(({ el }) => {
-          el.style.display = '';
-          const r = el.getBoundingClientRect().right;
-          return r > trackRight;
-        });
-
-      if (!stillOverflows) break;
-    }
-
-    this.hiddenFields = this.chipEls
-      .filter(c => hidden.has(c.el))
-      .map(c => c.field);
-
+    const folded = this.chipEls.slice(shown.length);
+    this.hiddenFields = folded.map(c => c.field);
     this.updateUnifiedBtn();
+    // A hidden chip cannot hold the keyboard; the button that now lists it can.
+    if (folded.some(c => c.el === focused)) this.unifiedBtn.focus();
   }
 
   private updateUnifiedBtn(): void {

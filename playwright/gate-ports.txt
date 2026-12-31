@@ -75,6 +75,11 @@ colophon-credit:short
 colophon-credit:band
 footer-end-space:hidden
 footer-end-space:default
+footer-end-space:credit
+footer-mark-row:one-side
+footer-mark-row:both-sides
+footer-mark-row:long
+footer-mark-row:vertical
 facts-margin:widened
 facts-margin:default
 contents-ruler:home
@@ -167,3 +172,11 @@ nav-split-pack:words
 nav-split-pack:words-themed
 preview-morph:ui
 preview-morph:preview
+preview-parity-gate:posters-static
+preview-parity-gate:posters-preview
+gallery-phone-rows
+vertical-card-grid
+loop-clip
+picture-dark-twin
+clip-after-edit:ui
+clip-after-edit:preview

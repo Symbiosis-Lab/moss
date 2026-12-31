@@ -241,7 +241,7 @@ export function initFontPanel(): void {
   let holdX = 0;
   let holdY = 0;
 
-  function open(): void {
+  function open(moveFocus: boolean): void {
     if (isOpen) return;
     isOpen = true;
     holdX = 0;
@@ -249,12 +249,14 @@ export function initFontPanel(): void {
     trigger.setAttribute("aria-expanded", "true");
     trigger.classList.add("hidden");
     pill.classList.add("visible");
-    (pill.querySelector(`[data-scale="${currentScale}"]`) as HTMLElement | null)?.focus();
+    if (moveFocus) pill.querySelector<HTMLElement>(`[data-scale="${currentScale}"]`)?.focus();
   }
 
   function close(): void {
     if (!isOpen) return;
     isOpen = false;
+    // Hiding the pill would drop the focus it holds.
+    if (pill.contains(document.activeElement)) trigger.focus({ preventScroll: true });
     trigger.setAttribute("aria-expanded", "false");
     pill.classList.remove("visible");
     trigger.classList.remove("hidden");
@@ -313,7 +315,8 @@ export function initFontPanel(): void {
   trigger.addEventListener("click", (e) => {
     e.stopPropagation();
     if (isOpen) close();
-    else open();
+    // A click made by a key has no click count. After a pointer the focus would draw a ring nobody asked for.
+    else open(e.detail === 0);
   });
 
   // Pill button clicks
@@ -324,13 +327,9 @@ export function initFontPanel(): void {
     });
   });
 
-  // Escape closes and returns focus to the trigger — whose position never
-  // changed, so focus return is trivial.
-  pill.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Escape" && isOpen) {
-      close();
-      trigger.focus();
-    }
+  // On the document: a pointer opening leaves the focus outside the pill.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
   });
 
   // Dismiss on click outside
@@ -339,12 +338,12 @@ export function initFontPanel(): void {
   });
 
   // Dismiss on scroll
-  window.addEventListener("scroll", () => { if (isOpen) close(); }, { passive: true });
+  window.addEventListener("scroll", close, { passive: true });
 
   // Dismiss on resize — a held translate is a snapshot of one viewport's
   // reflow; a resize (rotation, devtools, a font finishing its own async
   // load) invalidates it, and nothing else here would notice.
-  window.addEventListener("resize", () => { if (isOpen) close(); }, { passive: true });
+  window.addEventListener("resize", close, { passive: true });
 
   // Restore saved font scale — pill is closed, so this writes no translate.
   const savedScale = readStored("moss-font-scale");

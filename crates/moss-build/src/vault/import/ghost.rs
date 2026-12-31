@@ -15,6 +15,7 @@ mod design;
 mod design_tests;
 mod metadata;
 mod paid;
+pub mod waiting_readers;
 
 pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: ImportOptions, client: &Client, held: &mut ImportedPages, progress: Progress<'_>) -> Result<ImportResult, String> {
     let mut scoped = client.clone();
@@ -163,7 +164,8 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     report.extend(super::page::cover_only_line("Feature images", cover_only));
     report.push(match subscribers {
         Some(_) if options.capture_ghost_design => "Reader files were saved privately. Check Subscribers for their status.".into(),
-        Some(_) => "Reader files are waiting in private app data for Import a list after publishing; consume or discard them there.".into(),
+        // Whoever asked for the import says where the files went.
+        Some(_) => "Reader files were kept outside the site folder.".into(),
         None => "No reader list was included.".into(),
     });
     for name in ["comments.json", "routes.yaml", "redirects.yaml"] {

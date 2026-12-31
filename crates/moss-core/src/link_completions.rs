@@ -409,7 +409,7 @@ fn match_query(q: &Query, p: &Prepared<'_>) -> Option<Hit> {
     // contain `/` (`[[Page#A/B]]`). A non-path-qualified query takes the same
     // branch: any name containing the query matches.
     if !q.path_qualified || matches!(p.t, Target::Heading { .. }) {
-        let whole = normalize_component(&q.segs.join("/"));
+        let whole = q.segs.join("/");
         return if p.names.iter().any(|n| n.contains(&whole)) {
             Some(Hit { seg_hit: 0, dir_tight: 0 })
         } else {

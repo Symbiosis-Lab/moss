@@ -19,6 +19,7 @@ pub mod engine;
 pub mod geometry;
 pub(crate) mod earlier_stub;
 pub(crate) mod ghost;
+pub use ghost::waiting_readers;
 pub(crate) mod items;
 pub mod source;
 pub use tokio_util::sync::CancellationToken;

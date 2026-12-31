@@ -1,7 +1,7 @@
 schema_version = 4
 
 [build]
-passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "assets/app", "home", "start.md"]
+passthrough = ["demo-isolation.js", "index.html", "!de/", "de/index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "assets/app", "home", "start.md", "docs/playground"]
 [channels.email]
 
 [site]
@@ -21,28 +21,49 @@ floating_nav = true
 [fields.builds_on]
 type  = "pages"
 place = "facts"
-label = { en = "Builds on", zh-hans = "先读", zh-hant = "先讀" }
+label = { en = "Builds on", de = "Grundlagen", zh-hans = "先读", zh-hant = "先讀" }
 in    = ["docs"]
 
 [fields.goes_on_to]
 type  = "pages"
 place = "end"
-label = { en = "Use this for", zh-hans = "试试这样用", zh-hant = "試試這樣用" }
+label = { en = "Use this for", de = "Weiterlesen", zh-hans = "试试这样用", zh-hant = "試試這樣用" }
 in    = ["docs"]
 
 [redirects]
-"docs/write/page-settings/" = "/docs/write/page-properties/"
-"zh-hans/docs/write/page-settings/" = "/zh-hans/docs/write/page-properties/"
-"zh-hant/docs/write/page-settings/" = "/zh-hant/docs/write/page-properties/"
+"zh-hans/docs/writing/media/" = "/zh-hans/docs/write/media/"
+"zh-hans/docs/writing/multilingual/" = "/zh-hans/docs/your-folder/languages/"
+"zh-hans/docs/writing/navigation/" = "/zh-hans/docs/your-folder/folders/"
+"zh-hans/docs/writing/structure/" = "/zh-hans/docs/your-folder/folders/"
+"zh-hans/docs/writing/callouts/" = "/zh-hans/docs/write/blocks/"
+"zh-hans/docs/writing/wikilinks-and-embeds/" = "/zh-hans/docs/write/links/"
+"zh-hans/docs/reference/manifest/" = "/docs/reference/plugin/#manifest"
+"zh-hans/docs/reference/hooks/" = "/docs/reference/plugin/#hooks"
+"zh-hans/docs/reference/slots/" = "/docs/reference/theme/#slots"
+"zh-hant/docs/writing/media/" = "/zh-hant/docs/write/media/"
+"zh-hant/docs/writing/multilingual/" = "/zh-hant/docs/your-folder/languages/"
+"zh-hant/docs/writing/navigation/" = "/zh-hant/docs/your-folder/folders/"
+"zh-hant/docs/writing/structure/" = "/zh-hant/docs/your-folder/folders/"
+"zh-hant/docs/writing/callouts/" = "/zh-hant/docs/write/blocks/"
+"zh-hant/docs/writing/wikilinks-and-embeds/" = "/zh-hant/docs/write/links/"
+"zh-hant/docs/reference/manifest/" = "/docs/reference/plugin/#manifest"
+"zh-hant/docs/reference/hooks/" = "/docs/reference/plugin/#hooks"
+"zh-hant/docs/reference/slots/" = "/docs/reference/theme/#slots"
+"docs/write/page-settings/" = "/docs/write/editor/#title-and-settings"
+"zh-hans/docs/write/page-settings/" = "/zh-hans/docs/write/editor/#标题和设置"
+"zh-hant/docs/write/page-settings/" = "/zh-hant/docs/write/editor/#標題和設定"
 "docs/reference/page-settings/" = "/docs/reference/page-properties/"
 # The apply pages are gone with the closed beta; the app still links /apply.
 "apply/" = "/"
 "zh-hans/apply/" = "/zh-hans/"
 "zh-hant/apply/" = "/zh-hant/"
-# Keep old bookmarks working.
+# Pricing is gone while hosting is free during the beta.
 "pricing/" = "/"
+"docs/coming/" = "/docs/"
+"zh-hans/docs/coming/" = "/zh-hans/docs/"
+"zh-hant/docs/coming/" = "/zh-hant/docs/"
 # The docs moved into their groups; every former address keeps answering.
-"docs/ai/" = "/docs/on-the-web/ai/"
+"docs/ai/" = "/docs/on-the-web/search/#ai-and-search-engines"
 "docs/deploy/" = "/docs/on-the-web/hosting/"
 "docs/design/" = "/docs/make-it-yours/themes/"
 "docs/domain/" = "/docs/on-the-web/address/"
@@ -58,18 +79,18 @@ in    = ["docs"]
 "docs/reference/slots/" = "/docs/reference/theme/#slots"
 "docs/syndicate/" = "/docs/your-readers/channels/"
 "docs/writing/" = "/docs/write/markdown/"
-"docs/writing/callouts/" = "/docs/write/blocks/#callouts"
-"docs/writing/editor/" = "/docs/write/editor/#keyboard-shortcuts"
-"docs/writing/frontmatter/" = "/docs/write/page-properties/"
+"docs/writing/callouts/" = "/docs/write/blocks/"
+"docs/writing/editor/" = "/docs/write/editor/#shortcuts"
+"docs/writing/frontmatter/" = "/docs/write/editor/#title-and-settings"
 "docs/writing/media/" = "/docs/write/media/"
 "docs/writing/multilingual/" = "/docs/your-folder/languages/"
-"docs/writing/navigation/" = "/docs/your-folder/folders/#navigation-and-footer"
+"docs/writing/navigation/" = "/docs/your-folder/folders/#the-menu"
 "docs/writing/shortcodes/" = "/docs/write/blocks/"
-"docs/writing/shortcodes/buttons/" = "/docs/write/blocks/#buttons"
-"docs/writing/shortcodes/fenced-divs/" = "/docs/write/blocks/#bands-and-anchors"
-"docs/writing/shortcodes/gallery/" = "/docs/write/blocks/#gallery"
-"docs/writing/shortcodes/grid/" = "/docs/write/blocks/#grid"
-"docs/writing/shortcodes/hero/" = "/docs/write/blocks/#hero"
+"docs/writing/shortcodes/buttons/" = "/docs/write/blocks/"
+"docs/writing/shortcodes/fenced-divs/" = "/docs/write/blocks/"
+"docs/writing/shortcodes/gallery/" = "/docs/write/blocks/"
+"docs/writing/shortcodes/grid/" = "/docs/write/blocks/"
+"docs/writing/shortcodes/hero/" = "/docs/write/blocks/"
 "docs/writing/structure/" = "/docs/your-folder/folders/"
 "docs/writing/wikilinks-and-embeds/" = "/docs/write/links/"
 "get-started/" = "/docs/"
@@ -78,14 +99,14 @@ in    = ["docs"]
 "get-started/editor/" = "/docs/write/editor/"
 "get-started/extend/" = "/docs/make-it-yours/plugins/"
 "get-started/from-matters/" = "/docs/your-folder/import/"
-"get-started/frontmatter/" = "/docs/write/page-properties/"
+"get-started/frontmatter/" = "/docs/write/editor/#title-and-settings"
 "get-started/links/" = "/docs/write/links/"
 "get-started/markdown/" = "/docs/write/markdown/"
 "get-started/shortcodes/" = "/docs/write/blocks/"
 "privacy/" = "/docs/data-and-privacy/privacy/"
 "zh-hans/开始使用/" = "/zh-hans/docs/"
 "zh-hans/开始使用/agents/" = "/zh-hans/docs/make-it-yours/agents/"
-"zh-hans/开始使用/frontmatter/" = "/zh-hans/docs/write/page-properties/"
+"zh-hans/开始使用/frontmatter/" = "/zh-hans/docs/write/editor/#标题和设置"
 "zh-hans/开始使用/markdown/" = "/zh-hans/docs/write/markdown/"
 "zh-hans/开始使用/from-matters/" = "/zh-hans/docs/your-folder/import/"
 "zh-hans/开始使用/links/" = "/zh-hans/docs/write/links/"
@@ -96,7 +117,7 @@ in    = ["docs"]
 "zh-hans/privacy/" = "/zh-hans/docs/data-and-privacy/privacy/"
 "zh-hant/開始使用/" = "/zh-hant/docs/"
 "zh-hant/開始使用/agents/" = "/zh-hant/docs/make-it-yours/agents/"
-"zh-hant/開始使用/frontmatter/" = "/zh-hant/docs/write/page-properties/"
+"zh-hant/開始使用/frontmatter/" = "/zh-hant/docs/write/editor/#標題和設定"
 "zh-hant/開始使用/markdown/" = "/zh-hant/docs/write/markdown/"
 "zh-hant/開始使用/from-matters/" = "/zh-hant/docs/your-folder/import/"
 "zh-hant/開始使用/links/" = "/zh-hant/docs/write/links/"
@@ -124,3 +145,6 @@ in    = ["docs"]
 "vendor/moss-watercolor/moss-watercolor.js" = "/home/vendor/moss-watercolor/moss-watercolor.js"
 "zhuda/homepage/" = "/home/zhuda/homepage/"
 "zhuda/plates/" = "/home/zhuda/plates/"
+
+[deploy.moss]
+site = "landing"

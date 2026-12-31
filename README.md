@@ -31,6 +31,18 @@ moss is in beta. Building, previewing and editing are open to everyone. You can 
 
 Desktop app: download it from [Releases](https://github.com/Symbiosis-Lab/moss/releases/latest). The file is `moss.dmg` for macOS, `moss-windows-setup.exe` for Windows, and `moss-linux.AppImage` or `moss-linux.deb` for Linux. On macOS, `moss desktop install` from an existing CLI install fetches and verifies it for you.
 
+CLI only, without `sudo` (macOS, Linux):
+
+```sh
+curl -fsSL https://mosspub.com/install.sh | sh
+```
+
+CLI only, in PowerShell (Windows):
+
+```powershell
+irm https://mosspub.com/install.ps1 | iex
+```
+
 macOS (desktop app + CLI, as a Homebrew cask):
 
 ```sh
@@ -67,7 +79,7 @@ moss deploy ~/blog/           # build and publish on every later run
 
 `moss edit <folder>` opens the folder in moss desktop when it is installed and you run it from a terminal; otherwise it serves the editor in your browser, and `moss edit <folder> --serve` asks for the browser editor outright. `moss preview` opens a window, so it needs moss desktop: the CLI hands off to it if installed, or tells you how to get it. Run `moss --help` for the full command list.
 
-For a coding agent, `moss guide` prints the conventions and rules, and `moss describe --json` prints the whole contract: tokens, components, frontmatter and commands.
+To start with a coding agent, open a folder in it and paste `Design a website with moss: mosspub.com/start.md`. `moss guide` prints the conventions and rules, and `moss describe --json` prints the whole contract: tokens, components, frontmatter and commands.
 
 ## Build for clients
 

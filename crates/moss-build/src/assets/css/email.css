@@ -57,6 +57,20 @@
     margin-inline-start: auto;
   }
 
+  /* A centred block of a footer centres its form under the invitation. */
+  footer [data-text-align="center"] .moss-subscribe,
+  :root[data-moss-subscribed] footer [data-text-align="center"] .moss-subscribe {
+    margin-inline: auto;
+  }
+  /* A footer whose one section is a centred sign-up gives it the whole row,
+     not the first link column, and centres the bottom row under it. */
+  footer.container > section:only-of-type:has(> [data-text-align="center"] > .moss-subscribe) {
+    grid-column: 1 / -1;
+  }
+  footer.container:has(> section:only-of-type > [data-text-align="center"] > .moss-subscribe) > .footer-bottom {
+    justify-content: center;
+  }
+
   /* A subscribe form that asks questions takes the form's measure, so long
      choices keep to one line; in a footer it takes a row of its own. */
   .moss-subscribe.moss-form {

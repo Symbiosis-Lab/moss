@@ -5,27 +5,29 @@ uid: "7d1c40ae"
 order: 11
 description: "Start the same kind of page from one you saved."
 translationKey: docs-templates
-builds_on: ["[[Page properties]]"]
+builds_on: ["[[The editor]]"]
 cover: false
 ---
 
-When you make the same kind of page again and again, save one as a template. New ones start with its properties and headings, in the right folder.
+For pages that share a layout, save one as a template. Each new page starts with the same text and properties.
+
+You can also [[Build with an AI agent#An event template|ask an AI agent to make an event template]].
 
 ## Make one
 
-Right-click the page's name, choose **Save as Template…** and name it. [▶](#scene=save-as-template)
+Keep only the text and properties you want to reuse. Right-click the page name, choose **Save as Template…** and name the template.
 
-The whole page is copied, so save one with only what they all share. You can then fill that page in, or delete it.
+You can now edit or delete the original page.
 
 ## Start a page from it
 
-Press the arrow <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> at the top right of the editor and choose the template. Then type a title, which names the page. [▶](#scene=from-template)
+Press the arrow <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> at the top right of the editor and choose the template. Then type a title, which names the page.
 
 When you're already in that folder, the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> starts from the template too, unless the folder has several. **Blank page**, in the arrow's menu, starts an empty one.
 
 ## Choose where its pages go
 
-New pages go in the folder of the page you saved. To change that, press the arrow, then **Manage Templates…**, then the template, then **Folder…**, and type the folder's name. For a folder inside another, type both: `Music/Concerts`.
+Pages start in the original folder. To change it, open **Manage Templates…**, select the template and choose **Folder…**. For a nested folder, enter a path such as `Music/Concerts`.
 
 <figure class="app-shot">
 <img class="on-light" src="/assets/app/manage-template.en.light.png" width="704" height="432" loading="lazy" alt="The template's own menu: Rename, Folder…, Clear folder and Delete, with the pointer on Folder….">
@@ -40,6 +42,6 @@ Start a page from it, make your changes, and save that page as a template. Then 
 
 ## In several languages
 
-When the page you save has versions in [[Sites in several languages|other languages]], moss offers to save those too. A page you start in a language's folder then starts from that language's version.
+Save [[Sites in several languages|translations]] with the template to use the matching version in each language folder.
 
 Details: [[Folders and addresses]]

@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::vault::import::{import_source_in, ImportOptions, ImportSession};
+use crate::vault::import::{import_source_in, waiting_readers, ImportOptions, ImportResult, ImportSession};
 use crate::vault::import::scrape::design::written_as_headings;
 use crate::vault::import::scrape::run::{widget_kinds, PageGap, ScrapeProgress, ScrapeResult};
 use crate::vault::import::scrape::service::DEFAULT_MAX_PAGES;
@@ -66,7 +66,7 @@ pub fn run(args: &[String]) -> i32 {
 
     for url in &urls {
         eprintln!("→ {}", redact_query(url));
-        let result = runtime.block_on(import_source_in(&mut session, url, &folder, ImportOptions {
+        let options = ImportOptions {
             recursive: parsed.recursive,
             private_members_dir: parsed.members_dir.as_ref().map(PathBuf::from),
             export: parsed.export.as_ref().map(PathBuf::from),
@@ -74,11 +74,10 @@ pub fn run(args: &[String]) -> i32 {
             own_site: (parsed.url.as_deref() == Some(url.as_str()) && is_remote_url(url)).then(|| url.clone()),
             table: parsed.table.clone(),
             ..Default::default()
-        }, &print_progress)).map(|result| {
-            for line in result.report { eprintln!("  ↳ {line}"); }
-            if let Some(handoff) = result.subscribers {
-                for path in handoff.files { eprintln!("  ↳ Reader list retained privately: {}", path.display()); }
-            }
+        };
+        let app_data = crate::infra::app_data::AppRoots::running().map(|roots| roots.roaming);
+        let result = runtime.block_on(import_keeping_readers(&mut session, url, &folder, options, app_data.as_deref())).map(|(result, readers)| {
+            for line in result.report.iter().chain(&readers) { eprintln!("  ↳ {line}"); }
             result.scrape
         });
 
@@ -295,6 +294,37 @@ fn widget_gap_lines(gaps: &[PageGap], what: &str) -> Vec<String> {
         lines.push(format!("  ↳ and {} more page(s) with widgets {what}", gaps.len() - CAP));
     }
     lines
+}
+
+/// Imports one source. Once it has ended, the readers a local export carries
+/// become the waiting list of the site in `folder`, the one the app keeps when
+/// it opens the same file. With `--members-dir`, a list already waiting or no
+/// private storage, their files stay where the lines say.
+async fn import_keeping_readers(
+    session: &mut ImportSession, source: &str, folder: &Path, mut options: ImportOptions, app_data: Option<&Path>,
+) -> Result<(ImportResult, Vec<String>), String> {
+    // Where the list has no place, the engine keeps the files or says why it cannot.
+    let staged = app_data.filter(|_| waiting_readers::PRIVATE_STORAGE && options.private_members_dir.is_none() && !is_remote_url(source))
+        .and_then(|data| Some((data, waiting_readers::staging(data, folder).ok()?)));
+    if let Some((_, staged)) = &staged { options.private_members_dir = Some(staged.clone()); }
+    let result = import_source_in(session, source, folder, options, &print_progress).await;
+    let files = result.as_ref().ok().and_then(|result| result.subscribers.as_ref()).map(|handoff| &handoff.files);
+    let mut lines = Vec::new();
+    if let Some((data, staged)) = staged {
+        if files.is_none() {
+            let _ = fs::remove_dir_all(&staged);
+        } else {
+            match waiting_readers::put_in_place(data, folder, &staged) {
+                Ok(()) => {
+                    lines.push(format!("The export's readers are waiting for {}. After the first publish, open that folder in the moss app and press Add to subscribers in its settings, under Email Newsletter ▸ Subscribers.", folder.display()));
+                    return Ok((result?, lines));
+                }
+                Err(why) => lines.push(why),
+            }
+        }
+    }
+    lines.extend(files.into_iter().flatten().map(|path| format!("Reader list retained privately: {}", path.display())));
+    Ok((result?, lines))
 }
 
 /// Running counts across every URL passed to one `moss import` invocation.
@@ -555,7 +585,8 @@ fn print_usage() {
     eprintln!("per row: --title names the column for the title (default the first), and every");
     eprintln!("other column becomes a field. Importing it again updates the pages by --key");
     eprintln!("(default the title) and keeps their text.");
-    eprintln!("Reader lists stay in private app data; --members-dir selects a private directory.");
+    eprintln!("A Ghost export's readers wait in the moss app, to be added once the site is published.");
+    eprintln!("--members-dir keeps the reader files in a private directory of yours instead.");
     eprintln!("A URL (http/https) is fetched and distilled with a defuddle-based");
     eprintln!("extractor; metadata is read from schema.org, OpenGraph, and <html lang>.");
     eprintln!("A local .mhtml/.mht web-archive (\"Save Page As\") or .html file is parsed");

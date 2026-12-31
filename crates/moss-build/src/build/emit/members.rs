@@ -80,11 +80,11 @@ pub fn with_sign_out<'a>(source: &'a str, gate: moss_core::frontmatter::members:
 /// The gate of every gated file, by its output path.
 pub type Gates = BTreeMap<String, String>;
 
-/// The gates of the data files `files` holds that sit under a rule, by output
+/// The gates of those of `files` that sit under a rule, by output
 /// path: the same address the file is written at.
-pub fn data_file_gates<'a>(
+pub fn file_gates<'a>(
     files: impl IntoIterator<Item = &'a crate::types::content::FileInfo>,
-    policy: &moss_core::frontmatter::source_policy::SourcePolicy,
+    policy: &crate::build::scan::members::FilePolicy,
     dir_overrides: &HashMap<String, String>,
 ) -> Gates {
     use crate::build::scan::members::{file_access, FileAccess};
@@ -107,7 +107,7 @@ pub fn gated_address(path: &str) -> Option<&str> {
 pub fn gated_entries(files: &HashMap<String, String>, gates: &Gates) -> Result<BTreeMap<String, GatedEntry>, String> {
     files.keys().filter_map(|path| Some((path, gated_address(path)?))).map(|(path, address)| {
         let fallback = if files.contains_key(address) { Fallback::Projection } else { Fallback::Unauthorized };
-        let access = gates.get(path).cloned().ok_or_else(|| format!("{path} is members-only but no record says for whom, so it was not published"))?;
+        let access = gates.get(path).cloned().ok_or_else(|| format!("{address} is for members, but moss has no record of which ones, so nothing was published. Build the site again, then publish."))?;
         Ok((path.clone(), GatedEntry { access, fallback }))
     }).collect()
 }
@@ -158,7 +158,7 @@ mod tests {
     fn a_gate_names_a_list_for_its_file_and_a_file_without_one_is_refused() {
         let files = files(&["_gated/a/index.html", "_gated/b/index.html"]);
         let mut gates = Gates::from([("_gated/a/index.html".to_string(), "list:applicants".to_string())]);
-        assert!(gated_entries(&files, &gates).unwrap_err().contains("_gated/b/index.html"));
+        assert!(gated_entries(&files, &gates).unwrap_err().starts_with("b/index.html is for members"));
         gates.insert("_gated/b/index.html".to_string(), "subscribers".to_string());
         let gated = serde_json::to_value(gated_entries(&files, &gates).unwrap()).unwrap();
         assert_eq!(gated["_gated/a/index.html"]["access"], "list:applicants");

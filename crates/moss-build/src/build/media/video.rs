@@ -28,7 +28,7 @@ use crate::build::progress::{format_progress_message, spawn_media_child_job, Pip
 /// Merge transform entries into a source's record, preserving everything else
 /// already in it — scan metadata, and outputs written by an earlier step of the
 /// same conversion.
-fn mutate_transform_record(
+pub(crate) fn mutate_transform_record(
     transforms: &crate::build::cache::TransformCache,
     source_oid: &str,
     source_file: &Path,
@@ -48,70 +48,6 @@ fn record_transforms(
 ) {
     mutate_transform_record(transforms, source_oid, source_file, |record| {
         record.transforms.extend(entries);
-    });
-}
-
-/// Record a freshly produced HLS ladder, replacing whatever `video/hls/` keys
-/// the record already carries — a ladder's rungs are a SET, not entries that
-/// only ever accumulate.
-///
-/// `record_transforms`' plain merge is wrong here specifically: `cached_ladder`
-/// (hls.rs) infers a cached ladder's rung count by counting `video/hls/v*.m3u8`
-/// keys in the record, so when a ladder SHRINKS — a tighter per-file budget or
-/// a table edit dropping the top rung — a merge leaves the old top rung's
-/// `video/hls/v5.*` keys behind. `cached_ladder` then counts one rung too many,
-/// looks the extra one up under today's params, misses, and re-encodes the
-/// whole ladder on every subsequent build forever, not just once. Dropping
-/// every `video/hls/` key before inserting the fresh set is what keeps a
-/// shrunk ladder a cache hit.
-///
-/// `pub(crate)`, not private: `hls_tests.rs` exercises this against
-/// `hls::cached_ladder` directly to prove the shrink-stays-a-hit property,
-/// rather than through a full `produce_ladder` encode.
-pub(crate) fn record_ladder(
-    transforms: &crate::build::cache::TransformCache,
-    source_oid: &str,
-    source_file: &Path,
-    entries: impl IntoIterator<Item = (String, crate::build::cache::TransformEntry)>,
-) {
-    mutate_transform_record(transforms, source_oid, source_file, |record| {
-        record.transforms.retain(|k, _| !k.starts_with(crate::build::media::hls::HLS_TRANSFORM_PREFIX));
-        record.transforms.extend(entries);
-    });
-}
-
-/// Drop a source's `video/hls/` keys after `produce_ladder` returns `Ok(None)`
-/// — the rung count collapsed below 2 (a tighter per-file budget, a shorter
-/// `video_max_size_mb` from a deploy plugin, or a table edit), so no ladder is
-/// owed this build, but a record from an EARLIER build may still carry the
-/// old one's entries.
-///
-/// Left in place, those stale entries are wrong in two ways at once. The
-/// vacuum pass (`cache.rs`) treats every oid a surviving record names as
-/// reachable, so the stale blobs — including the very over-cap file
-/// `record_ladder`'s budget exists to stop shipping — are never collected.
-/// And `cached_ladder` (hls.rs) keeps counting the stale rungs on every later
-/// build, misses looking the extra one up under today's params, and pays a
-/// `probe_source` it would otherwise skip, forever — the same failure mode
-/// `record_ladder` fixes for a SHRUNK ladder, here for a ladder that
-/// disappeared entirely.
-///
-/// A no-op, with no record write, when the record has no `video/hls/` keys to
-/// clear: most sources never had a ladder, this runs on every build's
-/// `Ok(None)` arm, and a write nothing needs is still a write.
-fn clear_stale_ladder(
-    transforms: &crate::build::cache::TransformCache,
-    source_oid: &str,
-    source_file: &Path,
-) {
-    let Some(record) = transforms.get_with(source_oid, crate::build::cache::RecordMode::Request) else {
-        return;
-    };
-    if !record.transforms.keys().any(|k| k.starts_with(crate::build::media::hls::HLS_TRANSFORM_PREFIX)) {
-        return;
-    }
-    mutate_transform_record(transforms, source_oid, source_file, |record| {
-        record.transforms.retain(|k, _| !k.starts_with(crate::build::media::hls::HLS_TRANSFORM_PREFIX));
     });
 }
 
@@ -427,6 +363,79 @@ pub(crate) fn convert_single_video(
     cancel_flag: Option<&std::sync::atomic::AtomicBool>,
     progress_callback: Option<&dyn Fn(f64)>,
 ) -> VideoConversionOutcome {
+    // Two encodes share one progress bar, so each reports a slice of it, in
+    // the order they actually run: the MP4 first, then the ladder.
+    let mp4_progress = progress_callback.map(|cb| move |f: f64| cb(f * (1.0 - HLS_PROGRESS_SHARE)));
+    let hls_progress = progress_callback
+        .map(|cb| move |f: f64| cb((1.0 - HLS_PROGRESS_SHARE) + f * HLS_PROGRESS_SHARE));
+    let mut outcome = convert_mp4_and_thumbnail(
+        ffmpeg,
+        source_file,
+        source_oid,
+        relative_mp4,
+        relative_thumb,
+        temp_dir,
+        staging_dir,
+        objects,
+        transforms,
+        compression_config,
+        mp4_params,
+        thumb_params,
+        registry,
+        cancel_flag,
+        mp4_progress.as_ref().map(|f| f as &dyn Fn(f64)),
+    );
+    if outcome.error.is_some() {
+        return outcome;
+    }
+
+    // The adaptive ladder, beside the progressive MP4 rather than instead of
+    // it. It runs after the MP4 because what it owes depends on the bytes of
+    // the file the page serves. A failure here is not a failed conversion: the
+    // MP4 is still the page's video and the emitter simply has no ladder to
+    // offer.
+    let Ok(served) = fs::metadata(staging_dir.join(relative_mp4)) else {
+        return outcome;
+    };
+    let filename = Path::new(relative_mp4).file_stem().and_then(|s| s.to_str()).unwrap_or(relative_mp4);
+    match crate::build::media::hls::produce_and_record_ladder(
+        ffmpeg,
+        source_file,
+        source_oid,
+        served.len(),
+        &staging_dir.join(moss_core::asset_paths::to_hls_dir(relative_mp4)),
+        temp_dir,
+        transforms,
+        compression_config,
+        hls_progress.as_ref().map(|f| f as &dyn Fn(f64)),
+        registry,
+        cancel_flag,
+    ) {
+        Ok(entries) => outcome.hls_entries = entries,
+        Err(e) if e == "Cancelled" => return VideoConversionOutcome::failed(e),
+        Err(e) => log::info!("HLS ladder failed for {} (MP4 still served): {}", filename, e),
+    }
+    outcome
+}
+
+fn convert_mp4_and_thumbnail(
+    ffmpeg: &crate::build::media::ffmpeg::FFmpegManager,
+    source_file: &Path,
+    source_oid: &str,
+    relative_mp4: &str,
+    relative_thumb: &str,
+    temp_dir: &Path,
+    staging_dir: &Path,
+    objects: &crate::build::cache::ObjectStore,
+    transforms: &crate::build::cache::TransformCache,
+    compression_config: &crate::build::media::ffmpeg::VideoCompressionConfig,
+    mp4_params: &serde_json::Value,
+    thumb_params: &serde_json::Value,
+    // GUI-specific, None for headless:
+    registry: Option<&crate::types::runtime::ChildProcessRegistry>,
+    cancel_flag: Option<&std::sync::atomic::AtomicBool>,
+    progress_callback: Option<&dyn Fn(f64)>,
+) -> VideoConversionOutcome {
     use crate::build::cache::{Fit, TransformEntry};
 
     let filename = Path::new(relative_mp4)
@@ -436,64 +445,6 @@ pub(crate) fn convert_single_video(
 
     let output_mp4 = staging_dir.join(relative_mp4);
     let output_thumb = staging_dir.join(relative_thumb);
-
-    // Two encodes share one progress bar, so each reports a slice of it, in
-    // the order they actually run: the ladder first, then the MP4.
-    let hls_progress = progress_callback.map(|cb| move |f: f64| cb(f * HLS_PROGRESS_SHARE));
-    let mp4_progress = progress_callback
-        .map(|cb| move |f: f64| cb(HLS_PROGRESS_SHARE + f * (1.0 - HLS_PROGRESS_SHARE)));
-
-    // The adaptive ladder, beside the progressive MP4 rather than instead of
-    // it, and BEFORE the MP4's own cache check: `produce_ladder` caches itself,
-    // and a video whose MP4 is a cache hit still needs its ladder linked into
-    // staging. A failure here is not a failed conversion — the MP4 is still the
-    // page's video and the emitter simply has no ladder to offer.
-    //
-    // (bare member filename, CAS oid) for every ladder file `produce_ladder`
-    // just linked — same census `entries` carries, minus the `video/hls/`
-    // transform-cache prefix, so it lines up with `asset_paths::hls_members`'
-    // own naming for the caller that builds `Delivery`s from it.
-    let mut hls_entries: Vec<(String, String)> = Vec::new();
-    match crate::build::media::hls::produce_ladder(
-        ffmpeg,
-        source_file,
-        source_oid,
-        &staging_dir.join(moss_core::asset_paths::to_hls_dir(relative_mp4)),
-        temp_dir,
-        transforms,
-        compression_config,
-        hls_progress.as_ref().map(|f| f as &dyn Fn(f64)),
-        registry,
-        cancel_flag,
-    ) {
-        Ok(Some(entries)) => {
-            hls_entries = entries
-                .iter()
-                .filter_map(|(name, entry)| {
-                    name.strip_prefix(crate::build::media::hls::HLS_TRANSFORM_PREFIX)
-                        .map(|bare| (bare.to_string(), entry.oid.clone()))
-                })
-                .collect();
-            // Recorded here rather than with the MP4's own outputs: four
-            // early returns sit between this point and that write, and a
-            // ladder that reached the object store without reaching the record
-            // is a ladder's blobs re-encoded on every build. `record_ladder`,
-            // not `record_transforms`: see its own doc for why a plain merge
-            // would strand a shrunk ladder's dropped rung keys.
-            record_ladder(transforms, source_oid, source_file, entries);
-        }
-        Ok(None) => {
-            log::debug!("No HLS ladder for {}: source fills one rung", filename);
-            // A record from an earlier build may still carry a ladder this
-            // one no longer owes — see `clear_stale_ladder`'s own doc for
-            // what leaving it behind costs.
-            clear_stale_ladder(transforms, source_oid, source_file);
-        }
-        Err(ref e) if e == "Cancelled" => {
-            return VideoConversionOutcome::failed("Cancelled".to_string());
-        }
-        Err(e) => log::info!("HLS ladder failed for {} (MP4 still served): {}", filename, e),
-    }
 
     // Step 1: Check transform cache for both MP4 and thumbnail
     let record = transforms.get_with(source_oid, crate::build::cache::RecordMode::Request);
@@ -575,7 +526,7 @@ pub(crate) fn convert_single_video(
                 // whose link failed ships nothing at this URL, so no oid
                 // should claim to back it either.
                 thumb_oid: thumb_linked.then(|| thumb_oid.clone()),
-                hls_entries,
+                hls_entries: Vec::new(),
                 hero_poster_oid,
             };
         }
@@ -619,7 +570,7 @@ pub(crate) fn convert_single_video(
                 thumb_linked,
                 mp4_oid: Some(mp4_oid.clone()),
                 thumb_oid: if thumb_linked { thumb_oid_result } else { None },
-                hls_entries,
+                hls_entries: Vec::new(),
                 hero_poster_oid,
             };
         }
@@ -655,7 +606,7 @@ pub(crate) fn convert_single_video(
         source_file,
         &temp_mp4,
         compression_config,
-        mp4_progress.as_ref().map(|f| f as &dyn Fn(f64)),
+        progress_callback,
         registry,
         cancel_flag,
     );
@@ -732,7 +683,7 @@ pub(crate) fn convert_single_video(
         // As above: a stored-but-unlinked thumbnail has no bytes at the URL
         // `thumb_linked` says nothing shipped for, so it gets no oid.
         thumb_oid: if thumb_linked { thumb_oid_result } else { None },
-        hls_entries,
+        hls_entries: Vec::new(),
         hero_poster_oid,
     }
 }
@@ -2344,6 +2295,7 @@ pub(crate) mod tests {
         assert!(!objects.blob_path(&oid).exists(), "the original syncs itself; the synced store gets no copy");
     }
     use super::*;
+    use crate::build::media::hls::clear_stale_ladder;
 
     // ===========================================
     // hls_deliveries: the Delivery census for one item's ladder
@@ -4267,9 +4219,10 @@ pub(crate) mod tests {
         .unwrap();
         // No worker was ever registered, so the fallback (unsplit) path
         // applies: this must resolve once the encode actually finishes, not
-        // hang — a bounded timeout distinguishes "waited correctly" from "wedged".
+        // hang. The limit only tells a wedge from a wait, so it is far longer than
+        // a loaded machine needs.
         let sealed = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(60),
             test_utils::drain_into_sealed(rx, SiteHashes::default()),
         )
         .await

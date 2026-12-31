@@ -96,7 +96,7 @@ pub fn refuse_synced_roots(roots: &AppRoots, moss_home: Option<&Path>) -> Result
     let machine = app_data_local_dir_early();
     let paths = roots.all().into_iter().chain(machine.as_deref()).chain(moss_home);
     for path in paths {
-        if crate::build::cloud_provider::detect_from_path(path).is_some() {
+        if crate::build::cloud_readiness::provider::detect_from_path(path).is_some() {
             return Err(format!(
                 "moss keeps this computer's own state in {}, which is inside a synced folder. Move it out of the synced folder.",
                 path.display()

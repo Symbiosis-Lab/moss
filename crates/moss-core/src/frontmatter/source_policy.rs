@@ -150,7 +150,8 @@ impl SourcePolicy {
     }
 }
 
-fn composed(path: &str) -> String {
+/// `path` in the one Unicode form paths are compared in.
+pub fn composed(path: &str) -> String {
     unicode_normalization::UnicodeNormalization::nfc(path).collect()
 }
 

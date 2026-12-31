@@ -86,7 +86,7 @@ fn package_sources() -> Vec<(String, &'static str)> {
 /// Two things this must keep doing, both learned the hard way:
 ///
 /// - **Enumerate the references, never list them.** A hardcoded list silently
-///   dropped `example.md` (the canonical folder shape to copy) and
+///   dropped the first-site example (the folder shape to copy) and
 ///   `debugging.md`, so the one agent that gets *only* this file got the
 ///   smallest version of the guidance.
 /// - **Say that a `moss guide <topic>` cross-reference is already here.** The
@@ -161,16 +161,16 @@ pub(in crate::cli) fn guide_topics() -> Vec<(String, &'static str)> {
     out
 }
 
-/// The line `moss guide --list` prints for each topic: when to read it. The
-/// tests in this module and in `moss-cli` hold it to the reference files, in
-/// both directions.
+/// The line `moss guide --list` prints for each topic: when to read it. Tests
+/// here and in `moss-cli` hold it to the reference files, in both directions.
 const TOPIC_SUMMARIES: &[(&str, &str)] = &[
     ("authoring", "read to style or write pages: styling rungs, dark mode, hero, gallery, lists"),
+    ("build", "read to build, serve and check a site, save a version, and see which paths you may write"),
     ("comments", "read to review, hide or unhide a site's comments before publishing"),
     ("debugging", "read when a build, plugin or shortcode misbehaves: logs, build diffs, preview checks"),
     ("design", "read to redesign a site or decide its look: references, research, 2-3 versions, pictures, review"),
     ("editing", "read to edit in a browser, from another device, or with moss on a server behind a proxy"),
-    ("example", "read when starting a new site: the canonical folder shape and file contents to copy"),
+    ("first-site", "read when starting in a folder: which case it is, what to ask, the files to copy"),
     ("import-and-redesign", "read when the site to redesign is not in moss yet: import, measure, prototype, hand over"),
     ("importing", "read to convert an existing website or a folder of files into a moss project"),
     ("plugins", "read to build a plugin: deploy, syndicate, comments, anything needing a network or API"),
@@ -184,7 +184,7 @@ pub fn topic_summary(topic: &str) -> Option<&'static str> {
 /// The `(name, line)` pairs `moss guide --list` prints: the overview first,
 /// then each topic.
 pub fn topic_listing() -> Vec<(String, &'static str)> {
-    let overview = "start here: names the topic for each task, then the rules every task shares";
+    let overview = "start here: names the section to read for each request, then the rules every task shares";
     let mut out = vec![("(no topic)".to_string(), overview)];
     out.extend(topics().into_iter().map(|t| {
         let line = topic_summary(&t).unwrap_or("");
@@ -271,6 +271,14 @@ pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSect
     (opening, sections)
 }
 
+/// A heading name without its leading list number: "4. Fallback taste" is also
+/// asked for as "Fallback taste".
+pub(in crate::cli) fn unnumbered(name: &str) -> &str {
+    name.split_once(". ")
+        .filter(|(number, _)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(name, |(_, rest)| rest)
+}
+
 /// What moss writes to disk: a pointer at the binary, not a copy of the prose.
 ///
 /// The prose ships inside the binary and is printed by `moss guide`. A file on
@@ -282,11 +290,8 @@ pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSect
 /// a file moss declines to refresh is frozen for good and says so to nobody.
 ///
 /// So the copy is gone and what remains names its source. The cost is real and
-/// deliberate: on a machine where the interpolated path no longer resolves,
-/// this file teaches nothing, where a stale copy would still have taught
-/// something mostly-right. [`super::sync::cli_binding`] is what keeps that
-/// narrow — it prints the absolute path of the binary that wrote the file, and
-/// tells the reader what to try when the path has moved.
+/// deliberate: on a machine without moss this file teaches nothing but where
+/// to get it ([`NO_BINARY`]).
 pub fn render_pointer() -> String {
     let mut out = String::from(
         "# Working in moss\n\n\
@@ -312,42 +317,16 @@ pub fn render_pointer() -> String {
     out
 }
 
-/// What to do when the interpolated path does not resolve.
+/// What to do on a computer without moss.
 ///
-/// The cost of pointing rather than copying: this folder can be opened on a
-/// machine where moss is not installed — synced from another Mac, cloned from a
-/// repo, handed to a collaborator — and then every command above fails. A copy
-/// would still have taught something. So the file has to close its own loop and
-/// say where moss comes from, or the reader is stuck with a path and no way to
-/// act on it.
-///
-/// The link below deliberately names the repository this crate lives in
-/// today, set ahead of the rename that made it official so it needed no
-/// follow-up update once the rename landed.
+/// The cost of pointing rather than copying: this folder can be opened where
+/// moss is not installed (synced from another computer, cloned from a repo,
+/// handed to a collaborator), and then every command above fails. So the file
+/// has to say where moss comes from.
 const NO_BINARY: &str = "\
-## If that path does not resolve
+## If you cannot find moss
 
-moss is not installed on this machine, or has moved. Both commands above live in
-the moss binary, so install it and re-run them:
-
-- **Download:** <https://github.com/Symbiosis-Lab/moss/releases/latest>
-  — the macOS `.dmg`. Open it and drag moss to Applications.
-- **The CLI is the same binary**, inside the app bundle. After installing:
-
-  ```
-  /Applications/moss.app/Contents/MacOS/moss guide
-  ```
-
-  There is no separate CLI package and no `npm`/`brew` install. moss is usually
-  not on `PATH` — use the absolute path above, or the one at the top of this
-  file if it still exists.
-- **Nothing else is needed to read a site.** `guide` and `describe` answer from
-  the binary alone — no account, no network, no config. `build` needs no account
-  or config either, but it is not strictly offline: a page with a link-preview
-  card fetches that link's metadata (cached, so it is a once-per-link cost), and
-  converting a video can pull down an encoder. Offline, the build still finishes
-  — you pay a timeout and get a card without its title, or a video left
-  unconverted.
+It is probably not installed on this computer. Follow https://mosspub.com/start.md to install it.
 
 Until then, this folder is still plain markdown: the `.md` files are the
 content and `.moss/` is moss's own state. Nothing here requires moss to *read*.
@@ -389,7 +368,7 @@ pub(crate) fn render_reference_stub(topic: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::cli) mod tests {
     use super::*;
 
     fn all_skill_text() -> String {
@@ -404,6 +383,157 @@ mod tests {
         }
         walk(&SKILL_DIR, &mut out);
         out
+    }
+
+    const SECTION_WORD_LIMIT: usize = 1_500;
+
+    /// Sections over the limit today, with their word counts. A count only goes
+    /// down: cutting text means writing the new number here, and a section that
+    /// reaches the limit leaves the list.
+    const OVERSIZE: &[(&str, &str, usize)] = &[
+        ("authoring", "Style by what the content is, before adding a class", 2011),
+        ("authoring", "Rung 4 in detail", 1790),
+        ("authoring", "Declared fields", 3252),
+        ("authoring", "Country maps", 1532),
+        ("importing", "From a URL — moss import", 3086),
+    ];
+
+    /// The entry (as "") and every reference topic.
+    fn guide_docs() -> Vec<(String, &'static str)> {
+        let mut docs = vec![(String::new(), guide_entry())];
+        docs.extend(guide_topics());
+        docs
+    }
+
+    /// `(topic, heading)` for each `moss guide` command the text writes. Either
+    /// side may be absent: `moss guide <topic>` names no heading.
+    pub(in crate::cli) fn named_sections(text: &str) -> Vec<(Option<&str>, Option<&str>)> {
+        let quoted = |s: &'_ str| -> Option<usize> { s.strip_prefix('"')?.find('"') };
+        text.split("moss guide")
+            .skip(1)
+            .filter_map(|rest| {
+                let line = rest.lines().next().unwrap_or("");
+                let (args, after) = match line.split_once('`') {
+                    Some((args, after)) => (args.trim(), Some(after)),
+                    None => (line.trim(), None),
+                };
+                let (topic, tail) = if args.starts_with('"') {
+                    (None, args)
+                } else {
+                    let (word, tail) = args.split_once(' ').unwrap_or((args, ""));
+                    (Some(word).filter(|word| !word.is_empty()), tail.trim())
+                };
+                // Flags and `<placeholders>` name nothing, nor does prose
+                // that carries on after an unquoted `moss guide`.
+                if topic.is_some_and(|t| !t.starts_with(|c: char| c.is_ascii_lowercase())) {
+                    return None;
+                }
+                let after = after.map(|a| a.trim_start_matches([',', ' ']));
+                let heading = if let Some(end) = quoted(tail) {
+                    tail.get(1..=end)
+                } else if after.is_some() && !tail.is_empty() && !tail.starts_with(['-', '<']) {
+                    Some(tail)
+                } else {
+                    after.and_then(|a| a.get(1..=quoted(a)?))
+                };
+                Some((topic, heading.filter(|heading| !heading.starts_with('<'))))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_section_outgrows_its_limit() {
+        let mut found = Vec::new();
+        for (topic, text) in guide_docs() {
+            for section in guide_sections(text).1 {
+                let words = section.text.split_whitespace().count();
+                if words > SECTION_WORD_LIMIT {
+                    found.push((topic.clone(), section.name, words));
+                }
+            }
+        }
+        let found: Vec<_> = found.iter().map(|(t, n, w)| (t.as_str(), n.as_str(), *w)).collect();
+        assert_eq!(found, OVERSIZE, "sections over {SECTION_WORD_LIMIT} words (left) and the listed set (right) differ");
+    }
+
+    #[test]
+    fn no_heading_stands_in_two_places() {
+        let mut seen = std::collections::BTreeMap::new();
+        for (topic, text) in guide_docs() {
+            for section in guide_sections(text).1 {
+                let key = unnumbered(&section.name).to_lowercase();
+                if let Some(other) = seen.insert(key, topic.clone()) {
+                    panic!("heading {:?} is in both {other:?} and {topic:?}", section.name);
+                }
+            }
+        }
+    }
+
+    /// The sections a [`named_sections`] pair opens, in one topic or in all.
+    fn opened<'a>(docs: &[(String, &'a str)], topic: Option<&str>, heading: &str) -> Vec<GuideSection<'a>> {
+        let key = unnumbered(heading).to_lowercase();
+        docs.iter()
+            .filter(|(name, _)| topic.is_none_or(|topic| name == topic))
+            .flat_map(|(_, text)| guide_sections(text).1)
+            .filter(|section| unnumbered(&section.name).to_lowercase() == key)
+            .collect()
+    }
+
+    #[test]
+    fn every_named_section_exists() {
+        let docs = guide_docs();
+        let mut missing = Vec::new();
+        for (file, text) in &docs {
+            for (topic, heading) in named_sections(text) {
+                let found = match heading {
+                    Some(heading) => !opened(&docs, topic, heading).is_empty(),
+                    None => topic.is_none_or(|topic| docs.iter().any(|(name, _)| name == topic)),
+                };
+                if !found {
+                    missing.push(format!("{file:?} names topic {topic:?}, heading {heading:?}"));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no such guide section:\n{}", missing.join("\n"));
+    }
+
+    /// An agent's tool cuts a long answer short at about 4 KB, and an agent
+    /// that meets a cut answer runs the same command again.
+    const ONE_READ_BYTES: usize = 3_900;
+
+    #[test]
+    fn the_entry_and_every_section_it_names_fit_one_read() {
+        let docs = guide_docs();
+        let entry = guide_entry();
+        let mut long = Vec::new();
+        if entry.len() > ONE_READ_BYTES {
+            long.push(format!("the entry: {} bytes", entry.len()));
+        }
+        for (topic, heading) in named_sections(entry) {
+            let Some(heading) = heading else { continue };
+            for section in opened(&docs, topic, heading) {
+                if section.text.len() > ONE_READ_BYTES {
+                    long.push(format!("{heading:?}: {} bytes", section.text.len()));
+                }
+            }
+        }
+        long.dedup();
+        assert!(long.is_empty(), "over {ONE_READ_BYTES} bytes, split at a heading:\n{}", long.join("\n"));
+    }
+
+    #[test]
+    fn a_guide_command_is_read_in_each_form_the_text_uses() {
+        let text = "`moss guide authoring \"Events\"` `moss guide \"Events\"`\n`moss guide authoring`, \"Events\"\n`moss guide authoring Events` `moss guide authoring` `moss guide --find <word>`";
+        assert_eq!(
+            named_sections(text),
+            [
+                (Some("authoring"), Some("Events")),
+                (None, Some("Events")),
+                (Some("authoring"), Some("Events")),
+                (Some("authoring"), Some("Events")),
+                (Some("authoring"), None),
+            ]
+        );
     }
 
     #[test]
@@ -447,12 +577,8 @@ mod tests {
     fn the_pointer_says_where_to_get_moss() {
         let p = render_pointer();
         assert!(
-            p.contains("moss/releases/latest"),
-            "the pointer never says where to download moss"
-        );
-        assert!(
-            p.contains("/Applications/moss.app/Contents/MacOS/moss"),
-            "the pointer never says where the CLI lives once installed"
+            p.contains("https://mosspub.com/start.md"),
+            "the pointer never says how to get moss"
         );
     }
 
@@ -643,7 +769,7 @@ More prose, still no tokens.\n";
         assert!(mdc.contains(skill_description()), "the discovery trigger is missing");
         assert!(mdc.contains("moss guide"), "Cursor is told nothing it can run");
         assert!(
-            mdc.contains("moss/releases/latest"),
+            mdc.contains("https://mosspub.com/start.md"),
             "Cursor's copy must close its own loop too"
         );
         // SKILL.md's own YAML must not appear a second time inside the body —

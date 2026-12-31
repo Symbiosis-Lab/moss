@@ -490,6 +490,13 @@ pub fn wrap_in_figure(
     wrap_in_figure_full(inner_html, caption, width, None, empty_classes, &empty_attrs)
 }
 
+/// The attribute that marks one picture of a light/dark pair, `light` or
+/// `dark`. A hero's `dark=` and a picture's `dark:` word both write it, and
+/// one rule in the stylesheet hides the picture the theme does not show.
+pub fn theme_variant_attr(variant: &str) -> String {
+    format!(r#"data-hero-variant="{variant}""#)
+}
+
 /// Canonical `<figure>`-wrapping function consumed by both `synthesize_image_html`
 /// for `MarkdownStandalone` and the 3-arg compatibility shim `wrap_in_figure`.
 ///

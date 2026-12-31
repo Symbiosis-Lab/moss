@@ -68,6 +68,9 @@ struct SignIn {
 pub struct SignIns {
     listening: Arc<Mutex<HashMap<String, SignIn>>>,
     verdicts: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    /// Plugins whose waiting login [`SignIns::end_wait`] ended, until that
+    /// login's hook returns.
+    replaced: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 fn locked<T>(map: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -203,8 +206,14 @@ impl SignIns {
         let waiting = map.get(plugin).is_some_and(|s| s.reply.is_none());
         if waiting {
             map.remove(plugin);
+            locked(&self.replaced).insert(plugin.to_string());
         }
         waiting
+    }
+
+    /// Whether `plugin`'s login that just returned was ended by [`Self::end_wait`].
+    pub fn take_replaced(&self, plugin: &str) -> bool {
+        locked(&self.replaced).remove(plugin)
     }
 
     /// Tell the return page how `plugin`'s login ended, once its hook has returned.

@@ -112,6 +112,15 @@ fn nfc_and_nfd_forms_match_each_other() {
     assert_eq!(rank(&t2, &ctx(Wikilink, nfd, "")).len(), 1);
 }
 
+#[test]
+fn a_capital_that_joins_its_mark_only_in_lower_case_is_found() {
+    for file in ["H\u{331}okmah.md", "\u{1e96}okmah.md"] {
+        for typed in ["H\u{331}ok", "\u{1e96}ok"] {
+            assert_eq!(rank(&[page(file)], &ctx(Wikilink, typed, "")).len(), 1, "{typed} for {file}");
+        }
+    }
+}
+
 // ── Language-tree + tree-proximity ranking (uses from_rel) ───────────
 
 #[test]

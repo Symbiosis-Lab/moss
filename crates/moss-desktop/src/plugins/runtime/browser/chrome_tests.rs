@@ -150,3 +150,17 @@ fn stale_native_reads_cannot_replace_a_commit_or_new_instance() {
     assert!(!identity.refresh_same_document(token, Some("https://a.test/stale")));
     assert!(!identity.commit(1, "https://old.test/"));
 }
+
+#[test]
+fn a_page_that_routes_by_hash_while_loading_is_still_the_committed_document() {
+    let mut identity = Identity::new();
+    identity.instance = 1;
+    identity.reset(true);
+    identity.commit(1, "https://a.test/ghost/");
+    // Ghost's admin sets #/signin before its load event, and the engine reports that address.
+    assert!(identity.is_current(1, "https://a.test/ghost/#/signin"));
+    for other in ["https://a.test/other/#/signin", "https://b.test/ghost/", "https://a.test/ghost/?next=1"] {
+        assert!(!identity.is_current(1, other), "{other}");
+    }
+    assert!(!identity.is_current(2, "https://a.test/ghost/"));
+}

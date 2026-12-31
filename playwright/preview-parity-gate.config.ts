@@ -23,12 +23,13 @@
  */
 import './localhost-no-proxy';
 import { buildScratchSite, scratchSiteDir } from '../tests/e2e/helpers/scratch-site';
-import { PREVIEW_PARITY_GATE } from '../tests/e2e/helpers/gate-sites';
+import { PREVIEW_PARITY_GATE, PREVIEW_POSTER_CARDS } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
 const serveDir = buildScratchSite(PREVIEW_PARITY_GATE);
 const srcDir = scratchSiteDir(PREVIEW_PARITY_GATE.name);
+const postersDir = buildScratchSite(PREVIEW_POSTER_CARDS);
 
 export default defineGateConfig({
   gate: 'preview-parity-gate',
@@ -40,5 +41,7 @@ export default defineGateConfig({
   webServer: [
     { serveDir, port: gatePort('preview-parity-gate:static') },
     { srcDir, port: gatePort('preview-parity-gate:preview') },
+    { serveDir: postersDir, port: gatePort('preview-parity-gate:posters-static') },
+    { srcDir: scratchSiteDir(PREVIEW_POSTER_CARDS.name), port: gatePort('preview-parity-gate:posters-preview') },
   ],
 });

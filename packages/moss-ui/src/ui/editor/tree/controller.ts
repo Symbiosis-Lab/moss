@@ -107,9 +107,10 @@ import type { FileEventsCoordinator } from '../editor-file-events';
 import { EditGate, EDIT_PHANTOM_GRACE_MS, EDIT_WATCHDOG_MS } from './edit-gate';
 import { TreeEditSession, type RenameVia } from './edit-session';
 import type { RenameToastSummary } from './rename-toast';
-import { rowAt, isChevron, isTextEntry, type TreeRow, TreeRender } from './render';
+import { rowAt, isChevron, type TreeRow, TreeRender } from './render';
 import { FileSelection, type SelectionSnapshot } from './selection';
 import { keyToAction, resolveClickAction, computeNextFocusIndex, matchTypeAhead, TypeAhead, type ClickAction } from './keyboard';
+import { guardNativeEditCommands, isTextEntry, ownsEditCommands } from '../../utils/native-edit-commands';
 import {
   buildActivePath, deepestFolderIndex, PreflightEvidence,
   initialView, collapseAll, setFolder, openFolders, anchorAt, withAnchor, parkAt, type TreeView,
@@ -839,6 +840,7 @@ export class FileTree {
     // Keyboard navigation: single document-level listener, filtered by
     // tree focus (see handleKey). AbortSignal tears it down at unmount.
     document.addEventListener('keydown', this.handleKey, { signal });
+    guardNativeEditCommands(container, signal);
 
     // Mirror registry.activeEntryId to selection.focus. When other code
     // calls registry.setActive (loadFile, file-changed handler, future
@@ -1219,13 +1221,7 @@ export class FileTree {
 
       case 'selectAll': {
         event.preventDefault();
-        const allNavIds = this.visibleEntryIds();
-        if (allNavIds.length === 0) return;
-        // Select all via setSingle + setRange from first to last
-        this.mutateSelection(sel => {
-          sel.setSingle(allNavIds[0]);
-          sel.setRange(allNavIds[allNavIds.length - 1], allNavIds);
-        });
+        this.selectVisibleRows();
         break;
       }
 
@@ -1323,6 +1319,22 @@ export class FileTree {
       }
     }
   };
+
+  private selectVisibleRows(): void {
+    const ids = this.visibleEntryIds();
+    if (ids.length === 0) return;
+    this.mutateSelection(sel => {
+      sel.setSingle(ids[0]);
+      sel.setRange(ids[ids.length - 1], ids);
+    });
+  }
+
+  /** Edit ▸ Select All. False, doing nothing, when the tree does not have the focus. */
+  public selectAllRows(): boolean {
+    if (!ownsEditCommands(this.container)) return false;
+    this.selectVisibleRows();
+    return true;
+  }
 
   /** Expand: → on collapsed folder expands it; → on expanded folder goes to first child; → on file = ↓. */
   private handleKeyExpand(): void {

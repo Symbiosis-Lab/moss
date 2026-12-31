@@ -21,7 +21,7 @@ cover: false
 > 一段引用
 ```
 
-按兩下一個詞，再按**粗體**：星號就出現在它兩邊。[▶](#scene=format-text)
+按兩下一個詞，再按**粗體**：星號就出現在它兩邊。
 
 空一行，就是新的一段。其他符號見 [Markdown 指南](https://www.markdownguide.org/basic-syntax/)（英文）。
 
@@ -30,7 +30,7 @@ cover: false
 - `[[某個頁面]]` 按名稱連結一個頁面，`![[photo.jpg]]` 顯示一個檔案（[[連結與嵌入]]）。要重用另一頁的文字，見[[嵌入與重用]]。
 - `:::` 是網格、相簿等區塊的開頭和結尾（[[頁面區塊]]）。
 - 在空行按 **+**，清單裡有**代碼塊**和**公式塊**；**行內公式**把公式放進句子裡。標上 `mermaid` 的代碼塊會變成圖表。
-- 檔案最上面的幾行是[[頁面屬性]]。
+- 檔案最上面的幾行是[[編輯器#標題和設定|頁面屬性]]。
 
 ## 註腳
 
@@ -42,6 +42,10 @@ cover: false
 
 ## 用 Obsidian 寫作
 
-見[[其他編輯器#用 Obsidian 寫作|怎麼用 Obsidian 寫作]]。
+在青苔和 Obsidian 裡開啟同一個資料夾。儲存筆記時，預覽就會更新。只想發佈部分筆記，可以在青苔裡開啟它們所在的子資料夾。
 
-詳見[[Writing syntax|寫作語法]]（英文）
+<!-- row:obsidian -->
+<ul class="providers">
+<li data-state="building"><img src="/assets/providers/obsidian.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">青苔 Obsidian 插件</a><span class="state">開發中</span></li>
+</ul>
+<!-- /row -->

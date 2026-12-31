@@ -147,7 +147,9 @@ export function buildScratchSite(spec: ScratchSiteSpec): string {
     const home = `${siteDir}.home`;
     fs.rmSync(home, { recursive: true, force: true });
     linkAssetCache(home);
-    const build = spawnSync(MOSS_BIN, ["build", siteDir, "--no-plugins", "--json"], {
+    // Only a fixture that carries its own plugin runs any.
+    const carriesPlugin = Object.keys(spec.files).some((f) => f.startsWith(".moss/plugins/"));
+    const build = spawnSync(MOSS_BIN, ["build", siteDir, carriesPlugin ? "--allow-plugins" : "--no-plugins", "--json"], {
       cwd: siteDir,
       encoding: "utf8",
       timeout: 120_000,

@@ -1,10 +1,10 @@
-// The landing's sign-up is moss's own subscribe form. This walks every state a
+// The landing's two sign-ups are moss's own subscribe form. This walks every state a
 // reader can reach and checks what each looks like, not only what it says:
 // idle, loading (spinner shown, label hidden, button width held), success
 // (the button becomes a circle with a check, the message
 // takes the field's row), error (server refusal and a failed connection, which
 // is how a refusal without CORS headers reaches the page), and the host's bot
-// check (passed, failed and closed). Every request is mocked; no subscriber is
+// check (passed, failed and closed; and begun early, when the field takes focus). Every request is mocked; no subscriber is
 // created. In Chromium and WebKit, with reduced motion, plus one pass with
 // motion on, where the spinner must actually turn.
 //   node scripts/check-landing-subscription.mjs [url-or-build-dir] [--shots <dir>]
@@ -23,22 +23,28 @@ if (shotsAt) await mkdir(shotsAt, { recursive: true });
 const ENDPOINT = 'https://api.mosspub.com/api/sites/landing/subscribe';
 const CAPTCHA = 'https://api.mosspub.com/captcha/';
 const EMAIL = 'verification@example.invalid';
-const fail = (message) => { throw new Error(message); };
+// The page offers one form under its title and one at the close, each on its own ground.
+const PLACES = [
+  { name: 'opening', form: '#beta-form', email: '#beta-email', around: '.opening-signup', track: 'subscribe-submit', ground: 'rgb(250, 248, 245)', button: 'rgb(44, 40, 37)', subscribed: 'rgb(93, 88, 83)', statusFont: '15px' },
+  { name: 'closing', form: '#closing-form', email: '#closing-email', around: '#beta', track: 'subscribe-submit-end', ground: 'rgb(16, 17, 16)', button: 'rgb(255, 255, 255)', subscribed: 'rgba(255, 255, 255, 0.75)', statusFont: '13px' },
+];
+let place;
+const fail = (message) => { throw new Error(place ? `${place.name} form: ${message}` : message); };
 // The landing as it was before its form became moss's (the last commit with closing.js's own submit).
 const OLD_HTML = execFileSync('git', ['show', '3211bf2c8:site/index.html'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
 
 // The messages come from moss's own copy table; read it rather than restate it.
 const copySource = await readFile(new URL('../crates/moss-build/src/js-src/site/subscribe/i18n.ts', import.meta.url), 'utf8');
-const COPY = Object.fromEntries(['en', 'zh-hans', 'zh-hant'].map((lang) => {
-  const block = copySource.slice(copySource.indexOf(lang === 'en' ? '  en: {' : `  '${lang}': {`)).split('\n  },')[0];
+const COPY = Object.fromEntries(['en', 'de', 'zh-hans', 'zh-hant'].map((lang) => {
+  const block = copySource.slice(copySource.indexOf(lang.includes('-') ? `  '${lang}': {` : `  ${lang}: {`)).split('\n  },')[0];
   const field = (name) => block.match(new RegExp(`${name}: (['"])(.*?)\\1,`))?.[2];
-  return [lang, { 'check-email': field('checkEmail'), error: field('error') }];
+  return [lang, { 'check-email': field('checkEmail'), error: field('error'), confirm: field('confirm'), subscribed: field('subscribed') }];
 }));
 
 /** One page with the network mocked; `next` sets how the next subscribe request is answered. */
 async function openForm(browser, locale, { reducedMotion = 'reduce', width = 1280, colorScheme = 'dark' } = {}) {
   const page = await browser.newPage({ reducedMotion, colorScheme, viewport: { width, height: width < 600 ? 844 : 900 } });
-  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false };
+  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false, early: [], earlySays: [], earlyMs: 0, strict: false, cleared: false };
   await page.route('https://api.mosspub.com/**', async (route) => {
     const url = new URL(route.request().url());
     if (/\/beacon$/.test(url.pathname)) {
@@ -51,29 +57,42 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
       mock.reports.push(route.request().postData() || '');
       return route.fulfill({ status: 204 });
     }
+    // The check begun early: says what a test asks for, and a pass clears the visitor's next send.
+    if (url.pathname === '/captcha/watch/') {
+      mock.early.push(url.search);
+      const says = JSON.stringify(mock.earlySays);
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><script>setTimeout(async () => { for (const s of ${says}) { if (s === 'passed') await fetch('./verify', { method: 'POST' }); parent.postMessage({ moss_captcha: s }, '*'); } }, ${mock.earlyMs})</script>` });
+    }
+    if (url.pathname === '/captcha/watch/verify') {
+      mock.cleared = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"is_pass":true}' });
+    }
     if (url.pathname === '/captcha/') {
+      mock.cleared = true;
       mock.checks.push(url.search);
       const report = `<script>parent.postMessage({moss_captcha:"${mock.holdCaptcha ? 'interactive' : mock.verdict}"},"*")</script>`;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><body style="margin:0;font:14px system-ui">Verifying…${report}</body>` });
     }
+    if (url.pathname.endsWith('/subscribe/confirm')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"subscribed":true}' });
     mock.calls.push({ url: route.request().url(), body: JSON.parse(route.request().postData() || '{}') });
-    if (mock.challenge) {
+    if (mock.challenge || (mock.strict && !mock.cleared)) {
       mock.challenge = false;
       return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ need_captcha: true, captcha_url: CAPTCHA }) });
     }
+    mock.cleared = false;
     if (mock.held) await mock.held;
     if (mock.answer === 'offline') return route.abort('failed');
     return route.fulfill({ status: mock.answer.status, contentType: 'application/json', body: JSON.stringify(mock.answer.body) });
   });
   await page.goto(new URL(locale, baseURL).href);
-  await page.evaluate(() => window.mossLanding?.openSignup());
-  await page.waitForFunction(() => { const e = document.querySelector('#beta-email'); return !!e && !e.closest('[inert]'); }, null, { timeout: 20000 });
+  if (place.name === 'closing') await page.evaluate(() => window.mossLanding?.openSignup());
+  await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.signupWired === 'true'; }, place.email, { timeout: 20000 });
   return { page, mock };
 }
 
 /** What the form shows now, read from the computed style the reader sees. */
-const look = (page) => page.evaluate(() => {
-  const form = document.querySelector('#beta-form');
+const look = (page) => page.evaluate((selector) => {
+  const form = document.querySelector(selector);
   const q = (s) => form.querySelector(s);
   const style = (el, pseudo) => getComputedStyle(el, pseudo);
   const button = q('.moss-btn');
@@ -100,21 +119,21 @@ const look = (page) => page.evaluate(() => {
     email: q('.moss-input').value,
     running: document.getAnimations().filter((a) => a.playState === 'running' && a.animationName === 'moss-btn-spin').length,
   };
-});
+}, place.form);
 
 /** The mark beside the message is round and one text line across; points around the circle's centre still hit the button. */
 async function roundMark(page, where, kind, reach) {
-  const problem = markProblem(kind, await page.evaluate(readMarks, '#beta-form'));
+  const problem = markProblem(kind, await page.evaluate(readMarks, place.form));
   if (problem) fail(`${where}: ${problem}`);
   if (reach) {
-    const misses = await page.evaluate(hitMisses, { form: '#beta-form', reach });
+    const misses = await page.evaluate(hitMisses, { form: place.form, reach });
     if (misses) fail(`${where}: ${misses} of 8 points ${reach}px from the circle's centre miss the button`);
   }
 }
 
 /** Focus is one treatment on the field's own edge, and the field and button are one height with their text on one line. */
 async function oneFocus(page, where) {
-  const problem = focusProblem(await page.evaluate(readFocus, { field: '#beta-email', ground: 'rgb(16, 17, 16)' })) || fieldButtonProblem(await page.evaluate(readFieldButton, '#beta-form'));
+  const problem = focusProblem(await page.evaluate(readFocus, { field: place.email, ground: place.ground })) || fieldButtonProblem(await page.evaluate(readFieldButton, place.form));
   if (problem) fail(`${where}: ${problem}`);
 }
 
@@ -122,8 +141,8 @@ async function oneFocus(page, where) {
 async function submit(page, mock, answer) {
   mock.answer = answer;
   const sent = mock.calls.length;
-  await page.locator('#beta-email').fill(EMAIL);
-  await page.locator('#beta-form .moss-btn').click();
+  await page.locator(place.email).fill(EMAIL);
+  await page.locator(`${place.form} .moss-btn`).click();
   for (const start = Date.now(); mock.calls.length === sent; await page.waitForTimeout(20)) {
     if (Date.now() - start > 10000) fail('The form sent nothing');
   }
@@ -131,29 +150,30 @@ async function submit(page, mock, answer) {
 
 /** Waits for the state, then for its transitions to settle, so a read sees what the reader sees. */
 async function waitState(page, state) {
-  await page.waitForFunction((s) => document.querySelector('#beta-form').dataset.state === s, state, { timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector('#beta-form').getAnimations({ subtree: true }).every((a) => a.animationName === 'moss-btn-spin' || a.playState !== 'running'), null, { timeout: 5000 });
+  await page.waitForFunction(([form, s]) => document.querySelector(form).dataset.state === s, [place.form, state], { timeout: 10000 });
+  await page.waitForFunction((form) => document.querySelector(form).getAnimations({ subtree: true }).every((a) => a.animationName === 'moss-btn-spin' || a.playState !== 'running'), place.form, { timeout: 5000 });
 }
 
 async function shot(page, name) {
   if (!shotsAt) return;
-  // The status row hangs below the form, outside #beta's box: take it in.
-  await page.locator('#beta').scrollIntoViewIfNeeded();
-  const box = await page.locator('#beta').boundingBox();
+  // The status row hangs below the form, outside its section's box: take it in.
+  await page.locator(place.around).scrollIntoViewIfNeeded();
+  const box = await page.locator(place.around).boundingBox();
   const height = Math.min(box.height + 64, page.viewportSize().height - Math.max(0, box.y));
-  await page.screenshot({ path: `${shotsAt}/${name}.png`, animations: 'allow', clip: { x: box.x, y: Math.max(0, box.y), width: box.width, height } });
+  await page.screenshot({ path: `${shotsAt}/${place.name}-${name}.png`, animations: 'allow', clip: { x: box.x, y: Math.max(0, box.y), width: box.width, height } });
 }
 
 /** After a success, back to idle the way a reader does it: tap the circle. */
 async function reset(page) {
-  if (await page.evaluate(() => document.querySelector('#beta-form').dataset.state) === 'success') {
-    await page.locator('#beta-form .moss-btn').click();
+  if (await page.evaluate((form) => document.querySelector(form).dataset.state, place.form) === 'success') {
+    await page.locator(`${place.form} .moss-btn`).click();
     await waitState(page, 'idle');
   }
 }
 
 try {
   for (const engine of [chromium, webkit]) {
+    place = undefined;
     const browser = await engine.launch();
     try {
       // A page cached from before the sign-up became moss's form, run against
@@ -169,155 +189,221 @@ try {
         console.log(engine.name(), 'cached old page: form stays hidden: PASS');
         await page.close();
       }
-      for (const locale of ['', 'zh-hans/', 'zh-hant/']) {
-        const { page, mock } = await openForm(browser, locale);
-        const idle = await look(page);
-        if (idle.state !== 'idle' || idle.label !== 1 || idle.spinner !== 0) fail(`${locale || 'en'}: not idle at rest: ${JSON.stringify(idle)}`);
-        // the landing's own resting look: a white button, controls 44px tall, a 13px status line
-        if (idle.buttonBg !== 'rgb(255, 255, 255)' || Math.round(idle.buttonHeight) !== 44 || Math.round(idle.inputHeight) !== 44 || idle.statusFont !== '13px') fail(`${locale || 'en'}: the landing's resting look is lost: ${JSON.stringify(idle)}`);
+      // On desktop the top form fades with the title, so nothing that scrolls to it may stop where it has gone.
+      {
+        [place] = PLACES;
+        const { page, mock } = await openForm(browser, '#beta-form', { reducedMotion: 'no-preference' });
+        const reachable = () => page.evaluate(({ form }) => {
+          const button = document.querySelector(`${form} .moss-btn`), r = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && getComputedStyle(document.querySelector('.opening-more')).opacity === '1';
+        }, place);
+        await page.waitForTimeout(500);
+        if (!await reachable()) fail(`${engine.name()}: a link to the form opens where it is not shown`);
+        await page.locator(place.email).fill('invalid');
+        await page.locator(`${place.form} .moss-btn`).click();
+        await page.waitForTimeout(800);
+        if (mock.calls.length || !await reachable()) fail(`${engine.name()}: a refused address scrolls the form out of sight`);
+        await page.evaluate(() => scrollTo(0, innerHeight));
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.opening-more')).visibility === 'hidden', null, { timeout: 5000 });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(() => { const s = getComputedStyle(document.querySelector('.opening-more')); return s.visibility === 'visible' && s.opacity === '1'; }, null, { timeout: 5000 }).catch(() => fail(`${engine.name()}: the form stays hidden after a window narrows`));
+        console.log(engine.name(), place.name, 'shown on arrival by link, after a refused address and after narrowing: PASS');
+        await page.close();
+      }
+      // The mailed link: the top form asks for the press, and after it both forms say the reader is subscribed.
+      for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
+        [place] = PLACES;
         const copy = COPY[locale.replace('/', '') || 'en'];
-        const says = (state, key) => state.message[0] === `${key}:${copy[key]}` || fail(`${locale || 'en'}: expected "${copy[key]}", saw ${JSON.stringify(state.message)}`);
+        const { page } = await openForm(browser, `${locale}#moss-subscribe=token`);
+        const words = (selector) => page.locator(selector).innerText();
+        if (!(await words(`${place.form} .moss-subscribe-status`)).includes(copy.confirm)) fail(`${locale || 'en'}: the mailed link does not ask to confirm`);
+        await page.locator(`${place.form} .moss-btn`).click();
+        await page.waitForSelector(':root[data-moss-subscribed]', { state: 'attached', timeout: 10000 });
+        for (place of PLACES) {
+          if (place.name === 'closing') await page.evaluate(() => window.mossLanding.openSignup());
+          const said = await words(place.form);
+          if (said.trim() !== copy.subscribed) fail(`${locale || 'en'}: after confirming the form says ${JSON.stringify(said)}, not "${copy.subscribed}"`);
+          const { color, height } = await page.evaluate((form) => { const e = document.querySelector(`${form} .moss-subscribe-subscribed`); return { color: getComputedStyle(e).color, height: e.getBoundingClientRect().height }; }, place.form);
+          if (color !== place.subscribed || !height) fail(`${locale || 'en'}: the subscribed line is ${color}, ${height}px tall`);
+          if (shotsAt) await page.screenshot({ path: `${shotsAt}/${engine.name()}-${locale.replace('/', '') || 'en'}-${place.name}-subscribed.png` });
+        }
+        await page.close();
+      }
+      console.log(engine.name(), 'the mailed link confirms and both forms say so, in four languages: PASS');
+      for (place of PLACES) {
+        for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
+          const { page, mock } = await openForm(browser, locale);
+          const idle = await look(page);
+          if (idle.state !== 'idle' || idle.label !== 1 || idle.spinner !== 0) fail(`${locale || 'en'}: not idle at rest: ${JSON.stringify(idle)}`);
+          // the landing's own resting look: each ground's button, controls 44px tall, its status line
+          if (idle.buttonBg !== place.button || Math.round(idle.buttonHeight) !== 44 || Math.round(idle.inputHeight) !== 44 || idle.statusFont !== place.statusFont) fail(`${locale || 'en'}: the landing's resting look is lost: ${JSON.stringify(idle)}`);
+          const copy = COPY[locale.replace('/', '') || 'en'];
+          const says = (state, key) => state.message[0] === `${key}:${copy[key]}` || fail(`${locale || 'en'}: expected "${copy[key]}", saw ${JSON.stringify(state.message)}`);
 
-        await oneFocus(page, `${locale || 'en'} idle`);
-        await page.locator('#beta-email').fill('invalid');
-        await page.locator('#beta-form .moss-btn').click();
-        if (mock.calls.length) fail('An invalid address was posted');
+          await oneFocus(page, `${locale || 'en'} idle`);
+          await page.locator(place.email).fill('invalid');
+          await page.locator(`${place.form} .moss-btn`).click();
+          if (mock.calls.length) fail('An invalid address was posted');
 
-        // loading: hold the request open and look at the button mid-send
+          // loading: hold the request open and look at the button mid-send
+          let release;
+          mock.held = new Promise((r) => { release = r; });
+          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+          await waitState(page, 'loading');
+          const loading = await look(page);
+          if (loading.spinner !== 1 || loading.label !== 0) fail(`Loading shows no spinner: ${JSON.stringify(loading)}`);
+          if (loading.spin !== 'moss-btn-spin') fail(`The spinner has no spin: ${loading.spin}`);
+          if (Math.abs(loading.buttonWidth - idle.buttonWidth) > 0.5) fail(`The button changed width while loading: ${idle.buttonWidth} -> ${loading.buttonWidth}`);
+          if (loading.ariaDisabled !== 'true' || loading.input >= 1) fail(`Loading does not hold the form: ${JSON.stringify(loading)}`);
+          await shot(page, `${engine.name()}-${locale.replace('/', '') || 'en'}-loading`);
+          release(); mock.held = null;
+
+          // success: the circle with its check, the message in the field's row
+          await waitState(page, 'success');
+          const success = await look(page);
+          if (success.check !== 1 || success.radius !== '50%' || success.label !== 0) fail(`Success is not the check circle: ${JSON.stringify(success)}`);
+          if (success.status !== 1 || !success.statusInRow) fail(`The success message is not in the button's row: ${JSON.stringify(success)}`);
+          says(success, 'check-email');
+          await roundMark(page, `${locale || 'en'} success`, 'circle');
+          if (success.slotWidth !== loading.slotWidth) fail('The button slot moved on success');
+          // tapping the circle returns to idle with an empty field, and is not counted as a sign-up
+          await page.waitForTimeout(300); // the send's own beacon settles first
+          const tracked = mock.tracked.length;
+          await page.locator(`${place.form} .moss-btn`).click();
+          await waitState(page, 'idle');
+          if ((await look(page)).email !== '') fail('Tapping the circle kept the address');
+          await page.waitForTimeout(300);
+          if (mock.tracked.length !== tracked) fail(`Tapping the circle was counted as a sign-up: ${JSON.stringify(mock.tracked.slice(tracked))}`);
+          if (!mock.tracked.includes(place.track)) fail('A sign-up was not counted');
+
+          // errors: a refusal, and a request that never answers in a way the page can read
+          // a 2xx that does not say the address is subscribed is an error too
+          for (const answer of [{ status: 503, body: {} }, 'offline', { status: 200, body: {} }]) {
+            await submit(page, mock, answer);
+            await waitState(page, 'error');
+            const error = await look(page);
+            if (error.label !== 1 || error.spinner !== 0 || error.status !== 1) fail(`Error state wrong for ${JSON.stringify(answer)}: ${JSON.stringify(error)}`);
+            says(error, 'error');
+            await roundMark(page, `${locale || 'en'} error`, 'icon');
+            if (error.statusColor === idle.statusColor) fail('The error message is not in the error colour');
+            if (error.email !== EMAIL) fail('An error lost the address');
+            await reset(page);
+          }
+
+          // the host's bot check: passed posts again, failed is reported and posts again, closed leaves the form as it was
+          const after = { passed: 'success', failed: 'success', cancelled: 'idle' };
+          for (const verdict of Object.keys(after)) {
+            mock.challenge = true; mock.verdict = verdict;
+            const before = mock.calls.length;
+            const reportsBefore = mock.reports.length;
+            await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+            await waitState(page, after[verdict]);
+            const posts = mock.calls.length - before;
+            if (posts !== (verdict === 'cancelled' ? 1 : 2)) fail(`Bot check ${verdict}: ${posts} subscribe request(s)`);
+            const reports = mock.reports.slice(reportsBefore);
+            if (JSON.stringify(reports) !== JSON.stringify(verdict === 'failed' ? ['reason=frame'] : [])) fail(`Bot check ${verdict} reported ${JSON.stringify(reports)}`);
+            if (verdict === 'cancelled' && (await look(page)).email !== EMAIL) fail(`Bot check ${verdict} lost the address`);
+            await reset(page);
+          }
+          if (!mock.checks.length || !mock.checks.every((s) => s.startsWith('?quiet=1'))) fail(`The bot check was not asked for quietly: ${JSON.stringify(mock.checks)}`);
+
+          // German readers join the site's own newsletter, which is in English.
+        const scope = locale === 'de/' ? '' : locale.replace('/', '');
+          if (mock.calls.some((c) => c.url !== ENDPOINT || c.body.scope !== scope || c.body.email !== EMAIL || !c.body.lang)) fail(`Wrong subscription contract: ${JSON.stringify(mock.calls.slice(-1))}`);
+          console.log(engine.name(), place.name, locale || 'en', 'idle, loading (spinner, width held), success, server and connection errors, bot check passed, failed and closed: PASS (mocked; no subscriber created)');
+          await page.close();
+        }
+
+        // the same marks and focus at phone and desktop width, in both colour schemes
+        for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark']) {
+          const at = `${width}px ${colorScheme}`;
+          const { page, mock } = await openForm(browser, '', { width, colorScheme });
+          await oneFocus(page, `${at} idle`);
+          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+          await waitState(page, 'success');
+          await roundMark(page, `${at} success`, 'circle', width < 768 ? 21 : 11);
+          await reset(page);
+          await submit(page, mock, { status: 503, body: {} });
+          await waitState(page, 'error');
+          await roundMark(page, `${at} error`, 'icon');
+          await page.close();
+        }
+        console.log(engine.name(), place.name, 'success circle and error icon round and one line across, one focus treatment, field and button one height, at 390 and 1280 in light and dark: PASS');
+
+        // The check begins when the field takes focus, once a page, out of sight and out of reach. A pass
+        // spares the press its own check; unfinished, failed or silent, the press asks as before. Always one sign-up.
+        for (const [how, earlySays, earlyMs, posts, checks] of [
+          ['passed', ['passed'], 0, 1, 0], ['still working', ['passed'], 60000, 2, 1], ['wants a tick', ['interactive', 'cancelled'], 0, 2, 1], ['failed', ['failed'], 0, 2, 1],
+        ]) {
+          const { page, mock } = await openForm(browser, '');
+          Object.assign(mock, { strict: true, earlySays, earlyMs });
+          if (mock.early.length) fail(`${engine.name()}: the bot check began before the reader entered the field`);
+          await page.evaluate(() => { window.__heard = []; addEventListener('message', (e) => { if (e.data?.moss_captcha) __heard.push(e.data.moss_captcha); }); });
+          for (const email of [...PLACES.map((p) => p.email), place.email]) await page.evaluate((s) => document.querySelector(s).dispatchEvent(new FocusEvent('focusin', { bubbles: true })), email);
+          if (earlyMs) await page.waitForSelector('iframe[src*="/captcha/watch/"]', { state: 'attached' });
+          else await page.waitForFunction((n) => __heard.length === n, earlySays.length, { timeout: 10000 });
+          const frames = await page.evaluate(() => [...document.querySelectorAll('iframe[src*="/captcha/watch/"]')].map((f) => [getComputedStyle(f).visibility, f.getAttribute('aria-hidden'), f.tabIndex]));
+          if (JSON.stringify(frames) !== '[["hidden","true",-1]]') fail(`${engine.name()}: the early check's frame is not one hidden frame: ${JSON.stringify(frames)}`);
+          if ((await look(page)).state !== 'idle' || await page.locator('dialog[open]').count()) fail(`${engine.name()}: an early check that ${how} shows on the page`);
+          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+          await waitState(page, 'success');
+          if (mock.calls.length !== posts || mock.checks.length !== checks || mock.early.length !== 1) fail(`${engine.name()}: early check ${how}: ${mock.calls.length} posts, ${mock.checks.length} checks at the press, ${mock.early.length} early`);
+          await page.close();
+        }
+        console.log(engine.name(), place.name, 'the bot check begins at the field, once and unseen; a pass saves the press its own, anything else leaves it as before: PASS');
+
+        // motion on: the spinner turns, and the circle draws its check
+        const { page, mock } = await openForm(browser, '', { reducedMotion: 'no-preference' });
         let release;
         mock.held = new Promise((r) => { release = r; });
         await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
         await waitState(page, 'loading');
-        const loading = await look(page);
-        if (loading.spinner !== 1 || loading.label !== 0) fail(`Loading shows no spinner: ${JSON.stringify(loading)}`);
-        if (loading.spin !== 'moss-btn-spin') fail(`The spinner has no spin: ${loading.spin}`);
-        if (Math.abs(loading.buttonWidth - idle.buttonWidth) > 0.5) fail(`The button changed width while loading: ${idle.buttonWidth} -> ${loading.buttonWidth}`);
-        if (loading.ariaDisabled !== 'true' || loading.input >= 1) fail(`Loading does not hold the form: ${JSON.stringify(loading)}`);
-        await shot(page, `${engine.name()}-${locale.replace('/', '') || 'en'}-loading`);
+        if ((await look(page)).running < 1) fail(`${engine.name()}: the spinner is not turning with motion on`);
+        // mid-morph the pill is still shrinking around a label wider than it (transparent after loading, but not display:none): the pill must still clip.
+        // Sampled inside the page, 50ms after the state flips, so the timing is the page's own.
+        await page.evaluate((selector) => {
+          const form = document.querySelector(selector);
+          new MutationObserver((_, observer) => {
+            if (form.dataset.state !== 'success') return;
+            observer.disconnect();
+            setTimeout(() => {
+              const button = form.querySelector('.moss-btn'), label = button.querySelector('.moss-btn__label');
+              const b = button.getBoundingClientRect(), l = label.getBoundingClientRect();
+              window.__morph = { spills: l.left < b.left - 0.5 || l.right > b.right + 0.5, overflow: getComputedStyle(button).overflowX };
+            }, 50);
+          }).observe(form, { attributes: true, attributeFilter: ['data-state'] });
+        }, place.form);
         release(); mock.held = null;
-
-        // success: the circle with its check, the message in the field's row
+        await page.waitForFunction(() => window.__morph, null, { timeout: 10000 });
+        const morph = await page.evaluate(() => window.__morph);
+        if (!morph.spills) fail(`${engine.name()}: the label is no longer wider than the shrinking pill, so this sample proves nothing: ${JSON.stringify(morph)}`);
+        if (morph.overflow !== 'hidden') fail(`${engine.name()}: the label spills out of the shrinking pill (overflow ${morph.overflow})`);
         await waitState(page, 'success');
-        const success = await look(page);
-        if (success.check !== 1 || success.radius !== '50%' || success.label !== 0) fail(`Success is not the check circle: ${JSON.stringify(success)}`);
-        if (success.status !== 1 || !success.statusInRow) fail(`The success message is not in the button's row: ${JSON.stringify(success)}`);
-        says(success, 'check-email');
-        await roundMark(page, `${locale || 'en'} success`, 'circle');
-        if (success.slotWidth !== loading.slotWidth) fail('The button slot moved on success');
-        // tapping the circle returns to idle with an empty field, and is not counted as a sign-up
-        await page.waitForTimeout(300); // the send's own beacon settles first
-        const tracked = mock.tracked.length;
-        await page.locator('#beta-form .moss-btn').click();
-        await waitState(page, 'idle');
-        if ((await look(page)).email !== '') fail('Tapping the circle kept the address');
-        await page.waitForTimeout(300);
-        if (mock.tracked.length !== tracked) fail(`Tapping the circle was counted as a sign-up: ${JSON.stringify(mock.tracked.slice(tracked))}`);
-        if (!mock.tracked.includes('subscribe-submit')) fail('A sign-up was not counted');
-
-        // errors: a refusal, and a request that never answers in a way the page can read
-        // a 2xx that does not say the address is subscribed is an error too
-        for (const answer of [{ status: 503, body: {} }, 'offline', { status: 200, body: {} }]) {
-          await submit(page, mock, answer);
-          await waitState(page, 'error');
-          const error = await look(page);
-          if (error.label !== 1 || error.spinner !== 0 || error.status !== 1) fail(`Error state wrong for ${JSON.stringify(answer)}: ${JSON.stringify(error)}`);
-          says(error, 'error');
-          await roundMark(page, `${locale || 'en'} error`, 'icon');
-          if (error.statusColor === idle.statusColor) fail('The error message is not in the error colour');
-          if (error.email !== EMAIL) fail('An error lost the address');
-          await reset(page);
-        }
-
-        // the host's bot check: passed posts again, failed is reported and posts again, closed leaves the form as it was
-        const after = { passed: 'success', failed: 'success', cancelled: 'idle' };
-        for (const verdict of Object.keys(after)) {
-          mock.challenge = true; mock.verdict = verdict;
-          const before = mock.calls.length;
-          const reportsBefore = mock.reports.length;
-          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
-          await waitState(page, after[verdict]);
-          const posts = mock.calls.length - before;
-          if (posts !== (verdict === 'cancelled' ? 1 : 2)) fail(`Bot check ${verdict}: ${posts} subscribe request(s)`);
-          const reports = mock.reports.slice(reportsBefore);
-          if (JSON.stringify(reports) !== JSON.stringify(verdict === 'failed' ? ['reason=frame'] : [])) fail(`Bot check ${verdict} reported ${JSON.stringify(reports)}`);
-          if (verdict === 'cancelled' && (await look(page)).email !== EMAIL) fail(`Bot check ${verdict} lost the address`);
-          await reset(page);
-        }
-        if (!mock.checks.length || !mock.checks.every((s) => s.startsWith('?quiet=1'))) fail(`The bot check was not asked for quietly: ${JSON.stringify(mock.checks)}`);
-
-        const scope = locale.replace('/', '');
-        if (mock.calls.some((c) => c.url !== ENDPOINT || c.body.scope !== scope || c.body.email !== EMAIL || !c.body.lang)) fail(`Wrong subscription contract: ${JSON.stringify(mock.calls.slice(-1))}`);
-        console.log(engine.name(), locale || 'en', 'idle, loading (spinner, width held), success, server and connection errors, bot check passed, failed and closed: PASS (mocked; no subscriber created)');
+        if ((await page.evaluate((form) => getComputedStyle(document.querySelector(`${form} .moss-btn`)).overflowX, place.form)) !== 'visible') fail(`${engine.name()}: the circle's hit area is still clipped after the morph`);
+        await page.waitForFunction((form) => getComputedStyle(document.querySelector(`${form} .moss-btn__check`)).opacity === '1', place.form, { timeout: 5000 });
+        console.log(engine.name(), place.name, 'motion on: spinner turning, check drawn: PASS');
         await page.close();
-      }
 
-      // the same marks and focus at phone and desktop width, in both colour schemes
-      for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark']) {
-        const at = `${width}px ${colorScheme}`;
-        const { page, mock } = await openForm(browser, '', { width, colorScheme });
-        await oneFocus(page, `${at} idle`);
-        await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
-        await waitState(page, 'success');
-        await roundMark(page, `${at} success`, 'circle', width < 768 ? 21 : 11);
-        await reset(page);
-        await submit(page, mock, { status: 503, body: {} });
-        await waitState(page, 'error');
-        await roundMark(page, `${at} error`, 'icon');
-        await page.close();
-      }
-      console.log(engine.name(), 'success circle and error icon round and one line across, one focus treatment, field and button one height, at 390 and 1280 in light and dark: PASS');
-
-      // motion on: the spinner turns, and the circle draws its check
-      const { page, mock } = await openForm(browser, '', { reducedMotion: 'no-preference' });
-      let release;
-      mock.held = new Promise((r) => { release = r; });
-      await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
-      await waitState(page, 'loading');
-      if ((await look(page)).running < 1) fail(`${engine.name()}: the spinner is not turning with motion on`);
-      // mid-morph the pill is still shrinking around a label wider than it (transparent after loading, but not display:none): the pill must still clip.
-      // Sampled inside the page, 50ms after the state flips, so the timing is the page's own.
-      await page.evaluate(() => {
-        const form = document.querySelector('#beta-form');
-        new MutationObserver((_, observer) => {
-          if (form.dataset.state !== 'success') return;
-          observer.disconnect();
-          setTimeout(() => {
-            const button = form.querySelector('.moss-btn'), label = button.querySelector('.moss-btn__label');
-            const b = button.getBoundingClientRect(), l = label.getBoundingClientRect();
-            window.__morph = { spills: l.left < b.left - 0.5 || l.right > b.right + 0.5, overflow: getComputedStyle(button).overflowX };
-          }, 50);
-        }).observe(form, { attributes: true, attributeFilter: ['data-state'] });
-      });
-      release(); mock.held = null;
-      await page.waitForFunction(() => window.__morph, null, { timeout: 10000 });
-      const morph = await page.evaluate(() => window.__morph);
-      if (!morph.spills) fail(`${engine.name()}: the label is no longer wider than the shrinking pill, so this sample proves nothing: ${JSON.stringify(morph)}`);
-      if (morph.overflow !== 'hidden') fail(`${engine.name()}: the label spills out of the shrinking pill (overflow ${morph.overflow})`);
-      await waitState(page, 'success');
-      if ((await page.evaluate(() => getComputedStyle(document.querySelector('#beta-form .moss-btn')).overflowX)) !== 'visible') fail(`${engine.name()}: the circle's hit area is still clipped after the morph`);
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('#beta-form .moss-btn__check')).opacity === '1', null, { timeout: 5000 });
-      console.log(engine.name(), 'motion on: spinner turning, check drawn: PASS');
-      await page.close();
-
-      if (shotsAt) {
-        for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark']) {
-          const { page, mock } = await openForm(browser, '', { width, colorScheme });
-          const name = (s) => `${engine.name()}-${width}-${colorScheme}-${s}`;
-          await shot(page, name('idle'));
-          let release; mock.held = new Promise((r) => { release = r; });
-          await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
-          await waitState(page, 'loading'); await shot(page, name('loading'));
-          release(); mock.held = null; await waitState(page, 'success'); await shot(page, name('success'));
-          await reset(page);
-          await submit(page, mock, { status: 503, body: {} });
-          await waitState(page, 'error'); await shot(page, name('error'));
-          await reset(page);
-          mock.challenge = true; mock.holdCaptcha = true;
-          await submit(page, mock, { status: 200, body: {} });
-          await page.waitForSelector('iframe[src^="https://api.mosspub.com/captcha/"]', { state: 'attached', timeout: 10000 });
-          await page.waitForTimeout(1200);
-          await page.screenshot({ path: `${shotsAt}/${name('captcha')}.png` });
-          await page.close();
+        if (shotsAt) {
+          for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark']) {
+            const { page, mock } = await openForm(browser, '', { width, colorScheme });
+            const name = (s) => `${engine.name()}-${width}-${colorScheme}-${s}`;
+            await shot(page, name('idle'));
+            let release; mock.held = new Promise((r) => { release = r; });
+            await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+            await waitState(page, 'loading'); await shot(page, name('loading'));
+            release(); mock.held = null; await waitState(page, 'success'); await shot(page, name('success'));
+            await reset(page);
+            await submit(page, mock, { status: 503, body: {} });
+            await waitState(page, 'error'); await shot(page, name('error'));
+            await reset(page);
+            mock.challenge = true; mock.holdCaptcha = true;
+            await submit(page, mock, { status: 200, body: {} });
+            await page.waitForSelector('iframe[src^="https://api.mosspub.com/captcha/"]', { state: 'attached', timeout: 10000 });
+            await page.waitForTimeout(1200);
+            await page.screenshot({ path: `${shotsAt}/${place.name}-${name('captcha')}.png` });
+            await page.close();
+          }
         }
       }
     } finally { await browser.close(); }

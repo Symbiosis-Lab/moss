@@ -20,6 +20,12 @@
 //! `.moss/build.nosync/staging/` live while the build writes into it. A concurrent
 //! reader sees the old file or the new one, never a torn one.
 //!
+//! One exception: [`Landing::New`] creates a file straight under its final
+//! name. Its exclusive create never opens a file that is there, so it cannot
+//! materialize one either, but a reader could see it half written and a cut-off
+//! write leaves it short. It is only for a folder nothing reads until every
+//! file in it is whole.
+//!
 //! The temp suffix is `.pending.<uuid>`, not `.tmp` — iCloud Drive excludes
 //! `.tmp` from sync, which is the wrong signal for a file about to become a
 //! real output. Same convention as `emit/math_png.rs` and `og_card.rs`.
@@ -41,6 +47,8 @@ fn pending_sibling(path: &Path) -> PathBuf {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    #[cfg(test)]
+    pending_names::note(path);
     path.with_file_name(format!("{name}.pending.{}", uuid::Uuid::new_v4()))
 }
 
@@ -66,6 +74,23 @@ pub(crate) fn read_record_file(path: &Path) -> io::Result<String> {
         return Err(e);
     }
     fs::read_to_string(path)
+}
+
+/// The outputs that went through a temporary name, whichever thread wrote them.
+#[cfg(test)]
+pub(crate) mod pending_names {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static NAMED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(super) fn note(path: &Path) {
+        NAMED.lock().unwrap().push(path.to_path_buf());
+    }
+
+    pub(crate) fn under(dir: &Path) -> Vec<PathBuf> {
+        NAMED.lock().unwrap().iter().filter(|path| path.starts_with(dir)).cloned().collect()
+    }
 }
 
 #[cfg(test)]
@@ -173,6 +198,89 @@ fn copy_to_temp(src: &Path, dst: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// How an output file gets its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Landing {
+    /// Through a temporary sibling and a rename, over whatever is there.
+    Replace,
+    /// Straight under its final name, for about two thirds of the time. Only
+    /// where nothing reads the folder until every file is whole and a write
+    /// that is cut off is known afterwards: it leaves a short file. A name
+    /// already taken lands as [`Self::Replace`].
+    New,
+}
+
+impl Landing {
+    /// [`write_output`], landed this way.
+    pub(crate) fn write(self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        self.land(|| create_new_output(path)?.write_all(bytes), || write_output(path, bytes))
+    }
+
+    /// [`copy_output`], landed this way.
+    pub(crate) fn copy(self, src: &Path, dst: &Path) -> io::Result<()> {
+        self.land(|| copy_to_new(src, dst), || copy_output(src, dst))
+    }
+
+    /// [`replace_with_symlink`], landed this way.
+    #[cfg(unix)]
+    pub(crate) fn symlink(self, target: &Path, dest: &Path) -> io::Result<()> {
+        self.land(|| std::os::unix::fs::symlink(target, dest), || replace_with_symlink(target, dest))
+    }
+
+    fn land(self, new: impl FnOnce() -> io::Result<()>, replace: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        if self == Self::New {
+            match new() {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                landed => return landed,
+            }
+        }
+        replace()
+    }
+}
+
+fn create_new_output(path: &Path) -> io::Result<fs::File> {
+    ensure_parent(path)?;
+    // allow:raw_write a new file: create_new refuses to touch one that is there
+    fs::OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// `fs::copy` to a `dst` that must not exist. `fs::copy` itself would truncate
+/// a file that is there.
+fn copy_to_new(src: &Path, dst: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        ensure_parent(dst)?;
+        match clone_path(src, dst, 0) {
+            // Off APFS, or across volumes: copied below.
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {}
+            cloned => return cloned,
+        }
+    }
+    let mut from = fs::File::open(src)?;
+    let mut to = create_new_output(dst)?;
+    io::copy(&mut from, &mut to)?;
+    to.set_permissions(from.metadata()?.permissions())
+}
+
+/// The pool for writing many small files. File creates and renames are
+/// serialised by the kernel: on a 10k-page site a full pool finished no sooner
+/// than two workers and spent twice their CPU contending for those locks. One
+/// pool for every such pass, so that two at once stay at two writers.
+pub(crate) static SMALL_FILES_POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| {
+    rayon::ThreadPoolBuilder::new()
+        .thread_name(|i| format!("moss-small-files-{i}"))
+        .num_threads(rayon::current_num_threads().min(2))
+        .build()
+        .expect("moss-small-files pool")
+});
+
+/// [`clone_output_dir`] for a `dst` whose parent may be missing too.
+pub(crate) fn clone_output_dir_new(src: &Path, dst: &Path) -> io::Result<()> {
+    ensure_parent(dst)?;
+    clone_output_dir(src, dst)
+}
+
 /// Whether [`clone_output_dir`] can ever succeed on this platform.
 pub const CLONES_DIRS: bool = cfg!(target_os = "macos");
 
@@ -183,12 +291,17 @@ pub const CLONES_DIRS: bool = cfg!(target_os = "macos");
 /// clones a directory. Symlinks inside the tree are cloned as links.
 #[cfg(target_os = "macos")]
 pub fn clone_output_dir(src: &Path, dst: &Path) -> io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
     // `CLONE_NOFOLLOW` from <sys/clonefile.h>, which `libc` does not export.
-    const CLONE_NOFOLLOW: u32 = 0x0001;
+    clone_path(src, dst, 0x0001)
+}
+
+/// One `clonefile(2)` of a file or a tree to a `dst` that must not exist.
+#[cfg(target_os = "macos")]
+fn clone_path(src: &Path, dst: &Path, flags: u32) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
     let src = std::ffi::CString::new(src.as_os_str().as_bytes())?;
     let dst = std::ffi::CString::new(dst.as_os_str().as_bytes())?;
-    match unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), CLONE_NOFOLLOW) } {
+    match unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), flags) } {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }

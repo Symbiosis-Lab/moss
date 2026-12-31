@@ -5,14 +5,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use serde::Serialize;
-
 use super::job::{site_icon, CopyJob, Op, PostRef, Previous, SiteRef};
 use super::channel::ChannelSpec;
-use super::record::{Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
+use super::record::{Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, SendTurn, State, Stays, Unsure};
 use super::found::{next, reconcile, Next};
 pub use lines::{render, render_for_app};
 use lines::{job_summary, outcome_summary};
+pub use outcome::{EditorRefusal, HeldWhy, Outcome, Sent, Unsent};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::copy_run::{CopyHeld, Facts};
@@ -25,6 +24,7 @@ use crate::plugins::manager::PluginManager;
 use crate::plugins::registry::listed_name;
 
 mod lines;
+mod outcome;
 mod page;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
@@ -70,13 +70,13 @@ const OTHER_ACCOUNT: &str = "posted from another account. Sign in to that accoun
 /// The account each channel is signed in to, asked once per run and only of
 /// a channel with a copy to work on.
 #[derive(Default)]
-struct Accounts {
+pub(super) struct Accounts {
     seen: HashMap<String, Account>,
 }
 
 impl Accounts {
     /// `record` tied to its channel's account, or why it waits; see [`bind`].
-    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
+    pub(super) async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
         if !self.seen.contains_key(&record.channel) {
             let account = manager.copy_account(&record.channel).await;
             self.seen.insert(record.channel.clone(), account);
@@ -105,106 +105,6 @@ fn bind(record: &mut CopyRecord, account: &Account) -> Result<(), Outcome> {
     }
 }
 
-impl Outcome {
-    /// A copy left as it was: its send was stopped, or the author skipped it.
-    fn not_opened(stopped: bool) -> Self {
-        match stopped {
-            true => Outcome::Held { why: HeldWhy::Stopped, reason: "publishing was stopped before anything was sent".into() },
-            false => Outcome::Held { why: HeldWhy::NotNamed, reason: "skipped before anything was sent".into() },
-        }
-    }
-
-    pub(super) fn handed_off(h: super::record::Handoff) -> Self {
-        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing, scheduled: h.scheduled }
-    }
-}
-
-/// What held a copy back, and the words for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct EditorRefusal {
-    pub cause: Cause,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
-pub enum Outcome {
-    /// About to call the network.
-    Sending,
-    /// Its page is in the panel, for the author to finish there. `refused`: the
-    /// network's editor took none of the text, said while the page stays open.
-    Open {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        refused: Option<EditorRefusal>,
-    },
-    Posted { url: String },
-    Updated { url: String },
-    /// The page changed but its copy would not.
-    Unchanged,
-    /// The page changed and the copy stays as posted: the network cannot
-    /// edit it.
-    AlreadyPosted { url: String },
-    /// The page changed and the copy was deleted on the network.
-    Deleted { url: String },
-    /// `missing`: what the network's editor did not take (picture addresses, "title").
-    /// `scheduled`: the network publishes it later, by itself.
-    HandedOff {
-        text: String,
-        open_url: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        missing: Vec<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        scheduled: bool,
-    },
-    /// Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
-    Refused { cause: Cause, reason: String },
-    /// Whether a copy exists is unknown; not retried until the author says so.
-    /// `editor`: the copy waits in its network's editor, where moss cannot look it up.
-    Unconfirmed { reason: String, editor: bool },
-    /// Left due and sent by a later run. `why` is what a person is told;
-    /// `reason` is the detail, for the log and the command line.
-    Held { why: HeldWhy, reason: String },
-}
-
-/// Why a copy was left for a later run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum HeldWhy {
-    /// Its page is not in this publish.
-    NotPublished,
-    /// Over this run's limit of new copies on the channel.
-    OverLimit,
-    PageNotAnswering,
-    /// Its record could not be written, so nothing was sent.
-    NotRecorded,
-    /// The channel's plugin failed before answering; the same key makes a
-    /// second try safe.
-    Failed,
-    /// The copy was sent from an account other than the one the channel is
-    /// signed in to now.
-    OtherAccount,
-    /// The copy was sent from a known account, and the channel's session does
-    /// not say whose it is.
-    UnnamedAccount,
-    /// The channel has no usable session; it waits for someone to sign in.
-    SignedOut,
-    /// The author stopped the send before this copy's editor held anything.
-    Stopped,
-    /// The page no longer names the channel, or the author skipped it; it waits for the page to name it again.
-    NotNamed,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct Sent {
-    pub source_path: String,
-    pub channel: String,
-    #[serde(flatten)]
-    pub outcome: Outcome,
-    /// A local write to the copy record or page failed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub write_back: Option<String>,
-}
-
 pub struct SendOptions<'a> {
     /// The site's public address, for each copy's link to its original.
     pub site_url: &'a str,
@@ -229,8 +129,8 @@ pub struct SendOptions<'a> {
 /// A send cut off or left unanswered rests as not confirmed.
 fn interrupted(records: &Records, mut record: CopyRecord, spec: &ChannelSpec) -> Sent {
     (record.state, record.reason) = (State::Unconfirmed, Some(INTERRUPTED.into()));
-    let editor = spec.waits_in_editor(record.form);
-    settle(records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor })
+    let author_looks = spec.waits_in_editor(record.form);
+    settle(records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), author_looks })
 }
 
 impl SendOptions<'_> {
@@ -249,7 +149,7 @@ impl SendOptions<'_> {
     fn op_for(&self, record: &CopyRecord, spec: &ChannelSpec, can_update: bool) -> Option<Op> {
         // A send that ended unanswered on an editor copy rests until Try again,
         // which makes a new draft; a lookup could only clear it wrongly.
-        let rests = matches!(record.state, State::Sending | State::Unconfirmed) && spec.waits_in_editor(record.form);
+        let rests = record.unsure(spec) == Some(Unsure::InEditor);
         match (self.presses(record), record.stays()) {
             (true, Some(_)) => Some(Op::Publish),
             (true, None) => Some(Op::Update),
@@ -257,6 +157,26 @@ impl SendOptions<'_> {
             (false, _) if rests => None,
             (false, _) => record.next_op(spec.idempotent, can_update),
         }
+    }
+
+    /// Whether this send, left undone, leaves `record` waiting for it. Read from the
+    /// record alone, since the channels may be what could not be read.
+    fn waits(&self, record: &CopyRecord) -> bool {
+        match record.state {
+            State::Unconfirmed => record.handoff.is_none(),
+            State::Refused => self.retry.contains(&record.channel),
+            _ => record.next_op(false, true).is_some(),
+        }
+    }
+
+    /// The answer of a send that could not run: `unsent` where the author named a
+    /// post or a copy waits, else nothing, since nothing was asked for.
+    fn unsent(&self, records: &Records, unsent: Unsent) -> Result<Vec<Sent>, Unsent> {
+        if self.only_source.is_some() || records.all().iter().any(|r| self.waits(r)) {
+            return Err(unsent);
+        }
+        log::warn!(target: "syndication", "copies not sent: {}", unsent.reason);
+        Ok(Vec::new())
     }
 }
 
@@ -276,11 +196,18 @@ pub async fn after_publish(
     retry: &[String],
     only_source: Option<&str>,
     emit: &(dyn Fn(&Sent) + Sync),
-) -> Vec<Sent> {
+) -> Result<Vec<Sent>, Unsent> {
     let opts = SendOptions { site_url, retry, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, look: None };
     let folder_str = folder.to_string_lossy();
     // Only the host's plugin manager is wanted, so a standalone session will do.
     after_live(folder, &opts, || host_ports(&crate::system::folder_session::FolderSession::new(folder.to_path_buf())).plugins.get_or_create(&folder_str)).await
+}
+
+/// The site's settings and the folder's turn, which every send needs first.
+fn ready(folder: &Path, records: &Records) -> Result<(crate::config::ConfigFile, SendTurn), Unsent> {
+    let config = crate::build::site_config::read_project_config(&folder.to_string_lossy())
+        .map_err(|e| Unsent { why: HeldWhy::Settings, reason: format!("the site's settings could not be read ({e})") })?;
+    Ok((config, records.turn()?))
 }
 
 /// Send the folder's due copies, for a host whose publish is live: the
@@ -289,21 +216,19 @@ pub async fn after_live(
     folder: &Path,
     opts: &SendOptions<'_>,
     manager: impl FnOnce() -> Result<std::sync::Arc<PluginManager>, String>,
-) -> Vec<Sent> {
+) -> Result<Vec<Sent>, Unsent> {
     let mp = crate::moss_paths::MossPaths::new(folder);
     let records = Records::in_vault(&mp);
     // Checked before the lock, which would otherwise be created in every
     // folder after every publish; a send of one post may plan its first copy.
     if records.all().is_empty() && opts.only_source.is_none() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let Some(_turn) = records.turn() else { return Vec::new() };
-    if let Some(source) = opts.only_source {
-        super::landing::plan_for_post(folder, source, Some(opts.site_url));
-        if records.all().is_empty() {
-            return Vec::new();
-        }
-    }
+    let (config, _turn) = match ready(folder, &records) {
+        Ok(ready) => ready,
+        Err(e) => return opts.unsent(&records, e),
+    };
+    let live = opts.only_source.is_none_or(|source| super::landing::plan_for_post(folder, source, Some(opts.site_url)));
     // The latest build's pages: which post a host asks for, and which channels
     // each post still names. A record that keeps its post answers without them.
     let articles: ArticleMap = match ArticleMap::load(&folder.join(".moss")) {
@@ -315,23 +240,23 @@ pub async fn after_live(
     };
     let latest = latest_by_uid(&articles);
     if !records.all().iter().any(|r| asked_for(r, post_now(r, &latest), opts)) {
-        return Vec::new();
+        return if live { Ok(Vec::new()) } else { Err(Unsent { why: HeldWhy::NotPublished, reason: "the post is not in the published site".into() }) };
     }
     let manager = match manager() {
         Ok(m) => m,
-        Err(e) => {
-            log::warn!(target: "syndication", "copies not sent: the channels could not be loaded ({e})");
-            return Vec::new();
-        }
+        Err(e) => return opts.unsent(&records, Unsent { why: HeldWhy::NotLoaded, reason: format!("the channels could not be loaded ({e})") }),
     };
-    send_in_turn(folder, &manager, &articles, opts).await
+    Ok(send_in_turn(folder, &manager, &articles, &config, opts).await)
 }
 
 /// Send every due copy in the folder's records, each with the post its record
 /// keeps; `articles`, the latest build's, answers for a record that keeps none.
-pub async fn send_due(folder: &Path, manager: &PluginManager, articles: &ArticleMap, opts: &SendOptions<'_>) -> Vec<Sent> {
-    let Some(_turn) = Records::in_vault(&crate::moss_paths::MossPaths::new(folder)).turn() else { return Vec::new() };
-    send_in_turn(folder, manager, articles, opts).await
+pub async fn send_due(folder: &Path, manager: &PluginManager, articles: &ArticleMap, opts: &SendOptions<'_>) -> Result<Vec<Sent>, Unsent> {
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(folder));
+    match ready(folder, &records) {
+        Ok((config, _turn)) => Ok(send_in_turn(folder, manager, articles, &config, opts).await),
+        Err(e) => opts.unsent(&records, e),
+    }
 }
 
 /// [`send_due`] for a caller already holding the folder's turn: a second
@@ -343,7 +268,7 @@ pub async fn send_due(folder: &Path, manager: &PluginManager, articles: &Article
 /// the send opens no more of them and leaves their copies due.
 /// The result is post by post, each post's channels in id order; `opts.emit`
 /// hears each channel's copies in post order, the channels interleaved.
-async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &ArticleMap, opts: &SendOptions<'_>) -> Vec<Sent> {
+async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &ArticleMap, config: &crate::config::ConfigFile, opts: &SendOptions<'_>) -> Vec<Sent> {
     let mp = crate::moss_paths::MossPaths::new(folder);
     let records = Records::in_vault(&mp);
     let choices = super::choose::Choices::in_vault(&mp);
@@ -352,17 +277,28 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
 
     let mut due = records.all();
     due.sort_by(|a, b| (&a.url_path, &a.channel).cmp(&(&b.url_path, &b.channel)));
-    let config = match crate::build::site_config::read_project_config(&folder.to_string_lossy()) {
-        Ok(config) => config,
-        Err(e) => { log::warn!(target: "syndication", "copies not sent: {e}"); return Vec::new(); }
+    let out = std::sync::Mutex::new(Vec::new());
+    let push = |place: usize, s: Sent| {
+        (opts.emit)(&s);
+        out.lock().unwrap_or_else(|e| e.into_inner()).push((place, s));
     };
     // A channel with nothing to do takes no turn, so it never waits on another send.
     let mut queues: BTreeMap<String, Vec<(usize, CopyRecord)>> = BTreeMap::new();
     for (place, record) in due.into_iter().enumerate() {
-        let work = channels.get(&record.channel).is_some_and(|c| {
-            opts.op_for(&record, &c.spec, true).is_some() || record.state == State::Sending && c.spec.waits_in_editor(record.form) || matches!(record.edit(true), Edit::Stays(_)) && record.update_due
-        });
-        if work && asked_for(&record, post_now(&record, &by_uid), opts) {
+        if !asked_for(&record, post_now(&record, &by_uid), opts) {
+            continue;
+        }
+        let Some(channel) = channels.get(&record.channel) else {
+            if opts.waits(&record) {
+                log::warn!(target: "syndication", "a copy on {} waits: its plugin is not loaded", listed_name(&record.channel));
+                if opts.only_source.is_some() {
+                    push(place, sent(&record, Outcome::Held { why: HeldWhy::NotLoaded, reason: "its plugin is not loaded".into() }));
+                }
+            }
+            continue;
+        };
+        let cut_off = record.state == State::Sending && record.unsure(&channel.spec) == Some(Unsure::InEditor);
+        if cut_off || opts.op_for(&record, &channel.spec, true).is_some() || matches!(record.edit(true), Edit::Stays(_)) && record.update_due {
             queues.entry(record.channel.clone()).or_default().push((place, record));
         }
     }
@@ -373,12 +309,7 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     }
     let pages = Pages::read(folder, articles, &by_uid);
     let send = manager.begin_send();
-    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, pages: &pages, config: &config, opts, icon };
-    let out = std::sync::Mutex::new(Vec::new());
-    let push = |place: usize, s: Sent| {
-        (opts.emit)(&s);
-        out.lock().unwrap_or_else(|e| e.into_inner()).push((place, s));
-    };
+    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, pages: &pages, config, opts, icon };
     let opens_editor = |channel: &str| channels.get(channel).is_some_and(|c| !c.spec.editor.is_empty());
     let (editors, silent): (Vec<_>, Vec<_>) = queues.into_iter().partition(|(channel, _)| opens_editor(channel));
     let editors = async {
@@ -419,10 +350,14 @@ impl Run<'_> {
             Ok(turn) => turn,
             Err(e) => {
                 log::warn!(target: "syndication", "copies on {channel_id} not sent: {e}");
+                for (place, record) in queue {
+                    push(place, sent(&record, Outcome::Held { why: HeldWhy::NotRecorded, reason: e.clone() }));
+                }
                 return;
             }
         };
         let queue: Vec<(usize, CopyRecord)> = queue.into_iter().filter_map(|(place, r)| Some((place, records.get(&r.uid, &r.channel)?))).collect();
+        let channel = &channels[&channel_id];
         let mut sent_here = 0usize;
         let mut accounts = Accounts::default();
         // Whether the channel exports `update_copy`, learned from its first
@@ -455,7 +390,6 @@ impl Run<'_> {
                 }
                 continue;
             }
-            let Some(channel) = channels.get(&record.channel) else { continue };
             let op = opts.op_for(&record, &channel.spec, can_update);
             let Some(op) = op else {
                 // A send cut off on an editor copy may have been pressed: it rests until Try again.
@@ -492,7 +426,7 @@ impl Run<'_> {
             }
             let account = accounts.check(manager, &mut record).await;
             // A hand-over waiting for the author says nothing of an account that cannot be read or is not its own, and is not looked up there.
-            if account.is_err() && record.rests_handed_over(&channel.spec) && !opts.pressed(&record) {
+            if account.is_err() && record.unsure(&channel.spec) == Some(Unsure::HandedOver) && !opts.pressed(&record) {
                 if opts.only_source.is_some() { push(sent(&record, Outcome::handed_off(record.handoff.clone().unwrap_or_default()))); }
                 continue;
             }
@@ -525,7 +459,7 @@ impl Run<'_> {
             let op = if op == Op::Find {
                 let found = reconcile(manager, &record, channel, &page.published.bodied(), &shape, opts.site_url).await;
                 // A copy handed over outside an editor is handed over again only for the page the author names.
-                let handed = record.rests_handed_over(&channel.spec);
+                let handed = record.unsure(&channel.spec) == Some(Unsure::HandedOver);
                 let retry = if handed { opts.pressed(&record) } else { opts.retry.contains(&record.channel) };
                 match next(&mut record, found, retry, handed && !retry, opts.only_source.is_some()) {
                     Next::Send(op) => {
@@ -638,8 +572,8 @@ async fn send_one(
     let (job, hash) = match build_job(&record, channel, post, shape, op, record.site(opts.site_url), icon.map(str::to_string)) {
         Ok(j) => j,
         // A copy already on the network keeps its saved record as it is.
-        Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason }))),
-        Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason }))),
+        Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason, cut: None }))),
+        Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason, cut: None }))),
     };
     log::info!(target: "copy", "{} job {}", listed_name(&record.channel), job_summary(&job));
     let before = record.clone();
@@ -675,14 +609,14 @@ async fn send_one(
 
     let unknown = |mut record: CopyRecord, reason: String| {
         if op == Op::Update {
-            return settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason });
+            return settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason, cut: None });
         }
         record.state = if channel.spec.idempotent { State::Due } else { State::Unconfirmed };
         record.reason = Some(reason.clone());
         let outcome = if channel.spec.idempotent {
             Outcome::Held { why: HeldWhy::Failed, reason: format!("{reason}; sent again next run with the same key") }
         } else {
-            Outcome::Unconfirmed { reason, editor: channel.spec.waits_in_editor(record.form) }
+            Outcome::Unconfirmed { reason, author_looks: channel.spec.waits_in_editor(record.form) }
         };
         settle(records, record, outcome)
     };
@@ -708,8 +642,8 @@ async fn send_one(
     // is there: the copy waits on its page, so a press is read and the next one waits.
     if let (true, CopyCall::Answered(r)) = (editor, &call) {
         if !r.success && copying.page_open() {
-            let (cause, reason) = refusal_of(r);
-            (opts.emit)(&sent(&record, Outcome::Open { refused: Some(EditorRefusal { cause, reason }) }));
+            let (cause, reason, cut) = refusal_of(r);
+            (opts.emit)(&sent(&record, Outcome::Open { refused: Some(EditorRefusal { cause, reason, cut }) }));
             tokio::select! { () = copying.page_gone() => {}, never = &mut asking => match never {} }
         }
     }
@@ -736,7 +670,7 @@ async fn send_one(
     if let Some(standing) = standing.clone().filter(super::signals::Standing::is_out) {
         let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
         if let Some((id, url)) = draft {
-            let named = found.handoff.take().unwrap_or_default();
+            let named = copying.name_draft(found.handoff.take().unwrap_or_default());
             found.handoff = Some(super::record::Handoff { id: Some(id), open_url: Some(url), ..named });
         }
         return Step::Done(Some(super::signals::settle_out(folder, records, &channel.spec, found, standing)));
@@ -760,7 +694,7 @@ async fn send_one(
 
     Step::Done(Some(match call {
         CopyCall::Answered(result) if !result.success => {
-            let (cause, reason) = refusal_of(&result);
+            let (cause, reason, cut) = refusal_of(&result);
             if op == Op::Update && cause == Cause::Locked && record.state == State::Posted {
                 if press { return again(record); }
                 record.stays = Some(Stays::Locked);
@@ -774,7 +708,7 @@ async fn send_one(
                     record.state = State::Refused;
                     record.discard_attempt();
                 }
-                settle(records, record, Outcome::Refused { cause, reason })
+                settle(records, record, Outcome::Refused { cause, reason, cut })
             }
         }
         CopyCall::Answered(result) => match result.copy {
@@ -812,7 +746,7 @@ async fn send_one(
                 record.reason = None;
                 record.handoff = None;
                 let write_back = write_back(folder, &record.source_path, &url, true).err();
-                let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::Posted { url } };
+                let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::posted(url) };
                 settle(records, record, outcome).with_page_write(write_back)
             }
             _ => unknown(record, format!("{} answered without the copy's id and address", op.hook())),
@@ -828,7 +762,7 @@ async fn send_one(
         CopyCall::NoExport => {
             record.state = State::Refused;
             record.discard_attempt();
-            settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason: "the channel exports no publish_copy".into() })
+            settle(records, record, Outcome::Refused { cause: Cause::Unknown, reason: "the channel exports no publish_copy".into(), cut: None })
         }
         CopyCall::Unknown(reason) => unknown(record, reason),
     }))
@@ -844,7 +778,7 @@ fn shut_outcome(record: &mut CopyRecord, facts: &Facts, standing: Option<&Standi
         record.discard_attempt();
         // The editor holds a title and none of the text: the row says so. A draft nobody published is no refusal.
         if facts.bare {
-            return Outcome::Refused { cause: Cause::Unknown, reason: "the editor took none of the text".into() };
+            return Outcome::Refused { cause: Cause::Unknown, reason: "the editor took none of the text".into(), cut: None };
         }
         return Outcome::Held { why: HeldWhy::Stopped, reason: super::signals::NOT_POSTED.into() };
     }
@@ -853,7 +787,7 @@ fn shut_outcome(record: &mut CopyRecord, facts: &Facts, standing: Option<&Standi
     record.hash = Some(hash);
     record.handoff = Some(copying.name_draft(record.handoff.take().unwrap_or_default()));
     record.reason = Some(reason.into());
-    Outcome::Unconfirmed { reason: reason.into(), editor: true }
+    Outcome::Unconfirmed { reason: reason.into(), author_looks: true }
 }
 
 /// Replace the copy on the network: the loop sends the record as new.
@@ -899,8 +833,8 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
         record.parts = outcome.parts;
     }
     record.reason = None;
-    record.handoff = None;
-    let s = settle(records, record, Outcome::Posted { url: url.clone() });
+    let missing = record.handoff.take().map(|draft| draft.missing).unwrap_or_default();
+    let s = settle(records, record, Outcome::Posted { url: url.clone(), missing });
     // A copy the author only said is out has no address to list on the page.
     let error = if url.is_empty() { None } else { write_back(folder, &s.source_path, &url, true).err() };
     s.with_page_write(error)
@@ -946,19 +880,9 @@ fn save_before_send(records: &Records, record: &CopyRecord) -> Result<(), Outcom
     })
 }
 
-impl Sent {
-    pub(super) fn with_page_write(mut self, error: Option<String>) -> Self {
-        self.write_back = match (self.write_back.take(), error) {
-            (Some(first), Some(second)) => Some(format!("{first}; {second}")),
-            (first, second) => first.or(second),
-        };
-        self
-    }
-}
-
 /// Once a network has answered, a local error cannot undo its result.
 pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
-    if let Outcome::Refused { reason, cause } = &outcome {
+    if let Outcome::Refused { reason, cause, .. } = &outcome {
         (record.reason, record.cause) = (Some(reason.clone()), Some(*cause));
     }
     record.touch();
@@ -971,13 +895,13 @@ pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome
 }
 
 /// What a plugin that answered `success: false` said held the copy back.
-fn refusal_of(result: &crate::plugins::types::HookResult) -> (Cause, String) {
+fn refusal_of(result: &crate::plugins::types::HookResult) -> (Cause, String, Option<u32>) {
     let refusal = result.copy.as_ref().and_then(|c| c.refused.as_ref());
     let reason = refusal
         .and_then(|r| r.message.clone())
         .or_else(|| result.message.clone())
         .unwrap_or_else(|| "the network refused the copy".into());
-    (refusal.map(|r| r.cause).unwrap_or_default(), reason)
+    (refusal.map(|r| r.cause).unwrap_or_default(), reason, refusal.and_then(|r| r.cut))
 }
 
 fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
@@ -1124,9 +1048,9 @@ mod tests {
         let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test(site, &emit);
-        let sent = send_due(root, &manager, &map, &opts).await;
+        let sent = send_due(root, &manager, &map, &opts).await.unwrap();
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].outcome, Outcome::Posted { url: "https://example.social/formula".into() });
+        assert_eq!(sent[0].outcome, Outcome::posted("https://example.social/formula"));
     }
 
     #[tokio::test]
@@ -1151,8 +1075,8 @@ mod tests {
         records.save(&CopyRecord::due("aa11aa11", "one", "page.md", "page/")).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
-        let sent = send_due(root, &manager, &map, &opts).await;
-        assert_eq!(sent[0].outcome, Outcome::Posted { url: "https://example.social/x".into() }, "{:?}", sent[0].outcome);
+        let sent = send_due(root, &manager, &map, &opts).await.unwrap();
+        assert_eq!(sent[0].outcome, Outcome::posted("https://example.social/x"), "{:?}", sent[0].outcome);
         let kept = records.get("aa11aa11", "one").unwrap().verify.expect("the record keeps what the channel asked the site to carry");
         assert_eq!(kept.site_file.unwrap().body, "at://p");
     }
@@ -1253,8 +1177,8 @@ mod tests {
 
     #[test]
     fn the_desktop_log_never_tells_a_person_to_run_a_command() {
-        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into() }, write_back: None },
-            Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor: false }, write_back: None }];
+        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into(), cut: None }, write_back: None },
+            Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), author_looks: false }, write_back: None }];
         let line = render_for_app(&sent);
         assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
         assert!(render(&sent).contains("moss publish --retry-copies=linkedin"));
@@ -1265,7 +1189,7 @@ mod tests {
         let line = render(&[Sent {
             source_path: "a.md".into(),
             channel: "bluesky".into(),
-            outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor: false },
+            outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), author_looks: false },
             write_back: None,
         }]);
         assert!(line.contains("syndicated: (for a thread, the first post's"), "{line}");
@@ -1304,8 +1228,13 @@ mod tests {
 
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
-        assert!(after_live(root, &opts, || panic!("no channel may load")).await.is_empty());
-        assert_eq!(records.get("ab12cd34", "removes"), Some(r), "the copy and its record stay");
+        assert!(after_live(root, &opts, || panic!("no channel may load")).await.unwrap().is_empty(), "nothing waits, so nothing is said");
+        assert_eq!(records.get("ab12cd34", "removes"), Some(r.clone()), "the copy and its record stay");
+        r.state = State::Due;
+        r.remote = None;
+        records.save(&r).unwrap();
+        assert_eq!(after_live(root, &opts, || panic!("no channel may load")).await.unwrap_err().why, HeldWhy::Busy);
+        assert_eq!(records.get("ab12cd34", "removes"), Some(r));
     }
 
     /// A post is asked for by its source file, which the latest build names
@@ -1329,14 +1258,16 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = |only_source| SendOptions { only_source, ..SendOptions::test("https://example.org", &emit) };
 
-        assert!(after_live(root, &opts(Some("notes/other.md")), || panic!("no channel may load")).await.is_empty());
-        assert!(after_live(root, &opts(Some("notes/old.md")), || panic!("no channel may load")).await.is_empty());
+        for source in ["notes/other.md", "notes/old.md"] {
+            assert!(after_live(root, &opts(Some(source)), || panic!("no channel may load")).await.unwrap().is_empty(), "{source}");
+        }
         let loaded = std::sync::atomic::AtomicBool::new(false);
         after_live(root, &opts(Some("notes/new.md")), || {
             loaded.store(true, std::sync::atomic::Ordering::SeqCst);
             Err("no channels here".into())
         })
-        .await;
+        .await
+        .unwrap_err();
         assert!(loaded.into_inner(), "the renamed post's copy is asked for by its new name");
     }
 
@@ -1364,7 +1295,8 @@ mod tests {
             loaded.store(true, std::sync::atomic::Ordering::SeqCst);
             Err("no channels here".into())
         })
-        .await;
+        .await
+        .unwrap_err();
         assert!(loaded.into_inner());
     }
 
@@ -1402,13 +1334,13 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = |only_source, only_channel, cap| SendOptions { only_source, only_channel, cap, ..SendOptions::test("https://publish.example.net", &emit) };
         let outcomes = |sent: &[Sent]| sent.iter().map(|s| (s.source_path.clone(), s.channel.clone(), s.outcome.clone())).collect::<Vec<_>>();
-        let posted = |path: &str| Outcome::Posted { url: format!("https://example.social/{path}") };
+        let posted = |path: &str| Outcome::posted(format!("https://example.social/{path}"));
 
-        let one = send_due(root, &manager, &articles, &opts(Some("notes/b.md"), Some("two"), PER_RUN)).await;
+        let one = send_due(root, &manager, &articles, &opts(Some("notes/b.md"), Some("two"), PER_RUN)).await.unwrap();
         assert_eq!(outcomes(&one), [("notes/b.md".into(), "two".into(), posted("notes/b.md"))]);
         assert_eq!(records.get("aaaa0002", "two").unwrap().remote.unwrap().id, "https://notes.example.org/notes/b/");
 
-        let rest = send_due(root, &manager, &articles, &opts(None, None, 1)).await;
+        let rest = send_due(root, &manager, &articles, &opts(None, None, 1)).await.unwrap();
         let got = outcomes(&rest);
         let held = |s: &&(String, String, Outcome)| matches!(&s.2, Outcome::Held { why: HeldWhy::OverLimit, .. });
         assert_eq!(got.iter().filter(|s| matches!(s.2, Outcome::Posted { .. })).count(), 2, "one new copy per channel: {got:?}");
@@ -1440,7 +1372,7 @@ mod tests {
         let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
-        let sent = send_due(root, &manager, &articles, &opts).await;
+        let sent = send_due(root, &manager, &articles, &opts).await.unwrap();
         let Some(Outcome::Held { why, reason }) = sent.last().map(|s| s.outcome.clone()) else { panic!("{sent:?}") };
         assert_eq!(why, HeldWhy::Failed);
         assert!(reason.contains("TypeError: no route") && !reason.contains("Exception"), "{reason}");
@@ -1491,10 +1423,10 @@ mod tests {
         let manager = cache.get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://publish.example.net", &emit);
-        let sent = send_due(root, &manager, &latest, &opts).await;
+        let sent = send_due(root, &manager, &latest, &opts).await.unwrap();
 
         let got: Vec<_> = sent.iter().map(|s| (s.source_path.as_str(), s.channel.as_str(), &s.outcome)).collect();
-        assert_eq!(got, [("notes/a.md", "one", &Outcome::Posted { url: "https://example.social/notes/a.md".into() })]);
+        assert_eq!(got, [("notes/a.md", "one", &Outcome::posted("https://example.social/notes/a.md"))]);
         assert_eq!(records.get("aaaa0001", "two").unwrap().state, State::Due);
         let kept = records.get("aaaa0002", "two").unwrap();
         assert!(kept.state == State::Posted && kept.update_due && kept.remote.unwrap().id == "b-1");
@@ -1526,18 +1458,18 @@ mod tests {
         let manager = cache.get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://publish.example.net", &emit);
-        let sent = send_due(root, &manager, &landed, &opts).await;
+        let sent = send_due(root, &manager, &landed, &opts).await.unwrap();
 
         let got: Vec<_> = sent.iter().filter(|s| s.outcome != Outcome::Sending).map(|s| (s.channel.as_str(), &s.outcome)).collect();
         assert_eq!(got, [
-            ("one", &Outcome::Posted { url: "https://example.social/one".into() }),
-            ("xcom", &Outcome::Posted { url: "https://example.social/xcom".into() }),
+            ("one", &Outcome::posted("https://example.social/one")),
+            ("xcom", &Outcome::posted("https://example.social/xcom")),
         ]);
     }
 
     /// Two runs in one folder, the second started once the first has read its
-    /// records and is about to post: the second sends nothing, so the copy
-    /// goes out once.
+    /// records and is about to post: the second sends nothing and says so, so
+    /// the copy goes out once.
     #[tokio::test]
     async fn a_second_run_in_the_folder_sends_nothing_while_the_first_is_sending() {
         let dir = tempfile::tempdir().unwrap();
@@ -1553,14 +1485,13 @@ mod tests {
         }));
         let mut articles = ArticleMap::default();
         post.put_in(root, &mut articles);
-        async fn run(root: &Path, articles: &ArticleMap, emit: &(dyn Fn(&Sent) + Sync)) -> Vec<Sent> {
+        async fn run(root: &Path, articles: &ArticleMap, emit: &(dyn Fn(&Sent) + Sync)) -> Result<Vec<Sent>, Unsent> {
             let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
             let opts = SendOptions::test("https://example.org", emit);
             send_due(root, &manager, articles, &opts).await
         }
-        let posted = |sent: &[Sent]| sent.iter().filter(|s| matches!(s.outcome, Outcome::Posted { .. })).count();
 
-        let second: std::sync::Mutex<Option<Vec<Sent>>> = std::sync::Mutex::new(None);
+        let second: std::sync::Mutex<Option<Result<Vec<Sent>, Unsent>>> = std::sync::Mutex::new(None);
         let start_second = |s: &Sent| {
             if s.outcome != Outcome::Sending || second.lock().unwrap().is_some() {
                 return;
@@ -1574,11 +1505,11 @@ mod tests {
             });
             *second.lock().unwrap() = Some(sent);
         };
-        let first = run(root, &articles, &start_second).await;
+        let first = run(root, &articles, &start_second).await.unwrap();
 
         let second = second.into_inner().unwrap().expect("the second run started");
-        assert_eq!(posted(&first), 1, "{first:?}");
-        assert_eq!(posted(&second), 0, "the second run posted the copy again: {second:?}");
+        assert_eq!(first.iter().filter(|s| matches!(s.outcome, Outcome::Posted { .. })).count(), 1, "{first:?}");
+        assert_eq!(second.unwrap_err().why, HeldWhy::Busy, "the second run says why it sent nothing");
         assert_eq!(records.get("aaaa0001", "once").unwrap().state, State::Posted);
     }
 
@@ -1627,7 +1558,7 @@ mod tests {
         let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions { retry, only_source, cap, ..SendOptions::test("https://example.org", &emit) };
-        send_due(root, &manager, articles, &opts).await.into_iter().filter(|s| s.outcome != Outcome::Sending).collect()
+        send_due(root, &manager, articles, &opts).await.unwrap().into_iter().filter(|s| s.outcome != Outcome::Sending).collect()
     }
 
     /// Copies handed over as text, newest first by `lookup_site`: each with its hand-off kept.
@@ -1729,7 +1660,7 @@ mod tests {
         assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::Unconfirmed);
         lookup_channel(root, "absent");
         let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
-        assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/p-a0.md".into() });
+        assert_eq!(out[0].outcome, Outcome::posted("https://social.example.net/p-a0.md"));
     }
 
     #[test]

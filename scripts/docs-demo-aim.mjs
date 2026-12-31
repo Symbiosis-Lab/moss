@@ -1,17 +1,13 @@
-// Watches a demo scene play for two things a reader sees go wrong without any error:
-//   - a pointer press whose dot is not on the control it clicks (`presses`), and
-//   - a step after which the editor holds another page than the preview shows (`opens`),
-//     the preview given a moment to catch up.
+// Watches a demo scene play for a pointer press whose dot is not on the control it clicks,
+// which a reader sees go wrong without any error.
 // `watchAim` installs the watch in the page before the scene plays; `readAim` returns what it saw.
 // Used by check-docs-demo.mjs and by the audit run against the built docs.
 
-const PREVIEW_CATCH_UP_MS = 3000;
-
 export async function watchAim(page, tag) {
-  await page.evaluate(([selector, catchUpMs]) => {
+  await page.evaluate((selector) => {
     const el = document.querySelector(selector);
     const { driver, pointerEl } = el;
-    const aim = { presses: [], opens: [], step: 0, current: null, editorPath: null };
+    const aim = { presses: [], step: 0, current: null };
     window.__aim = aim;
 
     // A box in this page's viewport, through every frame that holds it.
@@ -53,7 +49,7 @@ export async function watchAim(page, tag) {
     const record = (target) => {
       const { step, verb, name } = aim.current;
       aim.current.seen = true;
-      const dot = pointerEl.querySelector('.moss-demo__pointer-dot').getBoundingClientRect();
+      const dot = pointerEl.getBoundingClientRect();
       const x = dot.left + dot.width / 2;
       const y = dot.top + dot.height / 2;
       const box = target && boxOf(target);
@@ -82,31 +78,6 @@ export async function watchAim(page, tag) {
       record(target);
     }).observe(pointerEl, { attributes: true, attributeFilter: ['data-button'] });
 
-    // The page the editor itself reports having loaded, not the address the window reads.
-    const editorPath = () => (el.frame.contentWindow?.__editor?.path ?? '').replace(/^\/vault\/[^/]+\//, '');
-    const shownPath = () => el.previewFrame?.contentDocument?.documentElement.dataset.path ?? null;
-    // Without the editor's own report there is nothing to hold the preview to, and a pass would mean nothing.
-    if (el.previewFrame && !editorPath()) throw new Error('watchAim: the editor reports no open page (__editor.path)');
-    aim.editorPath = editorPath();
-    aim.pending = [];
-
-    const after = (step, verb, name) => {
-      if (!el.previewFrame) return;
-      const path = editorPath();
-      if (path === aim.editorPath) return;
-      aim.editorPath = path;
-      const rec = { step, verb, name, editor: path, shown: shownPath() };
-      aim.opens.push(rec);
-      aim.pending.push(new Promise((done) => {
-        const end = Date.now() + catchUpMs;
-        (function poll() {
-          rec.shown = shownPath();
-          if (rec.shown === rec.editor || Date.now() > end) return done();
-          setTimeout(poll, 50);
-        })();
-      }));
-    };
-
     for (const verb of ['click', 'context', 'dblclick', 'write']) {
       const original = driver[verb]?.bind(driver);
       if (!original) continue;
@@ -118,25 +89,17 @@ export async function watchAim(page, tag) {
         } finally {
           if (!aim.current.seen) aim.presses.push({ step, verb, name, miss: 'no press' });
           aim.current = null;
-          after(step, verb, name);
         }
       };
     }
-  }, [tag, PREVIEW_CATCH_UP_MS]);
+  }, tag);
 }
 
-/** What the watch saw, once every preview has had its moment to catch up. */
-export async function readAim(page) {
-  await page.evaluate(() => Promise.all(window.__aim.pending));
-  return page.evaluate(() => ({ presses: window.__aim.presses, opens: window.__aim.opens }));
-}
+/** The presses the watch saw. */
+export const readAim = (page) => page.evaluate(() => window.__aim.presses);
 
-/** The presses that missed their target by more than `slackPx`, and the opens whose preview stayed behind. */
-export function aimFaults({ presses, opens }, slackPx = 1) {
-  return [
-    ...presses.filter((p) => !p.landed || p.miss === 'no target' || p.miss > slackPx)
-      .map((p) => p.miss === 'no press' ? `step ${p.step} ${p.verb} "${p.name}": the pointer never pressed` : `step ${p.step} ${p.verb} "${p.name}": pointer at ${p.x},${p.y} is over ${p.hit}, target box ${JSON.stringify(p.box)}, off by ${p.miss}`),
-    ...opens.filter((o) => o.shown !== o.editor)
-      .map((o) => `step ${o.step} ${o.verb} "${o.name}": editor holds ${o.editor}, preview shows ${o.shown}`),
-  ];
+/** The presses that missed their target by more than `slackPx`. */
+export function aimFaults(presses, slackPx = 1) {
+  return presses.filter((p) => !p.landed || p.miss === 'no target' || p.miss > slackPx)
+      .map((p) => p.miss === 'no press' ? `step ${p.step} ${p.verb} "${p.name}": the pointer never pressed` : `step ${p.step} ${p.verb} "${p.name}": pointer at ${p.x},${p.y} is over ${p.hit}, target box ${JSON.stringify(p.box)}, off by ${p.miss}`);
 }

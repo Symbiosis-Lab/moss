@@ -23,16 +23,8 @@ import { dirname, resolve } from "node:path";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export default defineConfig({
-  // Clear the timing-report JSONL log before any spec runs so the
-  // aggregator at the end (zz-onboarding-timing-report.spec.ts) folds
-  // only this run's samples — not stale ones from a previous run.
-  globalSetup: "../tests/e2e/helpers/timing-report-global-setup.ts",
   testDir: "../tests/render-gates/onboarding",
-  // Includes the timing-report aggregator spec. File is prefixed with
-  // `zz-` so Playwright's alphabetical file ordering puts it LAST,
-  // letting it fold samples the start-writing/url-import
-  // specs recorded.
-  testMatch: /(onboarding-(start-writing|url-import|starter-cards)|zz-onboarding-timing-report)\.spec\.ts$/,
+  testMatch: /onboarding-(start-writing|url-import|starter-cards)\.spec\.ts$/,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   workers: 1,

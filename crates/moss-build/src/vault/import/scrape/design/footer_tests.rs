@@ -4,7 +4,7 @@ fn footer_of(html: &str, primary_nav: &[&str]) -> Option<String> {
     let doc = Html::parse_document(html);
     let base = Url::parse("https://studio.example/").unwrap();
     let nav: HashSet<String> = primary_nav.iter().map(|s| s.to_string()).collect();
-    read(&doc, &base, &nav)
+    read(&doc, &base, &nav, false)
 }
 
 #[test]
@@ -47,13 +47,12 @@ fn an_svg_icon_link_is_labelled_by_its_title_or_host_never_its_styles() {
     )
     .unwrap();
     assert!(!md.contains("cls-1"), "{md}");
-    assert!(md.contains("- [discord.com](https://discord.com/invite/x)"), "{md}");
-    assert!(md.contains("- [matrix](https://matrix.to/#/#room:example.org)"), "{md}");
+    assert!(md.contains("[discord.com](https://discord.com/invite/x) · [matrix](https://matrix.to/#/#room:example.org)"), "{md}");
     assert_eq!(md.matches("discord.com/invite/x").count(), 1, "{md}");
 }
 
 #[test]
-fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
+fn text_links_and_a_line_of_social_links_labelled_by_text_or_host() {
     let md = footer_of(
         r#"<body><footer>
             <p>12 Example Street,<br>Testville</p>
@@ -68,9 +67,8 @@ fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
     .unwrap();
     assert!(md.contains("12 Example Street,"), "{md}");
     assert!(md.contains("[Write to us](https://studio.example/contact)"), "{md}");
-    assert!(md.contains("- [Instagram](https://instagram.com/studio)"), "{md}");
-    assert!(md.contains("- [facebook.com](https://www.facebook.com/studio)"), "{md}");
-    assert!(md.contains("- [Our code](https://github.com/studio)"), "{md}");
+    let line = "[Instagram](https://instagram.com/studio) · [facebook.com](https://www.facebook.com/studio) · [Our code](https://github.com/studio)";
+    assert!(md.contains(line), "{md}");
     assert_eq!(md.matches("instagram.com").count(), 1, "one entry per URL: {md}");
 }
 
@@ -143,4 +141,54 @@ fn a_line_with_words_besides_the_links_is_a_persons_and_stays() {
     assert!(md.contains("[the Arts Council](https://council.example/)"), "{md}");
     assert!(md.contains("[Jane](https://jane.example/)"), "{md}");
     assert!(!md.contains("Powered by"), "joiners alone keep it a credit: {md}");
+}
+
+const GHOST_FOOTER: &str = r##"<body><footer><div>
+  <section><h2>Studio Journal</h2><p>Small notes.</p>
+    <form data-members-form><input type="email" data-members-email><button>Subscribe</button></form></section>
+  <div><a href="https://x.com/studio" aria-label="X"><svg></svg></a>
+    <a href="https://facebook.com/studio" aria-label="Facebook"><svg></svg></a></div>
+  <div><nav><ul><li><a href="/guide/">Guide</a></li><li><a href="#/portal/signup">Subscribe</a></li></ul></nav>
+    <div>Powered by <a href="https://ghost.org/">Ghost</a></div></div>
+</div></footer></body>"##;
+
+const LINKS_LINE: &str = "[Guide](https://studio.example/guide/) · [X](https://x.com/studio) · [Facebook](https://facebook.com/studio)";
+
+#[test]
+fn a_taken_over_newsletter_keeps_its_sign_up_centred_above_a_line_of_links() {
+    let doc = Html::parse_document(GHOST_FOOTER);
+    let base = Url::parse("https://studio.example/").unwrap();
+    let md = read(&doc, &base, &HashSet::new(), true).unwrap();
+    assert_eq!(
+        md,
+        format!("::: {{center}}\n## Studio Journal\n\nSmall notes.\n\n:::subscribe\n:::\n:::\n\n---\n\n{LINKS_LINE}\n")
+    );
+}
+
+#[test]
+fn a_menu_and_social_links_are_one_line_and_a_sign_up_left_behind_adds_no_form() {
+    let md = footer_of(GHOST_FOOTER, &[]).unwrap();
+    assert_eq!(md, format!("## Studio Journal\n\nSmall notes.\n\n{LINKS_LINE}\n"));
+}
+
+#[test]
+fn a_persons_line_that_opens_with_a_link_is_not_a_line_of_links() {
+    const LINE: &str = "[Jane](https://jane.example/) runs the shop (since 2020)";
+    let footer = r#"<footer><p><a href="https://jane.example/">Jane</a> runs the shop (since 2020)</p>"#;
+    let social = r#"<a href="https://x.com/studio" aria-label="X"></a></footer>"#;
+    let md = footer_of(&format!("{footer}{social}"), &[]).unwrap();
+    assert_eq!(md, format!("{LINE}\n\n[X](https://x.com/studio)\n"));
+
+    let form = r#"<form data-members-form></form></footer>"#;
+    let doc = Html::parse_document(&format!("{footer}{form}"));
+    let base = Url::parse("https://studio.example/").unwrap();
+    let md = read(&doc, &base, &HashSet::new(), true).unwrap();
+    assert!(!md.contains("---"), "{md}");
+}
+
+#[test]
+fn a_members_sign_in_form_is_not_a_sign_up() {
+    let doc = Html::parse_document(r#"<footer><p>Members</p><form data-members-form="signin"></form></footer>"#);
+    let base = Url::parse("https://studio.example/").unwrap();
+    assert_eq!(read(&doc, &base, &HashSet::new(), true).unwrap(), "Members\n");
 }

@@ -107,6 +107,7 @@ describe('editor-main with a list open over the page', () => {
         collapseForReopen: vi.fn(),
         isEditing: vi.fn().mockReturnValue(false),
         startCreate: vi.fn(),
+        selectAllRows: vi.fn().mockReturnValue(false),
       };
     });
     Object.defineProperty(window, 'location', {
@@ -174,6 +175,20 @@ describe('editor-main with a list open over the page', () => {
     listenCallbacks.get('menu:edit-select-all')!();
     expect(selectWholeDocument).toHaveBeenCalledOnce();
     expect(list.selectAll).toHaveBeenCalledOnce();
+  });
+
+  test('Edit > Select All with a file-tree row focused selects rows, not the list or the page', async () => {
+    const { selectWholeDocument } = await import('../cm/select-all');
+    vi.mocked(selectWholeDocument).mockClear();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const list = pane(true);
+    const { tree } = await openOverPage(list);
+    await vi.waitFor(() => expect([...listenCallbacks.keys()]).toContain('menu:edit-select-all'));
+    tree.selectAllRows.mockReturnValue(true);
+    listenCallbacks.get('menu:edit-select-all')!();
+    expect(tree.selectAllRows).toHaveBeenCalledOnce();
+    expect(list.selectAll).not.toHaveBeenCalled();
+    expect(selectWholeDocument).not.toHaveBeenCalled();
   });
 
   test('another page waits while the list holds text that could not be written', async () => {

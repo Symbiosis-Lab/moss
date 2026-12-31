@@ -475,10 +475,14 @@ impl CopyHeld {
         self.runs.with_copy(&self.holder, |c| c.press.as_ref().and_then(|p| p.draft().cloned())).flatten()
     }
 
-    /// `draft` carrying the id and address of the draft the page was filled on, where there is one.
+    /// `draft` carrying the id and address of the draft the page was filled on, where there is
+    /// one, and what the fill left out unless the plugin named that itself.
     pub fn name_draft(&self, mut draft: super::record::Handoff) -> super::record::Handoff {
         if let Some((id, url)) = self.filled_draft() {
             (draft.id, draft.open_url) = (Some(id), Some(url));
+        }
+        if draft.missing.is_empty() {
+            draft.missing = self.runs.with_copy(&self.holder, |c| c.missing.clone()).unwrap_or_default();
         }
         draft
     }

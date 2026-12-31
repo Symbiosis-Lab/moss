@@ -8,6 +8,7 @@
  *   npx playwright test -c playwright/country-map-interaction.config.ts
  */
 import { test, expect, type Page, type Locator } from "../../support/browser-test";
+import { animationsDone } from "../../support/settled";
 import { expectFocusOnOwnEdge } from "./field-focus-edge";
 
 // Plain Tab reaches only form fields in macOS WebKit unless the system's "Keyboard navigation" setting is on;
@@ -231,16 +232,19 @@ test.describe("phone", () => {
     await field.press("Enter");
     const panel = page.locator(".moss-country-panel");
     await expect(panel).toContainText("Brazil");
-    await page.waitForTimeout(500);
+    await animationsDone(panel);
     const p = await box(panel);
     expect(Math.abs(p.y + p.height - PHONE.height), "the sheet sits on the bottom edge").toBeLessThanOrEqual(1);
     expect(p.width).toBe(PHONE.width);
     expect(await panel.evaluate((el) => getComputedStyle(el, "::before").content)).not.toBe("none");
     await expect(panel.locator(".moss-country-panel-close")).toBeVisible();
     await expect(panel.locator("a", { hasText: "Plan a trip" })).toBeVisible();
-    const stage = await box(page.locator(".moss-country-stage"));
-    const brazil = await box(path(page, "brazil"));
-    expect(Math.abs(brazil.x + brazil.width / 2 - (stage.x + stage.width / 2))).toBeLessThanOrEqual(8);
+    // The camera eases in script, so its end is read from the picture.
+    await expect.poll(async () => {
+      const stage = await box(page.locator(".moss-country-stage"));
+      const brazil = await box(path(page, "brazil"));
+      return Math.abs(brazil.x + brazil.width / 2 - (stage.x + stage.width / 2));
+    }).toBeLessThanOrEqual(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await expect(panel.locator(".moss-country-panel-name"), "opened from the keyboard").toBeFocused();

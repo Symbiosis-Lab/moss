@@ -79,7 +79,8 @@ try {
     try {
       for (const width of [1280, 390]) for (const os of ['light', 'dark']) for (const stored of [null, 'light', 'dark']) {
         const cell = `${engineName} ${width}px OS ${os}, stored ${stored || 'none'}`;
-        const context = await browser.newContext({ colorScheme: os, viewport: { width, height: 800 } });
+        // A page with the live editor reloads itself once to start its service worker, which can cut off the next visit.
+        const context = await browser.newContext({ colorScheme: os, viewport: { width, height: 800 }, serviceWorkers: 'block' });
         if (stored) await context.addInitScript((theme) => { try { localStorage.setItem('moss-theme', theme); } catch {} }, stored);
         const page = await context.newPage();
         const measured = new Map();

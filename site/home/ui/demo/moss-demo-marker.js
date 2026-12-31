@@ -37,6 +37,7 @@ class MossDemoMarker extends HTMLElement {
     this.sceneName = name;
     this.locale = (document.documentElement.lang || 'en').toLowerCase();
     this.playing = false;
+    this.loading = false;
     this.failed = false;
 
     const id = `moss-demo-marker-${++markerSeq}`;
@@ -90,25 +91,32 @@ class MossDemoMarker extends HTMLElement {
   onDemoState = (event) => {
     if (event.detail.name !== this.sceneName) return;
     this.playing = event.detail.phase === 'playing';
+    this.loading = event.detail.phase === 'loading';
     this.failed = event.detail.phase === 'error';
     this.render();
   };
 
   render() {
     const verb = string(this.locale, this.playing ? 'stop' : 'play');
-    // A filled round ▶/■ plus the word (docs/reference/docs-demo.md, "Authoring") — demo.css visually
-    // hides the word and shows only the glyph. The glyph is always decorative (aria-hidden); the
-    // accessible name always comes from the button's own aria-labelledby self-reference, so the
-    // verb text is what that reference reads, hidden or not.
-    const glyph = document.createElement('span');
-    glyph.className = 'moss-demo-marker__glyph';
+    // The triangle's visual center sits left of its bounding-box center.
+    const glyph = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    glyph.setAttribute('viewBox', '0 0 20 20');
     glyph.setAttribute('aria-hidden', 'true');
-    glyph.textContent = this.playing ? '■' : '▶';
+    const shape = document.createElementNS(glyph.namespaceURI, 'path');
+    shape.setAttribute('d', this.playing
+      ? 'M6 6H14V14H6Z'
+      : 'M7 5.8 Q7 5 7.8 5.4 L15 9.5 Q15.8 10 15 10.5 L7.8 14.6 Q7 15 7 14.2Z');
+    glyph.append(shape);
     // check-docs-demo.mjs's markerState() reads this class to get the bare "Play"/"Stop" text.
     const verbText = document.createElement('span');
     verbText.className = 'moss-demo-marker__verb-text';
     verbText.textContent = verb;
-    this.button.replaceChildren(glyph, verbText);
+    // moss's own button spinner (site.css), shown while the scene loads.
+    const spinner = document.createElement('span');
+    spinner.className = 'moss-btn__spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    this.button.replaceChildren(glyph, verbText, spinner);
+    this.button.setAttribute('aria-busy', String(this.loading));
     this.status.textContent = this.failed ? string(this.locale, 'error') : '';
   }
 }

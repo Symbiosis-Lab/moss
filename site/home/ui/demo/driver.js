@@ -179,7 +179,7 @@ function rectOnPage(el) {
   return { left, top };
 }
 
-export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
+export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback }) {
   // `pointerEl` must already be shown: hidden, its `offsetWidth` is 0 and the pointer lands half
   // its size below and right of the target.
   function pointerTargetXY(el) {
@@ -190,8 +190,8 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     // that does, instead of a second constant here that CSS could silently drift from.
     const size = pointerEl.offsetWidth;
     return {
-      x: frameRect.left - hostRect.left + targetRect.left + targetRect.width / 2 - size / 2,
-      y: frameRect.top - hostRect.top + targetRect.top + targetRect.height / 2 - size / 2,
+      x: frameRect.left - hostRect.left - frameWrap.clientLeft + targetRect.left + targetRect.width / 2 - size / 2,
+      y: frameRect.top - hostRect.top - frameWrap.clientTop + targetRect.top + targetRect.height / 2 - size / 2,
     };
   }
 
@@ -203,8 +203,15 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
-  function hidePointer() {
-    pointerEl.hidden = true;
+  function pointerPosition() {
+    const dot = centerOf(pointerEl);
+    const pane = rectOnPage(frame);
+    return { x: dot.x - pane.left - frame.clientLeft, y: dot.y - pane.top - frame.clientTop };
+  }
+
+  function hover() {
+    const { x, y } = pointerPosition();
+    feedback.hover(frame.contentDocument.elementFromPoint(x, y));
   }
 
   // The pointer's last animated-to position, in frameWrap-local px — parsed back out of its own
@@ -221,10 +228,16 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
    * one owner of how long that takes: the click below awaits the animation's own `.finished`
    * instead of racing a separately-tracked duration. Resolves false, without moving the pointer to
    * its target position, if `signal` aborts mid-glide. */
-  async function glideTo(el, signal) {
+  async function glideTo(el, signal, move) {
     // Un-hide before measuring the target (pointerTargetXY's own comment): reading
     // pointerEl.offsetWidth while still `hidden` (display:none) would read 0.
-    pointerEl.hidden = false;
+    delete pointerEl.dataset.button;
+    if (pointerEl.hidden) {
+      pointerEl.hidden = false;
+      const cx = (frameWrap.clientWidth - pointerEl.offsetWidth) / 2;
+      const cy = (frameWrap.clientHeight - pointerEl.offsetHeight) / 2;
+      pointerEl.style.transform = `translate(${cx}px, ${cy}px)`;
+    }
     const { x, y } = pointerTargetXY(el);
     const from = currentPointerXY();
     const distance = Math.hypot(x - from.x, y - from.y);
@@ -232,6 +245,13 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       [{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${x}px, ${y}px)` }],
       { duration: travelDurationMs(distance), easing: 'ease-in-out', fill: 'forwards' },
     );
+    let tick;
+    function track() {
+      if (move) move();
+      else hover();
+      tick = requestAnimationFrame(track);
+    }
+    if (feedback || move) track();
     const onAbort = () => animation.cancel();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -240,6 +260,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       return false; // cancelled mid-glide
     } finally {
       signal?.removeEventListener('abort', onAbort);
+      if (tick) cancelAnimationFrame(tick);
     }
     animation.commitStyles();
     animation.cancel(); // release the effect now that the inline style carries the final position
@@ -253,56 +274,14 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     return sleep(dwellMs(button), signal);
   }
 
-  // The dip/ring Animation objects the last press() call created (Web Animations API, from
-  // dot.animate()/ring.animate() below) — tracked explicitly so a back-to-back press can cancel
-  // exactly those two rather than querying `element.getAnimations()`, which returns EVERY
-  // animation affecting the element, including the declarative CSS `moss-demo-hollow` keyframe a
-  // right-click's own `data-button="right"` mutation (below) just triggered on the same `dot`.
-  // Calling `.cancel()` on that CSSAnimation object the instant it starts is what silently killed
-  // the hollow look entirely (confirmed with an instrumented `getAnimations()`/MutationObserver
-  // probe in both engines: the hollow keyframe reports `playState: "running"` one synchronous
-  // call after `data-button` is set, then never renders a single hollow frame afterwards) — not
-  // "too early", but never at all, which is what an owner watching for it reports as "too early"
-  // (no hollow at the press they expected, so the next thing they see — the solid dot already
-  // mid-glide toward the NEXT target — reads as the look never having arrived on time). Tracking
-  // our own two animations here fixes that without weakening the "a still-running previous press
-  // is cancelled first" guarantee the comment below still describes.
-  let activeDip = null;
-  let activeGlow = null;
-
-  /** Presses the pointer (docs/reference/docs-demo.md, "The pointer"): records which button on the
-   * pointer element itself (`data-button="left"|"right"`) — demo.css keys every visual treatment,
-   * including a right-click's hollow dotted dot, off that attribute alone. The attribute is cleared and reflowed before
-   * being reapplied so that CSS keyframe restarts
-   * even when back-to-back presses use the same button, which a bare reassignment to an unchanged
-   * attribute value would not trigger. Restarts the dot's dip (never a grow, only ~88% and back)
-   * and the ring's expand-and-fade via the Web Animations API; a still-running previous press is
-   * cancelled first so back-to-back presses each get a full animation instead of blending into
-   * one. Resolves once the dip completes (PACE.pressDipMs) — the ring keeps fading in the
-   * background through the hold that follows (docs/reference/docs-demo.md, "Pace": "during the hold"),
-   * so this does not block on it. An abort cancels both animations early rather than leaving them
-   * running past the load that started them. */
+  let activeDip, activeGlow;
   function press(button, signal) {
-    // The right-click look is a CSS keyframe keyed off
-    // `[data-button="right"]` and only restarts on a genuine attribute mutation — reassigning the
-    // SAME value again is a no-op the browser doesn't restyle for. Only that one case (two
-    // right-clicks back to back) needs the clear-and-reflow trick; every other press already
-    // mutates the attribute on its own (including left, which no CSS animation keys off at all),
-    // so this stays a single DOM mutation per press there — load-bearing for
-    // checkVersionsAfterChainAndPointer's own press count in check-docs-demo.mjs, which counts
-    // one MutationObserver record per press.
-    if (button === 'right' && pointerEl.dataset.button === 'right') {
-      pointerEl.removeAttribute('data-button');
-      void pointerEl.offsetWidth;
-    }
     pointerEl.dataset.button = button;
-    const dot = pointerEl.querySelector('.moss-demo__pointer-dot');
+    const arrow = pointerEl.querySelector('.moss-demo__arrow');
     const ring = pointerEl.querySelector('.moss-demo__pointer-ring');
-    // Cancel only the WAAPI animations THIS module created for the previous press — never
-    // `dot.getAnimations()` (see the comment on activeDip/activeGlow above).
     activeDip?.cancel();
     activeGlow?.cancel();
-    const dip = dot.animate(
+    const dip = arrow.animate(
       [{ transform: 'scale(1)' }, { transform: `scale(${PRESS_DIP_SCALE})`, offset: 0.35 }, { transform: 'scale(1)' }],
       { duration: PACE.pressDipMs, easing: 'ease-out' },
     );
@@ -423,23 +402,49 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     // still be moving it into its final position (waitForRectStable's own comment) — settle
     // before glideTo takes its one-time reading of where to send the pointer.
     await waitForRectStable(el, signal);
-    if (signal?.aborted) { hidePointer(); return false; }
+    if (signal?.aborted) return false;
     const arrived = await glideTo(el, signal);
-    if (!arrived) { hidePointer(); return false; }
-    if (!(await dwell(button, signal))) { hidePointer(); return false; }
-    if (presses === 1) dispatch?.(el);
+    if (!arrived) return false;
+    if (feedback) hover();
+    if (!(await dwell(button, signal))) return false;
+    // Menu actions fire on mousedown and can remove the row immediately.
+    const previewPress = dispatch && feedback?.down(PACE.pressDipMs);
+    if (presses === 1 && !previewPress) dispatch?.(el);
     for (let i = 0; i < presses; i++) {
       const pressed = await press(button, signal);
-      if (!pressed) { hidePointer(); return false; }
-      if (i < presses - 1 && !(await sleep(PACE.dblclickGapMs, signal))) { hidePointer(); return false; }
+      if (!pressed) return false;
+      if (i < presses - 1 && !(await sleep(PACE.dblclickGapMs, signal))) return false;
     }
-    if (presses > 1) dispatch?.(el);
+    if (previewPress) feedback.up();
+    if (presses > 1 || previewPress) dispatch?.(el);
     const held = await hold(reveals, signal);
-    hidePointer();
+    feedback?.clear();
     return held;
   }
 
   return {
+    async follow(name, { signal, instant }) {
+      const doc = frame.contentDocument;
+      const mac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform);
+      const key = mac ? 'Meta' : 'Control';
+      const held = mac ? { metaKey: true } : { ctrlKey: true };
+      // A new preview invalidates cached references. Keep the dwell without motion
+      // so the editor can resolve the new link before it handles mousedown.
+      if (instant && !await dwell('left', signal)) return false;
+      const content = doc.querySelector('.cm-content');
+      if (!instant) pointerEl.dataset.key = mac ? '⌘' : 'Ctrl';
+      content.dispatchEvent(new KeyboardEvent('keydown', { key, ...held, bubbles: true }));
+      try {
+        return await pressSequence(name, { button: 'left', signal, instant, dispatch(el) {
+          dispatchMouse(el, 'mousedown', { ...held, buttons: 1 });
+          dispatchMouse(el, 'mouseup', held);
+        } });
+      } finally {
+        delete pointerEl.dataset.key;
+        content.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+      }
+    },
+    point(name, options) { return pressSequence(name, { ...options, button: 'left' }); },
     // Types into a named target a character at a time, on PACE.typeIntoCharMs's fixed cadence, for
     // the interface's own `<input>` fields (a rename prompt, a properties search box).
     // Commits with a real Enter keydown/keyup, since typing a name and pressing Enter is one
@@ -520,6 +525,39 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     dblclickInstant(name, opts = {}) {
       return pressSequence(name, { ...opts, dispatch: dispatchDblClick, instant: true });
     },
+    // The editor captures pointer events on its grips. The divider tracks the mouse on the document.
+    async dragHandle(from, to, { signal, reveals, instant, mouse = false }) {
+      const doc = frame.contentDocument;
+      const source = await awaitTarget(findTarget, doc, from, signal);
+      const target = source && await awaitTarget(findTarget, doc, to, signal);
+      if (!target) return false;
+      const receiver = mouse ? doc : source.closest('.cm-editor');
+      const EventClass = mouse ? frame.contentWindow.MouseEvent : frame.contentWindow.PointerEvent;
+      const send = (type, { x, y }) => {
+        const receiverForEvent = type === 'down' ? source : receiver;
+        receiverForEvent.dispatchEvent(new EventClass((mouse ? 'mouse' : 'pointer') + type, {
+          bubbles: true, cancelable: true, isPrimary: true, pointerType: 'mouse',
+          screenX: x, screenY: y, clientX: x, clientY: y, buttons: type === 'up' ? 0 : 1,
+        }));
+      };
+      const start = centerOf(source);
+      let dropped = false;
+      try {
+        if (!instant && (!await glideTo(source, signal) || !await dwell('left', signal))) return false;
+        send('down', start);
+        if (!instant && !await press('left', signal)) return false;
+        const move = () => send('move', pointerPosition());
+        if (!instant && !await glideTo(target, signal, move)) return false;
+        send('move', centerOf(target));
+        if (!instant && !await dwell('left', signal)) return false;
+        send('up', centerOf(target));
+        dropped = true;
+        return instant || hold(reveals, signal);
+      } finally {
+        if (!dropped) send(mouse ? 'up' : 'cancel', start);
+        feedback?.clear();
+      }
+    },
     async drag(from, to, { signal, reveals } = {}) {
       const source = await awaitTarget(findTarget, frame.contentDocument, from, signal);
       if (!source) return false;
@@ -542,7 +580,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
         return await play();
       } finally {
         if (started) dispatchDrag('dragend', source, data);
-        hidePointer();
+        feedback?.clear();
       }
     },
     async dragInstant(from, to, { signal } = {}) {

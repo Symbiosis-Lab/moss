@@ -31,7 +31,6 @@
  * Test artifacts: nothing on disk; the harness fs is in-memory.
  */
 import { test, expect } from "../../support/browser-test";
-import { recordTimingSample } from "../../e2e/helpers/timing-report";
 
 test.describe("Onboarding: Start writing card", () => {
   test.beforeEach(async ({ page }) => {
@@ -54,8 +53,11 @@ test.describe("Onboarding: Start writing card", () => {
     await expect(start).toContainText("Start writing");
   });
 
-  test("click Start writing → creates index.md → loadFile invoked", async ({ page }) => {
-    const t0 = Date.now();
+  test("click Start writing → creates index.md → loadFile invoked", async ({ page, browserName }) => {
+    await page.evaluate(() => {
+      window.addEventListener("click", () => { (window as unknown as { __clickedAt: number }).__clickedAt = Date.now(); }, { capture: true, once: true });
+    });
+    const asked = Date.now();
     await page.locator('[data-folder-mode-card="start-writing"]').click();
 
     // Handler is fire-and-forget (the void-wrapped async dispatcher in
@@ -93,11 +95,13 @@ test.describe("Onboarding: Start writing card", () => {
     });
     expect(loaded).toBe("index.md");
 
-    recordTimingSample({
-      phase: "start-writing.handler",
-      spec: "onboarding-start-writing.spec.ts",
-      durationMs: Date.now() - t0,
+    // The app answers for the time from the click to the load; the browser driver's wait before the click is only printed.
+    const { clickedAt, loadedAt } = await page.evaluate(() => {
+      const w = window as unknown as { __clickedAt: number; __onbHarness: { loadedAt: number } };
+      return { clickedAt: w.__clickedAt, loadedAt: w.__onbHarness.loadedAt };
     });
+    console.log(`[start-writing] ${browserName}: click arrived after ${clickedAt - asked} ms, file loaded ${loadedAt - clickedAt} ms later`);
+    expect(loadedAt - clickedAt, "ms from the click to loadFile").toBeLessThanOrEqual(500);
   });
 
   test("saveEditorContent persists body", async ({ page }) => {

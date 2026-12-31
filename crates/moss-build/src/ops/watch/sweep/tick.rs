@@ -31,7 +31,7 @@ pub(crate) async fn run(
     let folder = session.folder.clone();
     let folder_str = folder.to_string_lossy().to_string();
     let social = folder.join(".moss").join("data").join("social");
-    let cloud_root = crate::build::cloud_provider::detect_from_path(&folder).is_some();
+    let cloud_root = crate::build::cloud_readiness::provider::detect_from_path(&folder).is_some();
     let (tick_every, walk_every) =
         super::tick_and_walk_every(if cloud_root { CLOUD_WALK_EVERY_TICKS } else { LOCAL_WALK_EVERY_TICKS });
 

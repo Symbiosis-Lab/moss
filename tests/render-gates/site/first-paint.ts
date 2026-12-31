@@ -7,10 +7,10 @@ export async function settle(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-/** Delays the site script so the first frame paints before it runs, as on a slow phone. */
+/** Holds the site script until the first frame has painted, as on a slow phone. A page that never paints gets it anyway, and `paintedFirst` says so. */
 export async function holdScript(page: Page): Promise<void> {
   await page.route(/\/theme\.[^/]*js(\?|$)/, async (route) => {
-    await new Promise((r) => setTimeout(r, 700));
+    await page.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0, undefined, { timeout: 10_000 }).catch(() => {});
     await route.continue();
   });
 }

@@ -314,7 +314,7 @@ fn a_file_that_merely_quotes_the_stamp_is_not_moss_s() {
 /// The stamp sits after any frontmatter, so [`split_stamp`] scans a window
 /// rather than line 1 — and a file whose stamp falls outside that window is one
 /// moss can write and never read back: permanently `user_owned`, and never
-/// refreshed again. `references/example.md`
+/// refreshed again. `references/first-site.md`
 /// already contains `---` lines; the day one of them opens a file, the window
 /// is what saves it.
 #[test]
@@ -681,5 +681,20 @@ fn a_build_refreshes_the_agent_files_sync_wrote() {
     for file in [&skill, &rule] {
         let after = std::fs::read_to_string(file).unwrap();
         assert!(!after.contains("Older guidance."), "the managed file was not refreshed: {after}");
+    }
+}
+
+/// The binding is the only help an agent gets when its shell has no `moss`, so
+/// it names the folder each installer in `site/` writes to unless told otherwise.
+#[test]
+fn the_binding_names_where_each_installer_puts_moss() {
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site");
+    for (installer, default, place) in [
+        ("install.sh", "$HOME/.local/bin", "`~/.local/bin/moss`"),
+        ("install.ps1", r"$env:LOCALAPPDATA 'Programs\moss'", r"`%LOCALAPPDATA%\Programs\moss\moss.exe`"),
+    ] {
+        let script = std::fs::read_to_string(site.join(installer)).unwrap();
+        assert!(script.contains(default), "{installer} no longer installs to {default}");
+        assert!(CLI_BINDING.contains(place), "{place} is missing from {CLI_BINDING}");
     }
 }

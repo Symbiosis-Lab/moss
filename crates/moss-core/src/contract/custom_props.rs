@@ -326,7 +326,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-gallery-row-height",
         owner: "moss-gallery",
         default: "16rem",
-        description: "Height of each row in a `:::gallery rows` (the justified layout). Every photo in a row is scaled to this height, so the row's widths fill the container and each photo keeps its proportions. Set it on the gallery or on an ancestor; a narrow screen (600px and under) overrides it with 9rem so a row holds about two photos.",
+        description: "Height of each row in a `:::gallery rows` (the justified layout). Every photo in a row is scaled to this height, so the row's widths fill the container and each photo keeps its proportions. Set it on the gallery or on an ancestor; a narrow screen (600px and under) overrides a value set on an ancestor with 0.32 of the page column's width, at most 9rem, so that two 4:3 photos share a row.",
     },
     CustomProp {
         name: "--moss-gallery-gap",
@@ -650,7 +650,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-footer-end",
         owner: "footer.container",
         default: "var(--moss-space-2xl)",
-        description: "The space at the very end of the page, below the footer's last content. moss's colophon (the \"Published with moss\" line) puts the same space above itself, and the footer keeps it when a theme hides the colophon. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone.",
+        description: "The space at the very end of the page, below the footer's last content. moss's mark keeps it below the footer's line when it sits on that line, and puts the same space above itself when it closes the footer on its own row; the footer keeps it when a theme hides the mark. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone.",
     },
     CustomProp {
         name: "--moss-bg",

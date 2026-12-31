@@ -1,0 +1,12 @@
+{
+  "surface": "window",
+  "after": "arrange",
+  "steps": [
+    {"click": "insert.plus", "reveals": 5},
+    {"click": "insert.page", "reveals": 0},
+    {"typeInto": {"target": "link.title", "text": {"en": "The Lamb", "zh-hans": "题跋", "zh-hant": "題跋"}}},
+    {"click": "completion.createPage", "reveals": 0},
+    {"follow": "link.destination", "reveals": 0},
+    {"write": {"target": "text.end", "text": {"en": "Little Lamb, who made thee?", "zh-hans": "个山自题。", "zh-hant": "個山自題。"}}, "reveals": 0}
+  ]
+}

@@ -275,7 +275,7 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   });
 
   const count = starters.length;
-  let state: StarterPickerState = { previewed: 0, selected: null };
+  let state: StarterPickerState = { previewed: 0, selected: 0 };
 
   const cardEl = (index: number) => root.querySelector<HTMLElement>(`[${ATTR}-card="${index}"]`);
   const listEl = root.querySelector<HTMLElement>(`[${ATTR}-list]`);
@@ -311,12 +311,12 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   // "Use this starter folder" is applying: the card shows the copy's progress from the row's `applying`.
   let applying = false;
 
-  /** "Use this starter folder" is enabled for a selected, available starter that this moss can use. While it applies it
+  /** "Use this starter folder" is enabled when the selected starter is available and this moss can use it. While it applies it
    *  says so and refuses clicks with `aria-disabled` rather than `disabled`: WebKit drops focus from a focused
    *  button that turns disabled, and the person's focus is on it. */
   const refreshUse = () => {
     if (!useBtn) return;
-    const row = state.selected === null ? undefined : starters[state.selected];
+    const row = starters[state.selected];
     useBtn.disabled = !applying && (!row?.available || store.stateOf(row.id).kind === "unavailable");
     for (const attr of ["aria-disabled", "aria-busy"]) {
       if (applying) useBtn.setAttribute(attr, "true");
@@ -325,8 +325,8 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
     useBtn.textContent = t(applying ? "onboard.starter.use_busy" : "onboard.starter.use_button");
   };
 
-  /** Move the persistent `aria-selected` accent border to `index` and
-   *  enable "Use this starter folder". Separate from `paintPreviewed`: a selection
+  /** Move the persistent `aria-selected` accent border to `index`, the starter
+   *  "Use this starter folder" uses. Separate from `paintPreviewed`: a selection
    *  survives hovering elsewhere, a previewed index doesn't. */
   const paintSelected = (index: number) => {
     for (const el of root.querySelectorAll<HTMLElement>(`[${ATTR}-card][aria-selected="true"]`)) {
@@ -372,7 +372,7 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   };
 
   const applyStarter = async () => {
-    const row = state.selected === null ? undefined : starters[state.selected];
+    const row = starters[state.selected];
     if (applying || !row?.available) return;
     applying = true;
     refreshUse();
@@ -396,6 +396,13 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   const previewIndex = (index: number) => {
     relay.switchTo(index);
     want(index);
+  };
+
+  /** Shows the state after a click, a key or the opening: the selected starter is also the one previewed. */
+  const showSelected = () => {
+    paintPreviewed(state.selected);
+    paintSelected(state.selected);
+    previewIndex(state.selected);
   };
 
   const backToCards = () => {
@@ -437,9 +444,7 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
       if (card) {
         const index = Number(card.getAttribute(`${ATTR}-card`));
         state = stepStarterPicker(state, { type: "Select", index }, count);
-        paintPreviewed(state.previewed);
-        paintSelected(index);
-        previewIndex(index);
+        showSelected();
       }
     },
     { signal },
@@ -514,15 +519,12 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
         const next = stepStarterPicker(state, { type: ev.key === "ArrowDown" ? "ArrowDown" : "ArrowUp" }, count);
         if (next === state) return;
         state = next;
-        paintPreviewed(state.previewed);
-        previewIndex(state.previewed);
+        showSelected();
       } else if (ev.key === "Enter") {
         if (onCardButton) return;
         ev.preventDefault();
         state = stepStarterPicker(state, { type: "Select", index: state.previewed }, count);
-        paintPreviewed(state.previewed);
-        paintSelected(state.previewed);
-        previewIndex(state.previewed);
+        showSelected();
       } else if (ev.key === "Escape") {
         // Escape always goes back — there is no picker
         // state for the reducer to represent that transition into, so it
@@ -534,12 +536,10 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
     { signal },
   );
 
-  // Card 0 previewed and focused on mount so Up/Down work at once (the
-  // "Starter folder" card just clicked is gone, so focus would otherwise fall to
-  // <body>) — and it is the starter on screen, so it is wanted at once, same
-  // as any other hover.
-  paintPreviewed(0);
-  previewIndex(0);
+  // Card 0 is selected and focused on mount, so Up/Down and "Use this starter
+  // folder" work at once (the "Starter folder" card just clicked is gone, so
+  // focus would otherwise fall to <body>).
+  showSelected();
 }
 
 /** "Use this starter folder" failed: the person reads words for what they can do about it; the error itself goes to the log. */

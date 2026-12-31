@@ -2,6 +2,7 @@
 import { parseFlatFrontmatter, Vault } from './vault';
 
 import blakeHomeMd from "./fixtures/blake/William Blake.md";
+import blakeHomeDeMd from "./fixtures/blake-de/William Blake.md";
 import songsHomeMd from "./fixtures/blake/Songs of Experience/Songs of Experience.md";
 import tygerMd from "./fixtures/blake/Songs of Experience/The Tyger.md";
 import londonMd from "./fixtures/blake/Songs of Experience/London.md";
@@ -33,8 +34,16 @@ interface Project {
   older: (body: string) => [string, string];
 }
 
-const without = (body: string, separator: string, parts: number) => `${body.split(separator).slice(0, -parts).join(separator)}\n`;
-const inscriptions = (body: string): [string, string] => [without(body, "\n\n---\n\n", 1), without(body, "\n\n---\n\n", 2)];
+/** The page without its first block, and the divider after it: how the sample page read before its top was written. */
+const withoutFirstBlock = (body: string): string => {
+  const blocks = body.split("\n\n").slice(1);
+  if (blocks[0]?.trim() === "---") blocks.shift();
+  return blocks.join("\n\n");
+};
+const earlier = (body: string): [string, string] => {
+  const newer = withoutFirstBlock(body);
+  return [newer, withoutFirstBlock(newer)];
+};
 
 const BLAKE: Project = {
   name: "William Blake",
@@ -47,9 +56,12 @@ const BLAKE: Project = {
     "Songs of Experience/A Poison Tree.md": poisonTreeMd,
   },
   open: "Songs of Experience/The Tyger.md",
-  label: "Before varying the refrain",
-  older: (body) => [body.replace("Dare frame", "Could frame"), without(body, "\n\n", 1)],
+  label: "Before the first verse",
+  older: earlier,
 };
+
+// The German homepage types into this page; the poems stay in Blake's English.
+const BLAKE_DE: Project = { ...BLAKE, pages: { ...BLAKE.pages, "William Blake.md": blakeHomeDeMd } };
 
 const ZHUDA: Project = {
   name: "八大山人",
@@ -62,8 +74,8 @@ const ZHUDA: Project = {
     "畫/魚石圖.md": yushiMd,
   },
   open: "畫/個山小像.md",
-  label: "黃檗一贊之前",
-  older: inscriptions,
+  label: "寫第一段之前",
+  older: earlier,
 };
 
 const ZHUDA_HANS: Project = {
@@ -77,11 +89,11 @@ const ZHUDA_HANS: Project = {
     "画/鱼石图.md": yushiHansMd,
   },
   open: "画/个山小像.md",
-  label: "黄檗一赞之前",
-  older: inscriptions,
+  label: "写第一段之前",
+  older: earlier,
 };
 
-const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
+const PROJECTS: Record<string, Project> = { de: BLAKE_DE, "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
 
 /** The project a page in `lang` opens, and the page that opens first, relative to its root. */
 export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
@@ -95,19 +107,25 @@ export function openProject(lang: string): { vault: Vault; defaultOpenRel: strin
   return { vault, defaultOpenRel: open };
 }
 
-/** A folder a framing page gives the editor: its name, its files' texts by path, and the one to open. */
-export interface Seed { name: string; pages: Record<string, string>; open: string }
+/** A row the framing page adds to the folder's own menu. */
+interface MenuRow { id: string; label: string; run(): void }
+
+/** A folder a framing page gives the editor: its name, its files' texts by path, the one to open, and its own menu rows.
+ *  `urlOf` is the address the page's own build gave a file, or null while it has none; without it the demo works one out. */
+export interface Seed { name: string; pages: Record<string, string>; open: string; menu?: MenuRow[]; urlOf?: (path: string) => string | null }
 
 /** The folder the framing page holds in `__mossSeed`, or undefined when there is none the editor can open. */
 export function seedFrom(parent: unknown): Seed | undefined {
   let seed: unknown;
   try { seed = (parent as { __mossSeed?: unknown }).__mossSeed; } catch { return undefined; } // another origin
   if (!seed || typeof seed !== 'object') return undefined;
-  const { name, pages, open } = seed as Record<string, unknown>;
+  const { name, pages, open, menu, urlOf } = seed as Record<string, unknown>;
   if (typeof name !== 'string' || !/^[^/\\]+$/.test(name) || name === '..' || !pages || typeof pages !== 'object') return undefined;
   if (!Object.values(pages).every((text) => typeof text === 'string')) return undefined;
   if (typeof open !== 'string' || !Object.hasOwn(pages, open)) return undefined;
-  return { name, pages: pages as Record<string, string>, open };
+  if (menu !== undefined && (!Array.isArray(menu) || !menu.every((row) => typeof row?.id === 'string' && typeof row.label === 'string' && typeof row.run === 'function'))) return undefined;
+  if (urlOf !== undefined && typeof urlOf !== 'function') return undefined;
+  return { name, pages: pages as Record<string, string>, open, ...(menu && { menu }), ...(urlOf && { urlOf: urlOf as Seed['urlOf'] }) };
 }
 
 /** A folder of the given pages, each a file's text keyed by its path inside the folder. */

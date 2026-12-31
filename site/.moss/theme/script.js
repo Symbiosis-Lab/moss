@@ -1,3 +1,4 @@
+import('/home/editions.js');
 // Safari reads an SVG favicon's base styles only, never the @media (prefers-color-scheme) rule in
 // favicon.svg, so it would keep the light icon on a dark system. Swapping each link's href works in
 // every engine; favicon-dark.svg's header says how its PNG counterparts are made.
@@ -20,94 +21,84 @@
   query.addEventListener('change', (event) => apply(event.matches));
 })();
 
-// A page's ▶ is a plain link, `[▶](#scene=tree)` (docs/reference/docs-demo.md). Each becomes a
-// <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
-// `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor, or the Analytics tab, goes after the title
-// where the stylesheet sets it beside the text, after the first paragraph where the window is
-// narrower. Any other surface follows the paragraph of its first ▶. The whole window takes the place of the still after its first ▶, which ends the
-// sentence that introduces it. demo.css hides a
-// link that was never upgraded.
+// The full window stays in the article. Smaller panels sit beside the text on wide screens.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
-  const demo = (file) => new URL(`../../home/ui/demo/${file}`, window.mossTheme.base).href;
+  const demo = (file) => {
+    const url = new URL(`../../home/ui/demo/${file}`, window.mossTheme.base);
+    if (file.endsWith('.js')) url.search = 'v=steps4';
+    return url.href;
+  };
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
-  const first = sceneOf(sceneLinks[0]);
-  const surface = fetch(demo(`scenes/${first}.json`))
-    .then((res) => (res.ok ? res.json() : {}))
-    .then((scene) => scene.surface ?? 'editor');
-  // In this order: a marker's click reaches a frame only once the frame's listener is attached.
-  Promise.all([surface, import(demo('demo-frame.js'))])
-    .then(([kind]) => import(demo(`moss-${kind}-demo.js`)).then(() => kind))
-    .then((kind) => import(demo('moss-demo-marker.js')).then(() => kind))
-    .then((kind) => {
-      const article = document.querySelector('article');
-      const frame = document.createElement(`moss-${kind}-demo`);
-      if (kind === 'window') {
-        const still = [...article.querySelectorAll('img')]
-          .find((img) => sceneLinks[0].compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING);
-        const block = still?.closest('figure, p');
-        frame.setAttribute('scene', first);
-        if (block) {
-          // The still goes in first: the window looks for it as it connects.
-          frame.append(still);
-          if (block.dataset.width) frame.dataset.width = block.dataset.width;
-          block.before(frame);
-          if (!block.textContent.trim() && !block.querySelector('img, video')) block.remove();
-        } else {
-          sceneLinks[0].closest('p')?.after(frame);
-        }
+  async function mountDemo() {
+    const inline = sceneLinks.find(link => link.closest('p')?.nextElementSibling?.matches('figure:has(img[src*="/write-and-preview."])'));
+    const panels = sceneLinks.filter(link => !inline || link.parentElement !== inline.parentElement);
+    if (inline) {
+      const { mountWindow, activateWorker } = await import(demo('moss-window-demo.js'));
+      mountWindow(inline);
+      // An isolated article needs an isolated document for its separate Versions frame too.
+      if (panels.length && crossOriginIsolated) {
+        await activateWorker('/demo-isolation.js', { scope: demo('../app-editor.html') });
       }
-      // The window's Settings goes under the paragraph whose ▶ opens it, at the column's width.
-      if (kind === 'settings') {
-        frame.dataset.width = 'wide';
-        sceneLinks[0].closest('p, li')?.after(frame);
-      }
-      for (const link of sceneLinks) {
-        const marker = document.createElement('moss-demo-marker');
-        marker.setAttribute('name', sceneOf(link));
-        link.replaceWith(marker);
-      }
-      if (kind !== 'window') {
-        const beside = matchMedia('(min-width: 1100px)').matches;
-        article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
-      } else if (kind !== 'window') {
-        // Any other surface follows the paragraph its first ▶ ends, at the column's width.
-        article.querySelector('moss-demo-marker')?.closest('p')?.after(frame);
-      }
-    })
-    .catch((error) => {
-      console.error('Could not load the moss demo frame', error);
-    });
+    }
+    if (!panels.length) return;
+    const paragraph = panels[0].closest('p');
+    const response = await fetch(demo(`scenes/${sceneOf(panels[0])}.json`));
+    if (!response.ok) throw new Error(response.statusText);
+    const kind = (await response.json()).surface ?? 'editor';
+    await import(demo(`moss-${kind}-demo.js`));
+    await import(demo('moss-demo-marker.js'));
+    const article = document.querySelector('article');
+    const frame = document.createElement(`moss-${kind}-demo`);
+    for (const link of panels) {
+      const marker = document.createElement('moss-demo-marker');
+      marker.setAttribute('name', sceneOf(link));
+      link.replaceWith(marker);
+    }
+    if (inline) return paragraph.after(frame);
+    const beside = matchMedia('(min-width: 1100px)').matches;
+    article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
+  }
+  // A browser cuts off a page's requests as it leaves; that is not a failure to report.
+  let leaving = false;
+  addEventListener('beforeunload', () => { leaving = true; });
+  mountDemo().catch((error) => { if (!leaving) console.error('Could not load the moss demo frame', error); });
 }
 
-// Docs front page: the reader's own system comes first, filled and in full words, and only its
-// note stays under the buttons. Pointing at another button, or reaching it by keyboard, shows that
-// one's note instead. A phone gets no note; an unknown system keeps the page as written.
+// Keep the platform name when the full download label no longer fits.
 (() => {
   const row = document.querySelector('article .moss-buttons:has(> [href$=".dmg"])');
-  const phone = /iphone|ipad|android/i.test(navigator.userAgent);
+  if (!row) return;
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
-  const file = phone ? 'none' : /win/i.test(platform) ? '.exe' : /linux/i.test(platform) ? '.deb' : /mac/i.test(platform) ? '.dmg' : null;
-  if (!row || !file) return;
-  const primary = row.firstElementChild;
-  const mine = row.querySelector(`[href$="${file}"]`) ?? primary;
-  if (mine !== primary) {
-    const [name, label] = [mine.firstChild, primary.firstChild];
-    [name.data, label.data] = [label.data.replace('macOS', name.data), 'macOS'];
-    [mine.dataset.role, primary.dataset.role] = ['primary', 'secondary'];
-    primary.before(mine);
+  const phone = /iphone|ipad|android/i.test(navigator.userAgent) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const file = phone ? null : /^win/i.test(platform) ? '.exe' : /linux/i.test(platform) ? '.deb' : /mac/i.test(platform) ? '.dmg' : null;
+  const mine = file && row.querySelector(`[href$="${file}"]`);
+  const label = row.firstElementChild.firstChild.data;
+  for (const button of row.children) {
+    const name = button.firstChild;
+    button.dataset.platform = name.data.includes('macOS') ? 'macOS' : name.data;
+    name.data = button.dataset.platform;
+    button.dataset.role = button === mine ? 'primary' : 'secondary';
   }
-  const notes = [...row.parentElement.querySelectorAll(':scope > p:has(> [href*="/latest/download/"])')];
-  const show = (button) => {
-    for (const note of notes) note.toggleAttribute('data-away', phone || note.querySelector('a').href !== button.href);
+  if (mine) {
+    row.prepend(mine);
+    const small = matchMedia('(max-width: 32rem)');
+    const update = () => { mine.firstChild.data = small.matches ? mine.dataset.platform : label.replace('macOS', mine.dataset.platform); };
+    update();
+    small.addEventListener('change', update);
+  }
+  const notes = row.parentElement.querySelectorAll(':scope > p:has(> [href*="/latest/download/"])');
+  const show = button => {
+    for (const note of notes) note.toggleAttribute('data-away', note.querySelector('a').href !== button?.href);
   };
   show(mine);
-  const beside = matchMedia('(min-width: 900px) and (hover: hover)');
-  for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
-    row.addEventListener(type, (event) => {
-      if (beside.matches) show(row.querySelector(':hover') ?? row.querySelector(':focus-visible') ?? mine);
-    });
-  }
+  const hover = matchMedia('(hover: hover)');
+  row.addEventListener('pointerover', event => {
+    if (hover.matches) show(event.target.closest('a') ?? mine);
+  });
+  row.addEventListener('pointerleave', () => show(row.querySelector('a:focus-visible') ?? mine));
+  row.addEventListener('focusin', event => { if (hover.matches) show(event.target); });
+  row.addEventListener('focusout', () => show(mine));
 })();
 // fan-out:begin
 // The fan-out plays once when it is on screen, and again when asked. The clip is the clock: each place's
@@ -148,3 +139,40 @@ if (sceneLinks.length > 0) {
   }
 })();
 // fan-out:end
+
+// The built-in Copy control needs the secure Clipboard API. A private HTTP preview lacks it.
+(() => {
+  const line = document.querySelector('body[data-path$="/docs/"] article > .moss-code-line');
+  if (!line || navigator.clipboard?.writeText || line.querySelector('.moss-copy')) return;
+  const [copy, copied, manual] = {
+    de: ['Kopieren', 'Kopiert', 'Markiert. Mit ⌘C oder Strg+C kopieren.'],
+    'zh-hans': ['复制', '已复制', '已选中，请按 ⌘C 或 Ctrl+C'],
+    'zh-hant': ['複製', '已複製', '已選取，請按 ⌘C 或 Ctrl+C'],
+  }[document.documentElement.lang.toLowerCase()] ?? ['Copy', 'Copied', 'Selected. Press ⌘C or Ctrl+C to copy.'];
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'moss-copy';
+  button.setAttribute('aria-label', copy);
+  button.dataset.done = copied;
+  const status = document.createElement('span');
+  status.className = 'visually-hidden';
+  status.setAttribute('role', 'status');
+  line.append(button, status);
+  let timer;
+  button.addEventListener('click', () => {
+    const selection = getSelection();
+    selection.selectAllChildren(line.querySelector('code'));
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    clearTimeout(timer);
+    status.textContent = ok ? copied : manual;
+    status.classList.toggle('visually-hidden', ok);
+    button.toggleAttribute('data-copied', ok);
+    if (ok) selection.removeAllRanges();
+    timer = setTimeout(() => {
+      button.removeAttribute('data-copied');
+      status.textContent = '';
+      status.className = 'visually-hidden';
+    }, ok ? 1600 : 5000);
+  });
+})();

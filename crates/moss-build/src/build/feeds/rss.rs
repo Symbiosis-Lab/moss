@@ -187,6 +187,7 @@ fn for_readers(html: &str, page: &str, site: &str, doc_url_path: &str, never_mad
                 Ok(())
             }),
             lol_html::element!("img", |el| {
+                if crate::syndication::shape::drop_dark_twin(el) { return Ok(()); }
                 if let Some(src) = el.get_attribute("src") {
                     let src = crate::build::markdown::html_post::original_src(&src, doc_url_path, never_made).unwrap_or(src);
                     el.set_attribute("src", &crate::syndication::shape::absolute(&src, page, site))?;
@@ -350,6 +351,19 @@ mod tests {
             assert!(feed.contains("https://example.org/notes/spring/bank.webp"), "{feed}");
         }
         assert!(rss.contains(r#"href="https://example.org/notes/other/?utm_source=rss&utm_medium=feed""#), "{rss}");
+    }
+
+    /// A feed reader cannot switch themes: it gets the light picture of a pair.
+    #[test]
+    fn both_feeds_carry_the_light_picture_of_a_dark_pair() {
+        let html = r#"<figure><img src="a.png" alt="Window" data-hero-variant="light"><img src="a-dark.png" alt="" data-hero-variant="dark"></figure>"#;
+        let docs = vec![create_test_document("Spring", Some("2026-03-01"), "notes/spring/index.html", html)];
+        let rss = generate_rss_feed(&docs, "A site", "https://example.org", None, None);
+        let json = crate::build::feeds::json_feed::json_feed(&feed_items(&docs, "https://example.org", &Default::default()), "A site", "https://example.org", "en", &Default::default());
+        for feed in [&rss, &json] {
+            assert!(feed.contains("notes/spring/a.png"), "{feed}");
+            assert!(!feed.contains("a-dark.png"), "{feed}");
+        }
     }
 
     /// A variant the build will never make is not what a feed names: the

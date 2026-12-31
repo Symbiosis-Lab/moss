@@ -1735,7 +1735,8 @@ test("an event's start and end open date and time controls that write what the b
 test("the shell follows the site's theme and page colour", async ({ page }) => {
   const { shell, preview } = await openShell(page, serve, 'Hello garden.');
   const pageColor = () => shell.evaluate(() => document.documentElement.style.getPropertyValue('--moss-page-color'));
-  const siteColor = () => preview.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--moss-color-bg').trim());
+  // The first build's reload can replace the page under an evaluate, which then throws; waitForFunction asks the new page.
+  const siteColor = async () => (await preview.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--moss-color-bg').trim())).jsonValue();
   await expect.poll(pageColor, { timeout: 10_000 }).toBe(await siteColor());
   const before = await pageColor();
   const flipped = (await shell.evaluate(() => document.documentElement.dataset.theme)) === 'dark' ? 'light' : 'dark';
@@ -2317,10 +2318,9 @@ test('a build after a site script rewrites the address in place still refreshes 
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
   await expect(preview.locator('body')).toContainText('Hello garden', { timeout: 15_000 });
   await preview.evaluate(() => history.replaceState(null, '', '?z=4'));
-  const before = serve.output.length;
   writeFileSync(join(serve.site, 'index.md'), readFileSync(join(serve.site, 'index.md'), 'utf8') + '\nA line after the pan.\n');
   // Under load macOS reports the save late or never; the sweep that catches a missed one walks every 20 s.
-  await expect.poll(() => serve.output.slice(before), { timeout: 45_000, message: 'a rebuild for the save' }).toMatch(/Rebuild triggered by|Sweep caught/);
+  await expect.poll(() => preview.evaluate(() => fetch(location.pathname).then((r) => r.text())).catch(() => ''), { timeout: 45_000, message: 'a build that holds the saved line' }).toContain('A line after the pan');
   await expect(preview.locator('body')).toContainText('A line after the pan', { timeout: 15_000 });
 });
 

@@ -485,9 +485,7 @@ export class PublicationManager {
         button.setAttribute('data-tooltip-style', 'muted');
       } else if (this.isOnArticle) {
         button.classList.remove('syndicator-disabled');
-        const { lamp } = this.markOf(platform);
-        const name = this.getPluginDisplayName(platform);
-        setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
+        setLampTooltip(button, this.tooltipOf(platform, this.getPluginDisplayName(platform)));
         button.removeAttribute('data-tooltip-style');
       } else {
         // Every channel sends an article and nothing else, the email as much as
@@ -908,16 +906,23 @@ export class PublicationManager {
       void this.readEmailSent();
       return;
     }
-    const choice = this.choices.of(platform);
     // A press being answered, or one that checks the account itself, needs no read here.
     if (this.isCopyChannel(platform) && this.choices.intentOf(platform).kind === 'idle' && this.decisionOf(platform).click !== 'enable') void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
-      const rest = choice?.rest;
-      const refused = rest?.at === 'needs' && rest.failed ? refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name) : '';
-      setLampTooltip(button, refused ? failedTooltip(name, refused) : lampTooltip(name, lamp, this.choices.originOf(platform)));
+      setLampTooltip(button, this.tooltipOf(platform, name));
     }
+  }
+
+  /** The hover text of a channel's button on an article. */
+  private tooltipOf(platform: string, name: string): string {
+    const rest = this.choices.of(platform)?.rest;
+    if (rest?.at === 'needs' && rest.failed) return failedTooltip(name, refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name));
+    const { lamp } = this.markOf(platform);
+    const hint = rest?.at === 'needs' && !this.decisionOf(platform).pressed ? t('pubmgr.lamp.hint_include') : rest?.at === 'looks' && lamp !== 'attention' ? t('pubmgr.lamp.hint_looks') : null;
+    if (hint) return t('pubmgr.lamp.tooltip', { name, state: t('pubmgr.lamp.unsure'), hint });
+    return lampTooltip(name, lamp, this.choices.originOf(platform));
   }
 
   /** A channel's mark and what its click asks, from its own record. */
@@ -1029,6 +1034,7 @@ export class PublicationManager {
       articleSourcePath: this.currentSourcePath,
       visit: this.choices.visit,
       copiesDue: due,
+      edited: this.pageEdited(),
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
       asking,
       anyOn: this.getEnabledPlatforms().length > 0,

@@ -27,7 +27,7 @@ const bundle = buildSync({
 type Counts = Record<string, number | boolean>;
 const counts = (over: Counts): Counts => ({
   classified: true, added: 0, edited: 0, deleted: 0, restyled: 0,
-  flatUpload: 0, flatRemove: 0, removedAssets: 0, removedAddresses: 0, ...over,
+  flatUpload: 0, flatRemove: 0, assets: 0, removedAssets: 0, removedAddresses: 0, ...over,
 });
 
 async function mount(page: Page, c: Counts): Promise<void> {

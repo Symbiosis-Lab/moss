@@ -389,6 +389,61 @@ async fn the_manifest_names_each_gated_file_with_its_policy_and_the_gated_bytes_
     assert!(manifest["gated"].to_string().contains("_gated/map/rows.csv"), "got {manifest}");
 }
 
+/// A notebook's viewer comes from a downloaded bundle; this puts a one-file
+/// bundle where the build looks first, so the test fetches nothing.
+fn stub_notebook_viewer() {
+    let config = crate::build::notebook::jupyterlite_asset_config();
+    let dir = crate::build::assets::asset_resolver::get_moss_assets_dir().unwrap().join(format!("{}-{}", config.name, config.sha256));
+    std::fs::create_dir_all(dir.join("content")).unwrap();
+    std::fs::write(dir.join("content/jupyter-lite.json"), "{}").unwrap();
+    std::fs::write(dir.join(".moss-asset-manifest.json"), serde_json::json!({ "archive_sha256": config.sha256, "files": { "jupyter-lite.json": 2 } }).to_string()).unwrap();
+}
+
+/// A site moss built, with an HTML page in a members folder: the publish goes
+/// through, and the page's bytes are sent only as a members-only file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_built_site_with_an_html_page_in_a_members_folder_publishes_whole() {
+    const SECRET: &str = "harbour-row-sentinel-552901";
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    // The build must read the home the stub is in, or it downloads the viewer.
+    let _home = crate::infra::home::MOSS_HOME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    crate::system::seed_app_version(crate::vault::config::MEMBERS_MOSS);
+    stub_notebook_viewer();
+    let dir = tempfile::tempdir().unwrap();
+    for (rel, text) in [
+        (".moss/state.toml", format!("[deployment]\nsite_id = \"{SITE}\"\ndeploy_method = \"moss\"\n")),
+        ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n".into()),
+        ("club/index.md", format!("---\ntitle: Club\nmembers: subscribers\ncascade:\n  members: subscribers\n---\nOpen part.\n\n<!--members-only-->\n\n{SECRET}\n")),
+        ("club/old.html", format!("<!doctype html><title>Old</title><p>{SECRET}</p>")),
+        ("club/rows.csv", format!("place\n{SECRET}\n")),
+        ("club/tides.ipynb", r#"{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}"#.into()),
+    ] {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let root = crate::vault::paths::VaultRoot::resolve(dir.path());
+    let host = crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(root.as_str().into()));
+    let sealed = crate::deploy::one_shot::build_and_seal(&root, host, crate::build::PluginMode::Skip, false).await.unwrap().expect("a seal");
+    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+    let seen = seta.requests();
+    assert_published(&result, &seen);
+    let manifest = manifest_part(seen.iter().find(|r| is_open(r)).unwrap());
+    let files: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone()).unwrap();
+    for path in ["_gated/club/old.html", "_gated/club/rows.csv"] {
+        assert_eq!(manifest["gated"][path], serde_json::json!({ "access": "subscribers", "fallback": "unauthorized" }), "{path}");
+    }
+    assert!(files.contains_key("club/tides.ipynb"), "a notebook is open by its kind");
+    let secret: std::collections::HashSet<String> = seen.iter().flat_map(parts)
+        .filter(|(name, bytes)| name != "manifest" && bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())).map(|(name, _)| name).collect();
+    let holders: Vec<&str> = files.iter().filter(|(_, entry)| secret.contains(*entry)).map(|(path, _)| path.as_str()).collect();
+    assert_eq!(holders, ["_gated/club/index.html", "_gated/club/old.html", "_gated/club/rows.csv"], "the members-only bytes were sent as these files");
+    assert!(holders.iter().all(|path| manifest["gated"].get(path).is_some()), "got {}", manifest["gated"]);
+}
+
 /// Old route: `deploy::push::tests::the_sync_sends_regular_file_sizes_and_the_upload_counts_them`.
 /// A link is never a file part: it goes by `PUT /files/<path>` as a link,
 /// carrying the deploy id. Its size is its target string's, which the server

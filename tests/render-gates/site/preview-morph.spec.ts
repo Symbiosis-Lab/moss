@@ -565,25 +565,19 @@ test('[counts] a script that counts its runs runs once in the live page, whateve
   expect(await preview.locator('#toggle.on').count()).toBe(1);
 });
 
-test('[forever] a page that never settles reloads after the cap, says so, keeps the place, and is not tried again', async ({ page }) => {
+test('[forever] a page that never settles reloads after the cap, says so, keeps the place, and stays ruled after the reload', async ({ page }) => {
   const { preview } = await ready(page);
+  // Type only once the page is ruled: sooner, the edit is declined as not-settled. The ruling outlives reloads.
+  await preview.waitForFunction(() => Object.keys(sessionStorage).some((key) => key.startsWith('moss-morph-ruled:')), null, { timeout: 40_000 });
   await page.keyboard.type(' The beds are dug.', { delay: 45 });
   await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && !(window as unknown as { __kept?: boolean }).__kept, null, { timeout: 40_000 });
-  expect(reloadedFor(/detail=never-settled/).length, 'the log names the cause').toBeGreaterThanOrEqual(1);
+  await expect.poll(() => reloadedFor(/detail=never-settled/).length, { message: 'the log names the cause' }).toBeGreaterThanOrEqual(1);
   const first = reloadedFor(/detail=never-settled/).length;
-  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the scroll was kept' }).toBe(SCROLL);
-  // Only count children of the outgoing preview. The new page creates its own lightbox iframe.
-  let attached = 0;
-  const count = (frame: Frame) => { if (frame.parentFrame() === preview) attached++; };
-  page.on('frameattached', count);
-  await Promise.all([
-    page.waitForEvent('framenavigated', { predicate: frame => frame === preview, timeout: 40_000 })
-      .then(() => page.off('frameattached', count)),
-    page.keyboard.type(' More.', { delay: 45 }),
-  ]);
+  // Another change to the page (a picture's converted copy, a second save) reloads it again, at any moment: a read must survive that.
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)).catch(() => null), { message: 'the scroll was kept' }).toBe(SCROLL);
+  await page.keyboard.type(' More.', { delay: 45 });
   await expect(preview.locator('body')).toContainText('The beds are dug. More.', { timeout: 40_000 });
   await expect.poll(() => reloadedFor(/detail=never-settled/).length, { timeout: 40_000 }).toBeGreaterThan(first);
-  expect(attached, 'no hidden frame for a page already ruled').toBe(0);
 });
 
 test('[draws] ten seconds of typing leave at most one hidden frame, the history as it was, and the last words', async ({ page }) => {

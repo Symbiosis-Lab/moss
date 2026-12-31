@@ -18,6 +18,7 @@ function counts(overrides: Partial<CompositionCounts> = {}): CompositionCounts {
     restyled: 0,
     flatUpload: 0,
     flatRemove: 0,
+    assets: 0,
     removedAssets: 0,
     removedAddresses: 0,
     ...overrides,
@@ -137,6 +138,13 @@ describe("formatChangeSetTooltip", () => {
     expect(formatChangeSetTooltip(removalOnly, true)).toBe("3 to remove");
   });
 
+  test("a change no page shows is named by its files", () => {
+    expect(formatChangeSetTooltip(counts({ assets: 1 }))).toBe("1 file to upload");
+    expect(formatChangeSetTooltip(counts({ assets: 2, removedAssets: 1 }))).toBe("2 files to upload · 1 to remove");
+    // A page edit already says what publishing is for; the files it drags along stay out.
+    expect(formatChangeSetTooltip(counts({ edited: 1, assets: 1847 }))).toBe("1 edited");
+  });
+
   test("a removal-only publish is not reported as nothing to publish", () => {
     // No page changed, but orphaned outputs (a dropped image variant, a stale
     // OG card) still leave the site. Saying "Nothing to publish" here would be
@@ -228,6 +236,7 @@ describe("formatUploadingTooltip — the same numbers, in the present tense", ()
     // "0 files uploading" would be a claim, and a false one.
     expect(formatUploadingTooltip(counts())).toBe("Publishing…");
     expect(formatUploadingTooltip(counts({ removedAssets: 2 }))).toBe("2 removing");
+    expect(formatUploadingTooltip(counts({ assets: 1 }))).toBe("1 file uploading");
   });
 
   test("the running publish's own numbers outrank the forecast", () => {
@@ -276,6 +285,10 @@ describe("isNothingToPublish", () => {
     for (const key of ["added", "edited", "deleted", "restyled"] as const) {
       expect(isNothingToPublish(counts({ [key]: 1 }))).toBe(false);
     }
+  });
+
+  test("a changed file with no page behind it counts", () => {
+    expect(isNothingToPublish(counts({ assets: 1 }))).toBe(false);
   });
 
   test("assets leaving the site count, even when no page changed", () => {

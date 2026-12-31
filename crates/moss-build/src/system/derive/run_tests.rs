@@ -148,7 +148,9 @@ fn the_child_sees_only_an_allowlisted_environment() {
 #[test]
 fn a_run_past_its_deadline_is_stopped_with_everything_it_started() {
     let dir = TempDir::new().unwrap();
-    let bin = script(dir.path(), "slow.sh", "sleep 31337 & sleep 31337; echo never");
+    // `ps` lists the whole machine: another run of this test must not match.
+    let sleeper = format!("sleep {}", 1_000_000 + std::process::id());
+    let bin = script(dir.path(), "slow.sh", &format!("{sleeper} & {sleeper}; echo never"));
     let started = std::time::Instant::now();
     let err = run_deriver(&bin, &input(&dir), Duration::from_millis(500)).unwrap_err();
     assert!(err.message.contains("timed out"), "{err}");
@@ -156,7 +158,7 @@ fn a_run_past_its_deadline_is_stopped_with_everything_it_started() {
     let ps = std::process::Command::new("ps").args(["-axo", "command"]).output().unwrap();
     let ps = String::from_utf8_lossy(&ps.stdout);
     assert!(
-        !ps.lines().any(|l| l.contains("sleep 31337")),
+        !ps.lines().any(|l| l.contains(&sleeper)),
         "the child and its background sleeper are both gone:\n{ps}"
     );
 }

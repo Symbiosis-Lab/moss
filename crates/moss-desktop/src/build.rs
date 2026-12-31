@@ -11,7 +11,7 @@
 //! host seam.
 
 pub use moss_build::build::{
-    assets, cache, cli_output, cloud_ledger, cloud_provider, cloud_readiness, degrade,
+    assets, cache, cli_output, cloud_ledger, cloud_readiness, degrade,
     deploy_video_max_size_mb, diff_settled_assets, embed_handlers, emit, enhance, features,
     feeds, folder_index, icloud, load_article_map_for_features, load_previous_hashes, manifest,
     markdown, media, null_sink, page, parse_cache, pipeline, ports, progress,

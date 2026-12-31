@@ -538,7 +538,8 @@ export class TreeEditSession {
         ? originalName.slice(parts.stem.length)
         : '';
 
-    const input = mountInlineInput(textSpan, stemOnly ? (parts as { stem: string }).stem : originalName, {
+    const originalLabel = parts?.stem ?? originalName;
+    const input = mountInlineInput(textSpan, originalLabel, {
       commit: () => { void finish(true); },
       cancel: () => { void finish(false); },
     });
@@ -588,20 +589,15 @@ export class TreeEditSession {
       // cannot diverge again. See path-domain.siblingPath.
       const newPath = newName ? siblingPath(entry.path, newName) : '';
 
-      // Put the row's text back to an ordinary span, ending the edit in the
-      // DOM. `seg-name` is restored deliberately: it is what startRename
-      // looks for, so a row that lost it could never be renamed twice.
       const closeInput = (label: string) => {
-        const span = document.createElement('span');
-        span.className = 'seg-name';
-        span.textContent = label;
-        input.replaceWith(span);
+        textSpan.textContent = label;
+        input.replaceWith(textSpan);
         renameExtHint?.remove();
       };
 
       try {
         if (!confirm || !newName || newName === originalName) {
-          closeInput(originalName);
+          closeInput(originalLabel);
           return;
         }
 

@@ -757,6 +757,18 @@ fn each_segment_is_placement_display_or_caption() {
 }
 
 #[test]
+fn a_dark_segment_names_the_twin_and_is_not_caption_text() {
+    assert_eq!(classify_alias_segment("dark: window-dark.png"), AliasSegment::Dark("window-dark.png".to_string()));
+    let words = read_image_words("wide|dark:window-dark.png|The settings window");
+    assert_eq!(words.dark.as_deref(), Some("window-dark.png"));
+    assert_eq!(words.caption, "The settings window");
+    assert_eq!(words.placement.width, Some("wide"));
+    // A caption that happens to open with the word is still a caption.
+    let words = read_image_words("dark: the night shift");
+    assert_eq!((words.dark, words.caption.as_str()), (None, "dark: the night shift"));
+}
+
+#[test]
 fn read_image_words_sorts_every_segment() {
     let words = read_image_words("focus:20%,62%|A caption");
     assert_eq!((words.display.as_str(), words.caption.as_str()), ("focus:20%,62%", "A caption"));

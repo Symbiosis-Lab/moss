@@ -5,13 +5,12 @@
  * refuses, so nothing pretends to have worked, and each refusal reaches the
  * listeners `onRefusal()` registered before the caller sees it.
  */
+import type { RefusalKind } from '../../../../../../../packages/moss-ui/src/demo/refuse';
+
 type Handler = (args: Record<string, unknown>) => unknown;
 const handlers = new Map<string, Handler>();
 const refusalListeners = new Set<(refusal: Refusal) => void>();
 
-/** What a refused command would have done in the app, so the page can say what it needs. */
-export const REFUSAL_KINDS = ['in-app', 'publish', 'send', 'sign-in', 'dialog', 'open-external'] as const;
-export type RefusalKind = (typeof REFUSAL_KINDS)[number];
 const kinds = new Map<string, RefusalKind>();
 
 export class Refusal extends Error {

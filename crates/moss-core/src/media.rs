@@ -683,13 +683,26 @@ pub(crate) enum AliasSegment {
     Placement(Placement, String),
     /// How the picture fills its frame: fit, position and `focus:` words only.
     Display(String),
+    /// The picture dark mode shows in place of this one (`dark:window-dark.png`).
+    Dark(String),
     /// Anything else, kept as written: caption text.
     Caption(String),
+}
+
+/// Does this href end in a picture's extension, query and fragment aside?
+fn names_a_picture(href: &str) -> bool {
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    path.rsplit_once('.')
+        .is_some_and(|(name, ext)| !name.is_empty() && crate::resolve::embed_renderer::IMAGE_EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(ext)))
 }
 
 /// Sort one `|` segment of an image's pipe text. Both image forms
 /// (`![[x.jpg|…]]` and `![…](x.jpg)`) read every segment through this.
 pub(crate) fn classify_alias_segment(segment: &str) -> AliasSegment {
+    // Only a picture's name: `dark: the night shift` is a caption.
+    if let Some(file) = segment.trim().strip_prefix("dark:").map(str::trim).filter(|f| names_a_picture(f)) {
+        return AliasSegment::Dark(file.to_string());
+    }
     match placement::parse_placement_segment(segment.trim()) {
         Some((found, rest)) if !found.is_empty() => AliasSegment::Placement(found, rest),
         Some((_, rest)) => AliasSegment::Display(rest),
@@ -748,12 +761,33 @@ pub struct ImageWords {
     /// The pixel size, from the last segment when it is wholly one (see
     /// [`parse_pixel_size`]).
     pub pixels: Option<Pixels>,
+    /// The file named by a `dark:` segment, as written.
+    pub dark: Option<String>,
 }
 
 impl ImageWords {
     pub fn image_display(&self) -> ImageDisplay {
         parse_media_attrs(&self.display).display()
     }
+}
+
+/// The dark twin a wikilink image names in its pothole, `dark:<href>` once
+/// `resolve_urls` has resolved the file.
+pub(crate) fn dark_twin(pothole: Option<&str>) -> Option<String> {
+    read_image_words(pothole?).dark
+}
+
+/// `pothole` with its `dark:` file replaced by `resolve(file)`, or the word
+/// dropped when that is `None`. Every other segment is kept as written.
+pub(crate) fn map_dark_twin(pothole: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> String {
+    pothole
+        .split('|')
+        .filter_map(|segment| match classify_alias_segment(segment) {
+            AliasSegment::Dark(file) => resolve(&file).map(|href| format!("dark:{href}")),
+            _ => Some(segment.to_string()),
+        })
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// Sort `alias` with [`classify_alias_segment`]. Earlier placement segments win.
@@ -777,6 +811,7 @@ pub(crate) fn sort_image_words(rest: &str, pixels: Option<Pixels>) -> ImageWords
                 display.push(rest);
             }
             AliasSegment::Display(rest) => display.push(rest),
+            AliasSegment::Dark(file) => words.dark = Some(file),
             AliasSegment::Caption(text) => caption.push(text),
         }
     }

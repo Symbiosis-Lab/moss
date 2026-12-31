@@ -428,7 +428,7 @@ pub fn pending_import_members(app: tauri::AppHandle, folder: String)
         return Ok(None);
     }
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
-    Ok(ghost_import::bundle::pending_members(&data, &folder)?.map(|record| record.report()))
+    Ok(ghost_import::bundle::pending_members(&data, &folder)?.map(Into::into))
 }
 
 /// Adds the readers of the list `pending_import_members` reported as

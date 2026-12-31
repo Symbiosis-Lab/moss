@@ -338,6 +338,15 @@ pub struct ProjectStructure {
     pub path_collisions: Vec<String>,
 }
 
+impl ProjectStructure {
+    /// The files that are neither a page nor a picture or video: HTML pages,
+    /// notebooks and the rest. A rule about a site's files reads them here, so
+    /// that no kind is left out of it.
+    pub fn plain_files(&self) -> impl Iterator<Item = &FileInfo> {
+        self.html_files.iter().chain(&self.notebook_files).chain(&self.other_files)
+    }
+}
+
 /// User configuration for site generation and publishing.
 ///
 /// Contains site metadata, theme settings, and deployment preferences.
@@ -460,6 +469,11 @@ pub struct SiteHashes {
     /// instead of uploading new bytes for unchanged work.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub derivations: HashMap<String, String>,
+    /// Path → entry of each file only moss's service is sent
+    /// (`manifest::service_files`), so a change to one alone counts as a
+    /// change. `None` in a manifest sealed before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_entries: Option<HashMap<String, String>>,
     /// When this manifest's hashing began, as Unix seconds — git's
     /// "racily clean" clock. A source file whose mtime lands within one
     /// timestamp-granularity epsilon of this instant could have been

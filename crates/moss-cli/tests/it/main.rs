@@ -34,6 +34,8 @@ mod deploy_site_files_test;
 mod describe_country_map_test;
 mod describe_hosts_test;
 mod dot_named_site_test;
+#[cfg(unix)]
+mod ghost_readers_test;
 mod edit_cli_test;
 mod edit_service_test;
 mod fence_warnings_test;
@@ -44,6 +46,7 @@ mod folder_trust_cli_test;
 mod folder_web_address_test;
 mod footer_sections_test;
 mod guide_list_test;
+mod guide_process_plugin_test;
 mod heading_attributes_test;
 mod history_save_cli_test;
 mod import_folder_cli_test;

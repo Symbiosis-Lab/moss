@@ -14,20 +14,6 @@ const EDITOR_URL = new URL('../../app-editor.html', import.meta.url);
 // UI strings are localized to.
 const LOCALES = new Set(['en', 'zh-hant', 'zh-hans']);
 
-/** The first word of the page's text, as a Range: the text has no element per word. */
-function firstWord(doc) {
-  const walker = doc.createTreeWalker(doc.querySelector('.cm-content') ?? doc.body, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const word = /[\p{L}\p{N}]+/u.exec(node.data);
-    if (!word) continue;
-    const range = doc.createRange();
-    range.setStart(node, word.index);
-    range.setEnd(node, word.index + word[0].length);
-    return range;
-  }
-  return null;
-}
-
 /** The last character of the page's text, as a Range: where a reader clicks to keep writing.
  * The editor draws only the lines near the view, and room can follow the last line, so this scrolls
  * the last character drawn into the view (not to the bottom) and answers once it is there. */
@@ -60,79 +46,25 @@ function lastCharacter(doc) {
   return null;
 }
 
+// The sample projects' name for that older version (packages/moss-ui/src/demo/fixtures.ts).
+const OLDER_VERSION_NAMES = ['Before the first verse', '寫第一段之前', '写第一段之前'];
+
+const headingGrips = doc => [...doc.querySelectorAll('.cm-hang[data-indicator="heading"][data-grip]')];
+
 const TARGETS = {
-  // The root breadcrumb segment ("Click the site root in the breadcrumb to expand the file tree"
-  // — Meet the editor, "Find and create pages"). `[data-path=""]` is the project root's own path,
-  // present at boot alongside the folder and leaf segments already on the frozen anchor's spine
-  // (the open file sits one level inside a folder, so the spine is root → folder →
-  // leaf). Clicking it mounts the root's own non-spine children into `.nav-body` — for this
-  // fixture, only its home file (verified interactively; the spine's own folder segment is not
-  // duplicated as a row here).
-  'tree.breadcrumb': (doc) => doc.querySelector('.seg.bc[data-path=""]'),
-
-  // The first markdown row mounted into the tree body, whatever it is — used both to "click a page
-  // to open it" once the root is expanded (Meet the editor, "Find and create pages") and, after a
-  // right-click elsewhere reveals sibling rows, generically as "a page". `[data-path$=".md"]`
-  // is locale-independent (the extension, not the filename, is what marks a row as a page) and
-  // never matches the currently open file or an on-spine folder — both are excluded from `.nav-body`
-  // by the frozen anchor (verified interactively).
-  'tree.pageRow': (doc) => doc.querySelector('.nav-body [data-path$=".md"]'),
-
-  // The titlebar's ➕: creates a page in the currently browsed
-  // folder immediately and opens it, caret on the placeholder heading — no tree expansion needed
-  // first (verified interactively; its target is the create-flow's own anchor, not a tree
-  // selection).
-  'create.newPageButton': (doc) => doc.querySelector('#editor-create-btn'),
-  // The ▾ beside it: opens the "New Page options" menu (New
-  // Page, New Folder, one row per saved template, Manage Templates… once any exist).
-  'create.caret': (doc) => doc.querySelector('#editor-create-caret'),
-  // The caret menu's own "New Folder" row (`id: "new-folder"` in the menu's own item list, so
-  // `data-action="new-folder"` — same ctx-menu.ts convention as every other row below).
-  'create.newFolderAction': (doc) => doc.querySelector('.ctx-menu [data-action="new-folder"]'),
-  // The inline rename/create `<input>` a plain "New Page"/"New Folder" context-menu action opens
-  // in the tree — REPLACES the placeholder row rather than
-  // sitting beside it, so this is the only element to find once it appears.
-  'tree.renameInput': (doc) => doc.querySelector('input.moss-tree-rename-input'),
-
-  // Every ctx-menu row now carries `data-action`, the row's own i18n key rendered as a DOM
-  // attribute — stable across locales, unlike matching a row's translated text or
-  // its position among sibling rows.
-  'templates.saveAsTemplateAction': (doc) => doc.querySelector('.ctx-menu [data-action="save-as-template"]'),
-  // The name prompt save-as-template opens: a real `<input>`,
-  // reused below as the template's own rename/delete prompts would use the same class — only one
-  // `.input-popover` is ever open at a time, so the generic selector is unambiguous.
-  'templates.nameInput': (doc) => doc.querySelector('.input-popover .pop-input'),
-  // A saved template's row in the caret menu: `id` is
-  // `template:<id>`, matched by prefix rather than hardcoding the id template storage assigns.
-  'templates.fromTemplateRow': (doc) => doc.querySelector('.ctx-menu [data-action^="template:"]'),
-
-  // "Click **+** to add a property" (Meet the editor, "Set page properties"). The add-property
-  // menu's search box also matches a field's untranslated key, so typing the key reaches a field in
-  // every locale.
-  'properties.add': (doc) => doc.querySelector('.chip-unified-btn'),
-  'properties.search': (doc) => doc.querySelector('.omenu-search'),
-
-  // An on/off field is its own switch. A new one shows "—"; one click sets it off, the next on.
-  'properties.nav': (doc) => doc.querySelector('.chip[data-key="nav"]'),
-  'properties.date': (doc) => doc.querySelector('.chip[data-key="date"]'),
-  'properties.dateInput': (doc) => doc.querySelector('.pop-input[type="date"]'),
-  // The one red row of a chip's right-click menu.
-  'properties.removeField': (doc) => doc.querySelector('.ctx-menu .danger'),
-
+  'heading.last': doc => headingGrips(doc).at(-1),
+  'heading.previous': doc => headingGrips(doc).at(-2),
+  'insert.page': doc => doc.querySelector('.cm-slash-menu [data-name="page"]'),
+  'link.title': doc => doc.querySelector('.cm-content'),
   // The + of the empty line the caret is in.
   'insert.plus': (doc) => doc.querySelector('.cm-plus'),
-  'insert.callout': (doc) => doc.querySelector('.cm-slash-menu [data-name="callout"]'),
+  'folder.open': doc => doc.querySelector('.seg.bc[data-path=""]'),
+  'folder.second': doc => doc.querySelector('.seg:not(.bc)[data-path$=".md"]:not([data-path="index.md"])'),
   // The `[[` completion's "Create page" row. The completion appends its Create rows last, page then
   // folder, so it is the next-to-last row in every locale.
   'completion.createPage': (doc) => doc.querySelector('.cm-tooltip-autocomplete li:nth-last-child(2)'),
-  'text.word': firstWord,
+  'link.destination': doc => doc.querySelector('.cm-line:last-child .cm-lp-link-dest'),
   'text.end': textEnd,
-  'format.bold': (doc) => doc.querySelector('.insert-bar.visible [data-fmt="bold"]'),
-
-  // The folder at the end of the path, where New Folder leaves the reader. It is closed, which
-  // tells it from the folder it was made in, the end of the path until the tree redraws.
-  'tree.openFolder': (doc) => doc.querySelector('.seg.bc-current[aria-expanded="false"]:not(:has(input))'),
-  'tree.createHomeFile': (doc) => doc.querySelector('.ctx-menu [data-action="create-home-file"]'),
 
   // The current file's breadcrumb segment — right-clicking it reaches the same file context menu
   // as right-clicking its row (verified interactively: both list `save-as-template` and
@@ -142,21 +74,12 @@ const TARGETS = {
   // The "Versions…" row of the context menu `versions.currentFile` opens, by `data-action` rather
   // than by counting from the end of a fixed-looking row order.
   'versions.open': (doc) => doc.querySelector('.ctx-menu [data-action="versions"]'),
-  // The ✚ toggle that reveals the save-a-version field.
-  'versions.saveToggle': (doc) => doc.querySelector('.moss-versions__save-toggle'),
-  // The confirm button. The name field beside it is optional (a placeholder, not a required
-  // value), so the versions scene never types into it before confirming.
-  'versions.saveConfirm': (doc) => doc.querySelector('.moss-versions__save-confirm'),
-  // The version just saved, prepended to the top of the list.
-  'versions.firstRow': (doc) => doc.querySelector('.moss-versions__row:first-child'),
+  // The older version the sample page is given, found by its name in each language and never by its
+  // place in the list, where the version made when the site was last published comes first.
+  'versions.older': (doc) => [...doc.querySelectorAll('.moss-versions__row')].find((row) => OLDER_VERSION_NAMES.some((name) => row.textContent.includes(name))) ?? null,
   // Restores the open version. For page scope this needs no confirm modal, and it exits Versions
   // mode on its own once it finishes — no further step is needed to leave it.
   'versions.restore': (doc) => doc.querySelector('.moss-versions__restore'),
-
-  // The comment count under the home page, which opens its comments; then the Spam of the last
-  // one, the sample's spam.
-  'comments.toggle': (doc) => doc.querySelector('.pc-bar:not([hidden]) .pc-toggle'),
-  'comments.spam': (doc) => doc.querySelector('.pc-bar[data-open] .pc-row:last-child:not(.is-hidden) .pc-actions button:last-child'),
 };
 
 /** Resolves a named target against the framed document, or `null` if it is not (yet) present —

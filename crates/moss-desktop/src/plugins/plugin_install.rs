@@ -18,6 +18,7 @@ mod refused;
 mod sign_in_failure;
 pub mod carried;
 pub use sign_in_failure::SignInFailure;
+use moss_build::plugins::manager::accounts::SignInFailed;
 use sign_in_failure::SignInError;
 pub use carried::{folder_trust, FolderTrust};
 
@@ -477,20 +478,33 @@ pub async fn connect_account(
     plugin_id: String,
     asked: HashMap<String, String>,
 ) -> Result<(), SignInFailure> {
-    use SignInError::{Failed, Host};
-    sign_in_account(app, state, &plugin_id, &asked).await.map_err(|raw| {
-        let (Host(text) | Failed(text)) = &raw;
-        log::warn!(target: "plugin", "[connect_account] {plugin_id} sign-in failed: {text}");
-        raw.shown()
-    })
+    let started = std::time::Instant::now();
+    let ended = sign_in_account(app, state, &plugin_id, &asked).await;
+    sign_in_ended(&plugin_id, ended, |verdict| crate::log_report::stream::plugin_action(&plugin_id, Hook::Login, verdict, started))
 }
 
-async fn sign_in_account(app: tauri::AppHandle, state: State<'_, AppState>, plugin_id: &str, asked: &HashMap<String, String>) -> Result<(), SignInError> {
+/// Streams how a sign-in ended, once whichever step it ended at, and says
+/// what the person is shown.
+fn sign_in_ended(plugin_id: &str, ended: Result<moss_build::plugins::manager::accounts::LoginOutcome, SignInFailed>, stream: impl FnOnce(crate::log_report::perf::Verdict)) -> Result<(), SignInFailure> {
+    use moss_build::plugins::manager::accounts::LoginOutcome;
+    stream(crate::log_report::perf::login_outcome(ended.as_ref()));
+    let raw = match ended {
+        Ok(LoginOutcome::Failed { message, .. }) => SignInError::Failed(message),
+        Ok(_) => return Ok(()),
+        Err(failed) => SignInError::Host(failed.message),
+    };
+    let (SignInError::Host(text) | SignInError::Failed(text)) = &raw;
+    log::warn!(target: "plugin", "[connect_account] {plugin_id} sign-in failed: {text}");
+    Err(raw.shown())
+}
+
+async fn sign_in_account(app: tauri::AppHandle, state: State<'_, AppState>, plugin_id: &str, asked: &HashMap<String, String>) -> Result<moss_build::plugins::manager::accounts::LoginOutcome, SignInFailed> {
+    use moss_build::plugins::manager::accounts::SignInReason::*;
+    let because = |reason| move |message: String| SignInFailed::new(reason, message);
     let plugin_id = plugin_id.to_string();
 
-    let started = std::time::Instant::now();
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    let _owner = crate::preview::takeover::require_runtime(&app, std::path::Path::new(&project_path), crate::preview::takeover::RuntimeAction::Plugins).await?;
+    let project_path = state.require_project_path().map_err(because(NoFolder))?.to_string_lossy().to_string();
+    let _owner = crate::preview::takeover::require_runtime(&app, std::path::Path::new(&project_path), crate::preview::takeover::RuntimeAction::Plugins).await.map_err(because(Runtime))?;
 
     log::info!(
         target: "plugin",
@@ -499,21 +513,14 @@ async fn sign_in_account(app: tauri::AppHandle, state: State<'_, AppState>, plug
         project_path
     );
 
-    let manager = super::tauri_app_host::managers(&app).get_or_create(&project_path)?;
+    let manager = super::tauri_app_host::managers(&app).get_or_create(&project_path).map_err(because(Setup))?;
 
-    let context_json = settings_context(&project_path)?;
-    let plugin = installed(&manager, &plugin_id)?;
+    let context_json = settings_context(&project_path).map_err(because(Setup))?;
+    let plugin = installed(&manager, &plugin_id).map_err(because(NotInstalled))?;
 
     // Concurrent calls share one `login` run (the singleflight key is
     // `<plugin>::login`), so two clicks open one sign-in panel.
-    let signed = manager.sign_in_asking(&plugin, &context_json, asked).await;
-    crate::log_report::stream::plugin_action(&plugin_id, Hook::Login, crate::log_report::perf::login_outcome(&signed), started);
-    let signed = signed?;
-    if let moss_build::plugins::manager::accounts::LoginOutcome::Failed { message } = signed.outcome {
-        return Err(SignInError::Failed(message));
-    }
-
-    Ok(())
+    Ok(manager.sign_in_asking(&plugin, &context_json, asked).await?.outcome)
 }
 
 /// The context of a hook the person started from Settings: its task routes to
@@ -587,7 +594,7 @@ pub async fn sign_out_account(
             failed.push(format!("the {plugin_id} session was not cleared: {e}"));
         }
     }
-    let outcome = if failed.is_empty() { (Outcome::Ok, Kind::None) } else { (Outcome::Failed, Kind::Steps) };
+    let outcome = if failed.is_empty() { (Outcome::Ok, Kind::None, None) } else { (Outcome::Failed, Kind::Steps, None) };
     crate::log_report::stream::plugin_action(&plugin_id, Hook::Logout, outcome, started);
     if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }
@@ -620,5 +627,21 @@ mod sign_in_failure_tests {
         assert_eq!(SignInError::Failed(said.into()).shown(), SignInFailure::Said { message: said.into() });
         let quoted = "Bluesky didn't accept 'ana.bsky.social' as a handle";
         assert_eq!(SignInError::Failed(quoted.into()).shown(), SignInFailure::Said { message: quoted.into() });
+    }
+
+    /// A sign-in that fails before its plugin runs used to stream nothing.
+    #[test]
+    fn a_sign_in_streams_one_record_whichever_step_it_ends_at() {
+        use crate::log_report::perf::{Kind, Outcome};
+        use moss_build::plugins::manager::accounts::{LoginOutcome, SignInReason::*};
+        let streamed = |ended| {
+            let mut verdicts = Vec::new();
+            let _ = sign_in_ended("social", ended, |v| verdicts.push(v));
+            verdicts
+        };
+        assert_eq!(streamed(Err(SignInFailed::new(NoFolder, "No project open"))), [(Outcome::Failed, Kind::Dispatch, Some(NoFolder))]);
+        let refused = LoginOutcome::Failed { reason: PluginFailed, message: "server refused".into() };
+        assert_eq!(streamed(Ok(refused)), [(Outcome::Failed, Kind::Plugin, Some(PluginFailed))]);
+        assert_eq!(streamed(Ok(LoginOutcome::Cancelled)), [(Outcome::Cancelled, Kind::None, None)]);
     }
 }

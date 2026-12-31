@@ -143,7 +143,7 @@ When the person's own pictures run short, these open-access collections hold pub
 
 Use this when neither the person's references nor the research gives a direction, and to check a design that came from them.
 
-**Principles.**
+### Principles
 
 - Form follows function: every feature on a page (a floating bar, a popover, a footnote, an animation) serves a reader's task there, never shows off what the site can do.
 - One idea at full strength on the first screen, the rest quiet.
@@ -155,15 +155,25 @@ Use this when neither the person's references nor the research gives a direction
 - When good pictures cannot be had, design without them: type, rules and space carry the page, and a weak or generated picture costs more than none.
 - Content before decoration, and every top task one step from the home page.
 
-**Type.** Running text at 18px or more, on a line height near 1.7, and never smaller than the site it replaces. A measure near 38em on a wide screen, and 30 to 45 characters a line on a phone. A serif for titles and a sans for running text is a safe pairing; one family in two weights is safer still. Self-host the fonts, and only the weights the theme uses. Chinese and Japanese text takes its leading and spacing from W3C clreq and jlreq. Set display sizes with `--moss-title-size` and moss's type tokens, not per-page rules.
+### Type
 
-**Colour and dark mode.** Two or three colours from the person's own pictures, one of them the accent; links and focus share it. Pick light and dark pairs in a perceptually even space (OKLCH). Dark mode is designed, not inverted: its own grounds, the same accent tuned to pass contrast, and pictures left as they are (`moss guide authoring`, Dark mode). Keep the chrome (nav, buttons) quieter than the content (`moss guide authoring`, Quiet chrome).
+Running text at 18px or more, on a line height near 1.7, and never smaller than the site it replaces. A measure near 38em on a wide screen, and 30 to 45 characters a line on a phone. A serif for titles and a sans for running text is a safe pairing; one family in two weights is safer still. Self-host the fonts, and only the weights the theme uses. Chinese and Japanese text takes its leading and spacing from W3C clreq and jlreq. Set display sizes with `--moss-title-size` and moss's type tokens, not per-page rules.
 
-**Layout and rhythm.** A few steps of one spacing scale, each named in `:root` for what it separates. Every label and heading sits nearer to what it labels than to what came before it, and separate things are separated by a larger step. One left edge, at least 16px from the screen's edge on a phone. Change the arrangement from section to section so no list repeats twice running: a strip, a grid, a ruled list, a single picture. A figure (a picture, a clip, a demo) takes the full width of the text, or one side with words beside it that belong with it; never a small figure beside empty space.
+### Colour and dark mode
 
-**Show, don't tell.** A heading is the plain name of what follows, in the visitor's own word: no slogan, no invented name for a service, no small label over a heading. Cut every heading or line that describes the page's own shape ("Below you will find", "Part 3 of 10"); numbering, order, grouping and pictures carry that. Cut every note that explains the interface or reassures. A list that names what a map or picture already shows repeats it: the words belong to screen readers and the page without script, not under the picture. When a page explains software, show the real interface, captured from the running product and cropped to the part in question, live and usable where it can be; a staged mock-up drifts from the product. Film only what cannot be captured, such as the operating system's own menus.
+Two or three colours from the person's own pictures, one of them the accent; links and focus share it. Pick light and dark pairs in a perceptually even space (OKLCH). Dark mode is designed, not inverted: its own grounds, the same accent tuned to pass contrast, and pictures left as they are (`moss guide authoring`, Dark mode). Keep the chrome (nav, buttons) quieter than the content (`moss guide authoring`, Quiet chrome).
 
-**Patterns moss already supports.** Each is built with fields, folders and selectors (`moss guide authoring`), never a class in a page:
+### Layout and rhythm
+
+A few steps of one spacing scale, each named in `:root` for what it separates. Every label and heading sits nearer to what it labels than to what came before it, and separate things are separated by a larger step. One left edge, at least 16px from the screen's edge on a phone. Change the arrangement from section to section so no list repeats twice running: a strip, a grid, a ruled list, a single picture. A figure (a picture, a clip, a demo) takes the full width of the text, or one side with words beside it that belong with it; never a small figure beside empty space.
+
+### Show, don't tell
+
+A heading is the plain name of what follows, in the visitor's own word: no slogan, no invented name for a service, no small label over a heading. Cut every heading or line that describes the page's own shape ("Below you will find", "Part 3 of 10"); numbering, order, grouping and pictures carry that. Cut every note that explains the interface or reassures. A list that names what a map or picture already shows repeats it: the words belong to screen readers and the page without script, not under the picture. When a page explains software, show the real interface, captured from the running product and cropped to the part in question, live and usable where it can be; a staged mock-up drifts from the product. Film only what cannot be captured, such as the operating system's own menus.
+
+### Patterns moss already supports
+
+Each is built with fields, folders and selectors (`moss guide authoring`), never a class in a page:
 
 - Facts at the head of a page, as ruled label and value rows, from declared fields with `place = "facts"`.
 - A dated listing as ruled rows: the date in words in a left column, the title, the facts at the end, one hairline between rows.
@@ -173,13 +183,15 @@ Use this when neither the person's references nor the research gives a direction
 - A front page where the newest piece leads and a few more follow as a list.
 - An event that reads as upcoming until it ends, then becomes a dated record with no edit.
 
-**What reads as generic.** A centred hero over a gradient; three feature cards with icons; rounded cards with soft shadows everywhere; a purple-blue palette; one sans serif (usually Inter) for everything; a stock "Get started" button; emoji as bullets. And its second generation, which reads as designed but is just as interchangeable: a cream ground with a serif and one red-orange accent, chosen because it looks tasteful rather than because the material asked for it. A grey panel or scrim over a hero picture, generated imagery in place of the person's own, and hand-typed counts that go stale are generic too.
+### What reads as generic
+
+A centred hero over a gradient; three feature cards with icons; rounded cards with soft shadows everywhere; a purple-blue palette; one sans serif (usually Inter) for everything; a stock "Get started" button; emoji as bullets. And its second generation, which reads as designed but is just as interchangeable: a cream ground with a serif and one red-orange accent, chosen because it looks tasteful rather than because the material asked for it. A grey panel or scrim over a hero picture, generated imagery in place of the person's own, and hand-typed counts that go stale are generic too.
 
 ## 5. Build it in moss
 
 Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). A redesign changes the theme, not how the pages are written: the writer keeps standard Markdown, with wikilinks for pages and pictures, and a shortcode only where those cannot say the choice, so the folder still reads in any Markdown editor (`moss guide`, "Pages stay plain"). Keep the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less. Before deleting styling, the site's own or moss's default, screenshot the page with it and without it side by side, and keep the better one.
 
-Style each block by what it is (its shortcode, its own class and attributes, its content), never by where it sits (`:first-child`, `:nth-child`, the block after another): the person will move sections, and the look must move with them (`moss guide authoring`, "Style by what the content is"). And give every kind of page the person will add again (posts, events, notices, productions) a template in `.moss/templates/` whose `_template_folder` names its folder (`moss guide authoring Templates`), so a new one starts right from the app's new-page menu and lands where its listing reads it; `moss new --list` shows what that menu will offer. A redesign that leaves a kind of page without its template is not finished.
+Style each block by what it is (its shortcode, its own class and attributes, its content), never by where it sits (`:first-child`, `:nth-child`, the block after another): the person will move sections, and the look must move with them (`moss guide authoring`, "Style by what the content is, before adding a class"). And give every kind of page the person will add again (posts, events, notices, productions) a template in `.moss/templates/` whose `_template_folder` names its folder (`moss guide authoring Templates`), so a new one starts right from the app's new-page menu and lands where its listing reads it; `moss new --list` shows what that menu will offer. A redesign that leaves a kind of page without its template is not finished.
 
 ## 6. Review the result
 

@@ -4,6 +4,69 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.38] - 2026-12-30
+
+### Fixed
+
+- An HTML page in a folder for members no longer stops the whole site from publishing: only the folder's readers can open it, and the sitemap leaves it out. When only such a page needs a list, moss asks for the list's file before it builds.
+- A folder's `members` rule now treats every kind of file the same way. A notebook in such a folder stays open to everyone, and the build says which files it cannot read.
+- A change no page shows can be published by itself: who may subscribe, the reply-to address, a form or comment setting, a picture replaced under the same name. Before, moss showed a check mark and Publish did nothing, so a site switched to invite-only stayed open to new sign-ups.
+- On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
+- In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
+- A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
+- With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
+- A link to a page whose name has a rare accented capital, such as `H̱okmah`, finds the page again instead of staying blank, and the link picker offers it.
+- An article sent to LinkedIn or X keeps its pictures and cover when the folder remembers the site's older moss address. Before, they were left out, because that address now forwards to the new one.
+- A draft moss saved whole in LinkedIn, Substack, X or Matters no longer shows Open draft and Skip in the publish panel. They stay when a picture or the title did not arrive.
+- Opening a page while a channel is signed in to another account no longer takes the link to a copy posted from the first account off the page. The copy is still up; only the account that posted it can say it is gone.
+- After a publish to channels only, the summary's heading follows a post that goes out while it is open. Before, it kept saying that the channel needed you.
+- An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
+- The app shows each mistake in a site's `config.toml`, such as a misspelt setting or a value of the wrong type, and what to write instead. Before, only `moss build` said so.
+- The preview no longer shows an edit you took back. When moss was stopped while it was updating a page and you then undid the edit, opening the site again showed the undone text until your next change. Publishing at that point did not put it online.
+- A publish that could not send an article to its channels now says that nothing was sent, why, and what to do next, for instance when `.moss/config.toml` can't be read or another publish of the folder is still sending. Before, the publish panel could show the channel as posted or skipped.
+- moss no longer posts an article twice after a send whose answer never came. Turning the channel on again makes the next publish look for the first post before it sends anything. Where moss can't look, as on LinkedIn, it says the article may already be there and to check before posting again.
+- When an article is posted or scheduled from a draft whose editor did not take some of its pictures, its row in the publish panel names them, as the saved draft's row does. Before, it said only "Posted".
+- The first build of a large site on a Mac is faster: the finished files are written two at a time, and the search index goes in as one folder instead of one file per page. On Linux, rebuilding a large site after an edit is faster.
+- When a channel's page is still open as the publish ends, the publish panel now comes back once you close that page. Before, it stayed shut, so you were not told when a posted article had lost a picture.
+- When moss cannot read a site's settings, the publish button says so. Before, with only channels turned on, it asked you to publish your site first.
+- Sending an article to a channel before the article is on your published site now opens the summary, which says to publish the site first. Before, nothing was sent and nothing was said.
+- A press on Copy, on a code block or a heading's mark, shows "Copied" long enough to read. Before, a slow clipboard used that time up, so on a busy computer the word could be gone before it was seen.
+- Opening the font sizes on an article with the keyboard puts you on the current size, and closing them returns you to the button. Before, the focus stayed on the button, which was hidden. Escape also closes sizes opened with the mouse.
+- An empty folder opens with the starter choices again, whether you open it or make it as a new site. Before, a Mac showed only a blank home page until you pressed the edit button.
+- While a Ghost import waits for the sign-in page, and while it downloads the export afterwards, moss shows the same screen as its other waits, with the time waited. Before, a green bar pulsed.
+- On macOS and Linux, `moss import` puts the readers from a Ghost export on the site's waiting list, as the app does when it opens the same file, so you can add them under Email Newsletter ▸ Subscribers once the site is published. Before, the command only printed where it had kept the reader files.
+- The Ghost sign-in form appears as soon as it loads. Before, moss held it back for 15 seconds.
+- Before the first publish, Subscribers says how many readers publishing will add, where it read "0 eligible for email".
+- In the preview, a card whose picture is not there yet looks as it does on the published site when the theme styles it by the picture's file name, such as a title tile for a poster to come. Before, it was a wide empty frame.
+- The preview asks for a missing picture a few times and then stops, and never asks another site. The picture still shows when it arrives.
+- When the LinkedIn or Substack editor leaves out part of an article's text, moss says about how many characters are missing and offers Try again. Before, it called the draft filled, and the article could go out cut short. On X this covers only a draft moss fills in X's editor; a draft X makes from the whole article at once, the usual case, is not checked yet.
+- On a Mac, with the file list focused, Command-A and Edit > Select All select the files in the list, and Command-C no longer copies text from the page behind it.
+- In a folder with no `sort:` setting, pages that share an `order:` number now list dated pages first, newest first; before, they went by their address. Such pages can change places on the next build. To keep an order of your own, give each a different number.
+- **A link's card opens even when you point at it early.** It used to stay away until you moved the pointer, if moss had not looked the link up yet.
+- **Scroll the editor to the top and the preview is at the top.** It could stop a little short, with the page's heading out of view.
+- `moss guide plugins` shows a working `process` plugin, the kind that runs before the pages are made: its manifest, its code, what moss hands it and what it may read, write and fetch in a build and under `moss sync`. It no longer names the enhance hook, which is gone, and `moss describe` no longer says plugins fill slots in a page.
+- In the list of starter folders, "Use this starter folder" works as soon as the list opens and uses the starter shown. Before, it stayed grey until you clicked one, although the first already looked chosen.
+- The first press on a sign-up or request form counts while the pictures and fonts above it still load. Before, the page could move the button away under the finger, and the press did nothing.
+- An imported footer keeps its shape: menus and social links are one line of links instead of bulleted lists, and a Ghost sign-in import keeps the sign-up form, centred. A heading inside a `::: {center}` or classed block in `footer.md` no longer breaks the block apart.
+- On a phone, two ordinary 4:3 photos in a gallery or photo set share a row, and the last row fills the width, or is centred when it is a single portrait. Before, each took a row of its own and the last one stopped at about two thirds of the width.
+- In vertical writing, a folder's cards with covers, shown as a grid, stand up to three to a column, as in `:::grid 3`. Before, they were far too large. A folder embedded this way also has even space before and after it, where it used to touch the text that followed.
+- The note moss keeps in a site folder for coding agents names every place moss may be installed and how to get it. Before, it named only the Mac app and said there was no other way to install moss.
+
+### New
+
+- A PDF, CSV or other data file used only below the members-only line of a page is for that page's readers too, as in a members folder. A file a public page also uses stays public. Before a publish, moss names the files of a members page that anyone can open, pictures, video and audio included. In `moss publish --dry-run --json`, `members_files` replaces `public_scripts`: each entry gives the file, its page and who can open it.
+- A `![[clip.mp4|loop]]` clip in the text no longer starts the moment the page opens: it is written without `autoplay`, with its poster and nothing downloaded, and the site script plays it while it is near the window and pauses it when it is away. A clip the reader paused stays paused, and under reduced motion or without scripts it stays the poster. A hero's film still starts at once.
+- A picture names its dark twin with `![[window.png|dark:window-dark.png]]`, the word a hero's `dark=` already is: the figure holds both pictures with one caption and one alt text, the reader's theme shows one and only that one is downloaded, and the build warns when the two are not the same shape. Feeds, newsletters, the sharing picture and the Markdown copy take the light one.
+- A video whose MP4 is under 2 MiB gets no adaptive ladder and no player script and is sent as one file. A small clip used to get seven renditions larger than the clip. A larger video keeps its whole ladder. The next publish of a site with such clips removes their ladder files without counting them toward the refusal of a mass removal, and says how many go ("60 ladder files of 12 clips go (now played as one file each).").
+
+### Changed
+
+- Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
+- Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
+- When a footer's words end in a paragraph, such as a row of links or a copyright line, moss's mark sits on that line instead of on a row of its own below it. A long paragraph wraps beside the mark and never runs under it. In such a footer a form or buttons above the paragraph take a row of their own. Other footers are unchanged.
+- `moss guide` opens on a short page that says which case a folder is in and names the section to read for each request. The `example` topic is now `first-site`, building and checking moved to a new `build` topic, and a heading with a list number ("4. Fallback taste") also opens without it.
+- `moss guide --find <word>` prints the matching headings with their word counts and no text from them; open one with `moss guide "<heading>"`. A sign-up form, a closing picture, a folder drawn as a list and callouts each have a section of their own, and "Shortcodes", "Places" and "The nav bar" open on a list of their parts. Every section `moss guide` names for a request, and `moss guide` itself, now fits in about 4 KB: "Events", "Members pages", "Multilingual sites", "Request forms", "Embedding media and pages" and others open on a short part and list the rest, and "Publishing a moss site" is one section per case. "The site's name, icon and look as data" now says the name is the home page's `title:`.
+
 ## [0.15.37] - 2026-12-25
 
 ### Fixed

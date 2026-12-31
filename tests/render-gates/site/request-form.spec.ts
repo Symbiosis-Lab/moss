@@ -3,6 +3,7 @@
 // a focus ring a keyboard user can see, marks a refused field in a colour that
 // reads as text.
 import { test, expect, type Page } from '../../support/browser-test';
+import { animationsDone } from '../../support/settled';
 import { gatePort } from '../../../playwright/gate-ports';
 import { expectFocusOnOwnEdge, expectNothingPaintedOutside } from './field-focus-edge';
 
@@ -123,7 +124,7 @@ for (const scheme of ['light', 'dark'] as const) {
           err.textContent = 'Check this value.';
           err.hidden = false;
         });
-        await page.waitForTimeout(400); // the field's border colour transitions
+        await animationsDone(page.locator('#booking-email'));
         const m = await page.evaluate(() => {
           const input = document.querySelector('#booking-email') as HTMLInputElement;
           const err = document.querySelector('#booking-error') as HTMLElement | null ?? document.querySelector('#booking-email-error') as HTMLElement;

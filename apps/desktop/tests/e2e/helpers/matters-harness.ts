@@ -62,8 +62,7 @@ export interface MattersProfileConfig {
 // Resolve this file's directory in both ESM (Playwright loader) and CJS
 // (Vitest, ts-node). `__dirname` is undefined in ESM; `import.meta.url`
 // is undefined in CJS. The fallback chain handles both without splitting
-// the module into two builds. Mirrors the pattern in
-// `tests/e2e/helpers/timing-report.ts`.
+// the module into two builds.
 function getModuleDir(): string {
   const meta = (typeof import.meta !== "undefined" ? import.meta : undefined) as
     | { url?: string }

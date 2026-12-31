@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::job::Op;
 use super::record::{CopyOutcome, CopyRecord, Records, State};
-use super::send::{build_job, Outcome, Sent, INTERRUPTED};
+use super::send::{build_job, Accounts, Outcome, Sent, INTERRUPTED};
 use super::shape::ShapeOptions;
 use super::signals::Standing;
 use crate::build::scan::article_bodies::BodiedArticle;
@@ -19,6 +19,8 @@ pub(super) enum Found {
     Absent,
     /// Anything else: a failed or unrecognised answer, or none.
     Unknown(String),
+    /// The channel has no `find_copy`: only the author can tell.
+    CannotLook,
 }
 
 /// Ask the channel's `find_copy` whether the copy of an uncertain send exists.
@@ -43,14 +45,15 @@ async fn answer(manager: &PluginManager, record: &CopyRecord, job: &super::job::
             _ => Found::Unknown("the lookup did not say whether the copy exists".into()),
         },
         CopyCall::Answered(r) => Found::Unknown(r.message.unwrap_or_else(|| "the lookup failed".into())),
-        CopyCall::NoExport => Found::Unknown("this channel cannot look a copy up".into()),
+        CopyCall::NoExport => Found::CannotLook,
         CopyCall::Unknown(e) => Found::Unknown(e),
     }
 }
 
 /// Whether each posted copy of the page at `source` is still on its network,
 /// asked when the page opens and before it is published. Only a definite
-/// "not found" forgets a copy; any other answer leaves it and its link. A link
+/// "not found" forgets a copy, and only from the account that posted it, since
+/// another account never had it; any other answer leaves it and its link. A link
 /// the author took off the page forgets its copy without asking the network.
 pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, site_url: &str) -> Vec<Sent> {
     let records = Records::in_vault(&crate::moss_paths::MossPaths::new(folder));
@@ -60,8 +63,8 @@ pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, 
     let listed = crate::build::types::syndicated_urls(listed.as_ref());
     let channels = manager.copy_channels();
     // Looked up without the turn: a send started meanwhile must not be turned away.
-    let mut gone = Vec::new();
-    for record in records.all().into_iter().filter(|r| r.source_path == source && r.state == State::Posted) {
+    let (mut gone, mut accounts) = (Vec::new(), Accounts::default());
+    for mut record in records.all().into_iter().filter(|r| r.source_path == source && r.state == State::Posted) {
         let Some(remote) = record.remote.clone() else { continue };
         if !listed.contains(&remote.url) {
             gone.push((record.uid, record.channel, remote));
@@ -69,12 +72,13 @@ pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, 
         }
         // Known only by its address, a copy has no id to be looked up by.
         if !channels.contains_key(&record.channel) || remote.id == remote.url { continue }
-        if let Found::Absent = answer(manager, &record, &bare_job(&record, Op::Find, site_url)).await {
+        let found = answer(manager, &record, &bare_job(&record, Op::Find, site_url)).await;
+        if matches!(found, Found::Absent) && accounts.check(manager, &mut record).await.is_ok() {
             gone.push((record.uid, record.channel, remote));
         }
     }
     if gone.is_empty() { return Vec::new() }
-    let Some(_turn) = records.turn() else { return Vec::new() };
+    let Ok(_turn) = records.turn() else { return Vec::new() };
     // Only a copy still as it was looked up: a send meanwhile may have changed it.
     gone.into_iter()
         .filter_map(|(uid, channel, remote)| records.get(&uid, &channel).filter(|r| r.state == State::Posted && r.remote.as_ref() == Some(&remote)))
@@ -101,23 +105,27 @@ pub(super) fn next(record: &mut CopyRecord, found: Found, retry: bool, rests: bo
     match found {
         Found::Copy(outcome) => Next::Adopt(outcome),
         // A hand-over waits for the author whatever the network says, said again as it stands where its page is asked about.
-        Found::Absent | Found::Unknown(_) if rests && asked => Next::Say(Outcome::handed_off(record.handoff.clone().unwrap_or_default())),
-        Found::Absent | Found::Unknown(_) if rests => Next::Rest,
+        Found::Absent | Found::Unknown(_) | Found::CannotLook if rests && asked => Next::Say(Outcome::handed_off(record.handoff.clone().unwrap_or_default())),
+        Found::Absent | Found::Unknown(_) | Found::CannotLook if rests => Next::Rest,
         Found::Absent => {
             record.handoff = None;
             record.discard_attempt();
             record.state = State::Due;
             Next::Send(Op::Publish)
         }
-        Found::Unknown(_) if retry => Next::Send(Op::Publish),
-        Found::Unknown(why) => {
+        Found::Unknown(_) | Found::CannotLook if retry => Next::Send(Op::Publish),
+        Found::Unknown(_) | Found::CannotLook => {
+            let (why, author_looks) = match found {
+                Found::Unknown(why) => (why, false),
+                _ => ("this channel cannot look a copy up".into(), true),
+            };
             let interrupted = record.state == State::Sending;
             if interrupted {
                 record.state = State::Unconfirmed;
                 record.reason = Some(INTERRUPTED.into());
             }
             let reason = [record.reason.clone().unwrap_or_default(), why].into_iter().filter(|r| !r.is_empty()).collect::<Vec<_>>().join("; ");
-            let said = Outcome::Unconfirmed { reason, editor: false };
+            let said = Outcome::Unconfirmed { reason, author_looks };
             if interrupted { Next::Settle(said) } else { Next::Say(said) }
         }
     }

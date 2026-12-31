@@ -5,7 +5,6 @@
    this file never places the frame, only what is inside or beside it. */
 
 moss-editor-demo,
-moss-composer-demo,
 moss-analytics-demo {
   display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
@@ -29,13 +28,16 @@ moss-analytics-demo {
   border: 0;
 }
 
-/* The pointer (docs/reference/docs-demo.md, "The pointer"): a small dot, positioned by driver.js's
-   glide (transform on .moss-demo__pointer itself). Sized to be found at a glance in a ~600px
-   editor — the first build was easy to miss — without ever covering the control it presses: the
-   dot's own footprint never grows, and even the ring's ~2.4x press expansion stays well inside a
-   typical click target. Its press — the dip and the ring(s) — lives on children so driver.js can
-   animate the dot's scale and a ring's scale/opacity without fighting over .moss-demo__pointer's
-   own transform, which the glide alone owns. */
+.moss-demo__hint:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2rem;
+  margin-bottom: .5rem;
+  font: 500 .9375rem/1.4 var(--moss-font-body, system-ui);
+  color: var(--moss-color-text);
+}
+.moss-demo__hint svg { width: 17px; height: 20px; }
 .moss-demo__pointer {
   position: absolute;
   top: 0;
@@ -43,47 +45,59 @@ moss-analytics-demo {
   width: 18px;
   height: 18px;
   pointer-events: none;
+  z-index: 5;
 }
 
-.moss-demo__pointer-dot {
+.moss-demo__pointer[data-key]::after {
+  content: attr(data-key);
   position: absolute;
-  inset: 0;
-  border: 2px solid var(--moss-color-bg);
-  border-radius: 50%;
-  background: var(--moss-color-accent);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  left: calc(100% + 6px);
+  bottom: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--moss-border-medium);
+  border-radius: 6px;
+  background: var(--moss-color-bg);
+  color: var(--moss-color-text);
+  box-shadow: 0 2px 0 var(--moss-border-medium);
+  font: 600 16px/1.3 var(--moss-font-body);
 }
 
-/* One ring, expanding and fading on every press (driver.js) — left click and a right click's own
-   first ring share this one look, same colour as the dot, so only the treatments below need to
-   touch anything at all. */
+/* Keep the arrow outlined when it crosses a pane with a different background. */
+.moss-demo__arrow {
+  fill: var(--moss-color-accent);
+  stroke: var(--moss-color-bg);
+}
+/* The arrow tip and ripple share the center of the driver's 18px box. */
+.moss-demo__pointer > .moss-demo__arrow {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  transform-origin: 2px 2px;
+  filter: drop-shadow(0 1px 2px #0005);
+}
 .moss-demo__pointer-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--moss-color-accent);
+  border: 2px solid var(--moss-color-accent);
   opacity: 0;
 }
-
-/* Right-click (docs/reference/docs-demo.md, "The pointer"): a right-click must teach the reader to
-   right-click, and colour can't carry that (needs a legend, fails colour-blind readers, and the
-   site's accent green already means Stop), so it is marked by SHAPE: for the press and the hold
-   that follows, the solid dot becomes a hollow dotted circle, slightly larger so its dots read as
-   dots. Hollow, it covers nothing, so the "dot never grows" rule still holds in spirit.
-   driver.js only records which button pressed (`data-button`); border-style and background
-   switch discretely between keyframes, which is the intent. */
-.moss-demo__pointer[data-button="right"] .moss-demo__pointer-dot {
-  animation: moss-demo-hollow 1400ms linear;
+.moss-demo__right { display: none; }
+.moss-demo__pointer[data-button="right"]::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 3px dotted var(--moss-color-accent);
+  filter: drop-shadow(0 0 1px var(--moss-color-bg));
 }
-@keyframes moss-demo-hollow {
-  0%, 85% {
-    inset: -5px;
-    background: transparent;
-    border: 3px dotted var(--moss-color-accent);
-    box-shadow: none;
-    filter: drop-shadow(0 0 1px var(--moss-color-bg));
-  }
-  100% { inset: 0; }
+.moss-demo__pointer[data-button="right"] .moss-demo__right {
+  display: block;
+  position: absolute;
+  top: -7px;
+  right: 30px;
+  color: var(--moss-color-accent);
+  filter: drop-shadow(0 0 2px var(--moss-color-bg));
 }
 
 @media (max-width: 600px) {
@@ -98,66 +112,6 @@ moss-analytics-demo {
   }
 }
 
-/* The whole moss window, one frame: the editor and the page preview side by side with the app's
-   divider between them, stacked on a narrow screen. Until the frame is live, the page's still of
-   the window lies over it, so the box is the same size before and after. */
-moss-window-demo {
-  position: relative;
-  display: block;
-  font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
-  color: var(--moss-color-text);
-}
-
-moss-window-demo .moss-demo__frame-wrap {
-  height: min(75vh, 600px);
-}
-
-moss-window-demo .moss-demo__still {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
-  border-radius: 12px;
-}
-
-moss-window-demo[data-live] .moss-demo__still {
-  display: none;
-}
-
-moss-composer-demo .moss-demo__frame-wrap {
-  height: 480px;
-  min-height: 0;
-}
-
-/* Stacked, both panes fit on a phone's screen together. */
-@media (max-width: 700px) {
-  moss-window-demo .moss-demo__frame-wrap {
-    height: min(84svh, 760px);
-  }
-}
-
-/* The moss window's Settings for the plugin pages: the catalog and the App Settings window over
-   it, at the window's height so the modal and its rail fit. */
-moss-settings-demo {
-  position: relative;
-  display: block;
-  margin-block: var(--docs-gutter, 1.5rem);
-}
-
-moss-settings-demo .moss-demo__frame-wrap {
-  height: min(80vh, 620px);
-}
-
-@media (max-width: 700px) {
-  moss-settings-demo .moss-demo__frame-wrap {
-    height: min(84svh, 700px);
-  }
-}
-
 /* An unupgraded `a[href^="#scene="]` (docs/reference/docs-demo.md, "Markdown markers"): without
    JavaScript there is no marker to click and no frame to open, so the plain link a no-script
    reader would otherwise see renders as nothing rather than a dead ▶ that does nothing. The
@@ -168,71 +122,36 @@ a[href^="#scene="] {
   display: none;
 }
 
-.moss-demo-marker__button {
-  margin-block: var(--moss-space-xs, 0.5rem) var(--moss-space-sm, 1rem);
-}
-
-/* A filled round ▶/■ plus the word (docs/reference/docs-demo.md, "Authoring"). The filled-circle-on-accent
-   look is the same pattern moss's own round `.moss-btn-slot .moss-btn` primitive uses elsewhere
-   (accent background, --moss-color-bg glyph) — reused rather than invented. */
-.moss-demo-marker__glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  border-radius: 50%;
-  background: var(--moss-color-accent);
-  color: var(--moss-color-bg);
-  line-height: 1;
-}
-
-/* A marker sits mid-sentence (docs/reference/docs-demo.md, "Authoring") — sized to the running text
-   around it, not moss's `.moss-btn` primitive (a standalone pill with its own generous padding),
-   which would visually break the sentence it sits inside. The button element itself IS the filled
-   circle: a FIXED em size, set directly on the button and never derived from the ▶/■ character's
-   own natural width, is what keeps swapping them from re-wrapping the line (docs/reference/docs-demo.md,
-   "Pressing Play moves nothing") — confirmed by measuring the button's own rect through a full
-   play/stop cycle. 1.15em is a touch over the surrounding text's cap-height, "the height of the
-   text"; middle vertical-align is checked against the rendered line box in both the Latin and the
-   zh-hant guides (CJK baselines differ) rather than assumed. */
+/* Keep Play and Stop on the cap-height center of the surrounding sentence. */
 .moss-demo-marker__button--inline {
   position: relative;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: content-box;
-  width: 1.15em;
-  height: 1.15em;
+  font: inherit;
+  width: .85em;
+  height: .85em;
   padding: 0;
-  margin: 0 0.15em;
-  border: none;
+  margin: 0 .08em;
+  border: 0;
   border-radius: 50%;
-  background: var(--moss-color-accent);
-  color: var(--moss-color-bg);
-  vertical-align: middle;
+  background: transparent;
+  color: var(--moss-color-accent);
+  box-shadow: inset 0 0 0 1.3px;
+  vertical-align: -.075em;
   cursor: pointer;
 }
 
-/* The shared .moss-demo-marker__glyph rule above draws its own filled circle, which is redundant
-   here where the BUTTON itself is already the circle. Reset it back to plain glyph text. */
-.moss-demo-marker__button--inline .moss-demo-marker__glyph {
-  display: inline;
-  background: none;
-  border-radius: 0;
-  font-size: 0.6em;
+.moss-demo-marker__button--inline svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
 }
 
-/* Hit area >=24x24 CSS px (WCAG 2.5.8) without growing the visible circle or disturbing the line's
-   layout: an invisible box centered on the button, out of flow (absolutely positioned), sized
-   against the button's own font-size rather than its (possibly smaller) 1.15em circle. */
+/* Enlarge the target without changing the line box. */
 .moss-demo-marker__button--inline::before {
   content: "";
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: max(24px, 1.15em);
-  height: max(24px, 1.15em);
-  transform: translate(-50%, -50%);
+  inset: min(0px, calc(50% - 12px));
+  border-radius: inherit;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -243,6 +162,20 @@ a[href^="#scene="] {
 
 .moss-demo-marker__button--inline:hover {
   opacity: 0.75;
+}
+
+/* While the scene loads the glyph gives way to moss's button spinner, at the glyph's size. */
+.moss-demo-marker__button--inline .moss-btn__spinner {
+  font-size: 0.6em;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] {
+  cursor: wait;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] .moss-demo-marker__glyph {
+  visibility: hidden;
+}
+.moss-demo-marker__button--inline[aria-busy="true"] .moss-btn__spinner {
+  opacity: 1;
 }
 
 .moss-demo-marker__button--inline:focus-visible {

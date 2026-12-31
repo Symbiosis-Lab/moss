@@ -1100,3 +1100,70 @@ fn a_script_link_is_never_external_and_still_fails_as_unresolved() {
     let found = resolve_urls(&mut doc, &graph, "index.md");
     assert_eq!(found.diagnostics.len(), 1, "a script link is reported, as before: {:?}", found.diagnostics);
 }
+
+// -----------------------------------------------------------------
+// A picture with a dark twin
+// -----------------------------------------------------------------
+
+/// `source` at `path`, resolved as a page renderer does and rendered.
+fn resolved_at(path: &str, source: &str, files: &[&str], snapshot: &crate::asset_snapshot::AssetSnapshot) -> (Document, String, UrlResolution) {
+    let mut doc = parse(source);
+    let res = resolve_document(&mut doc, snapshot, Some(&graph_with(files)), path, true, &|raw| raw.to_string());
+    let html = crate::ast::render_document(&doc, &crate::ast::DefaultHooks::with_snapshot(snapshot));
+    (doc, html, res)
+}
+
+const PAIR: &[&str] = &["v/a.md", "window.png", "window-dark.png"];
+
+#[test]
+fn a_dark_twin_on_a_nested_page_is_named_from_the_site_root_on_every_route() {
+    let empty = crate::asset_snapshot::AssetSnapshot::default();
+    // A figure, a picture in a line of text, and a lone picture in a quote,
+    // which the embed dispatcher writes.
+    for source in [
+        "![[window.png|dark:window-dark.png|The settings window]]\n",
+        "See ![[window.png|dark:window-dark.png]] here.\n",
+        "> ![[window.png|dark:window-dark.png|The settings window]]\n",
+    ] {
+        let (_, html, res) = resolved_at("v/a.md", source, PAIR, &empty);
+        assert!(res.diagnostics.is_empty(), "{source}: {:?}", res.diagnostics);
+        assert_eq!(html.matches("<img").count(), 2, "{source}: {html}");
+        assert!(html.contains(r#"src="/window-dark.png""#), "{source}: the twin is addressed like the picture: {html}");
+    }
+}
+
+#[test]
+fn a_dark_twin_figure_is_one_figure_with_one_caption() {
+    let (_, html, _) = resolved_at("v/a.md", "![[window.png|dark:window-dark.png|The window]]\n", PAIR, &Default::default());
+    assert_eq!(html.matches("<figure").count(), 1, "got: {html}");
+    assert_eq!(html.matches("<figcaption>The window</figcaption>").count(), 1, "got: {html}");
+}
+
+#[test]
+fn a_dark_twin_that_is_missing_is_reported_and_the_light_one_stands() {
+    let (_, html, res) = resolved_at("index.md", "![[window.png|dark:gone.png]]\n", &["index.md", "window.png"], &Default::default());
+    assert_eq!(res.diagnostics.len(), 1, "{:?}", res.diagnostics);
+    assert_eq!(html.matches("<img").count(), 1, "got: {html}");
+}
+
+#[test]
+fn a_dark_twin_of_another_shape_warns_and_of_the_same_shape_does_not() {
+    let warned = |dark: (u32, u32)| {
+        let mut snapshot = crate::asset_snapshot::AssetSnapshot::new();
+        snapshot.dimensions.insert("window.png".into(), (1600, 900));
+        snapshot.dimensions.insert("window-dark.png".into(), dark);
+        resolved_at("v/a.md", "![[window.png|dark:window-dark.png]]\n", PAIR, &snapshot).2.diagnostics
+    };
+    let other = warned((1000, 1000));
+    assert_eq!(other.len(), 1, "{other:?}");
+    assert!(other[0].message.contains("1600x900") && other[0].message.contains("1000x1000"), "{}", other[0].message);
+    assert!(warned((800, 450)).is_empty(), "the same ratio at another size is the same shape");
+}
+
+#[test]
+fn a_dark_twin_leaves_the_light_picture_as_the_page_picture() {
+    let (doc, _, _) = resolved_at("v/a.md", "![[window.png|dark:window-dark.png]]\n", PAIR, &Default::default());
+    let pictures = crate::page::card_pictures::PagePictures::of(&doc, None);
+    assert_eq!(pictures.first.as_deref(), Some("/window.png"));
+    assert_eq!(pictures.body.len(), 1, "the share picture and the card cover never see the twin");
+}

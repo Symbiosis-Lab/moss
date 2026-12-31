@@ -21,7 +21,7 @@ cover: false
 > 一段引用
 ```
 
-双击一个词，点**加粗**，词的两边就出现星号。[▶](#scene=format-text)
+双击一个词，点**加粗**，词的两边就出现星号。
 
 空一行，就是新的一段。其他符号见 [Markdown 指南](https://www.markdownguide.org/basic-syntax/)（英文）。
 
@@ -30,7 +30,7 @@ cover: false
 - `[[某个页面]]` 按名字链接一个页面，`![[photo.jpg]]` 显示一个文件（[[链接与嵌入]]）。要复用另一页的文字，见[[嵌入与复用]]。
 - `:::` 是网格、相册等区块的开头和结尾（[[页面区块]]）。
 - 在空行上点 **+**，列表里有**代码块**和**公式块**；**行内公式**写在句子中间。代码块标上 `mermaid`，就变成图表。
-- 文件最上面的几行是[[页面属性]]。
+- 文件最上面的几行是[[编辑器#标题和设置|页面属性]]。
 
 ## 脚注
 
@@ -42,6 +42,10 @@ cover: false
 
 ## 用 Obsidian 写
 
-见[[其他编辑器#用 Obsidian 写|怎么用 Obsidian 写]]。
+在青苔和 Obsidian 里打开同一个文件夹。保存笔记时，预览就会更新。只想发布部分笔记，可以在青苔里打开它们所在的子文件夹。
 
-详见[[Writing syntax|写作语法]]（英文）
+<!-- row:obsidian -->
+<ul class="providers">
+<li data-state="building"><img src="/assets/providers/obsidian.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">青苔 Obsidian 插件</a><span class="state">开发中</span></li>
+</ul>
+<!-- /row -->

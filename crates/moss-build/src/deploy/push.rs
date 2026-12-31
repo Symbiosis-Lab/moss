@@ -186,11 +186,11 @@ async fn settle_already_live(
     let folder = folder_path.to_string_lossy().to_string();
     let target = crate::config::deployment::moss_slot(site_id);
     let summary = match crate::build::manifest::published_record::load_for(&MossPaths::new(folder_path), Some(&target)) {
-        Some(record) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty() => {
+        Some(record) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).is_empty() => {
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
             landed::record_landed(folder_path, sealed, sent, &target, ports, &history).await
         }
-        // No page changed, or with no record a plan would read every post as new and post the back catalogue.
+        // Nothing changed, or with no record a plan would read every post as new and post the back catalogue.
         _ => Default::default(),
     };
     // The hosting address, never the site's own domain, as after a publish.
@@ -248,11 +248,12 @@ async fn push_site_inner_impl(
     // Only moss's service reads these, so they are kept beside the generation, not in it.
     let generations = MossPaths::new(folder_path).generations_dir();
     let gates = crate::build::manifest::gates(&generations, sealed.generation_id())?;
-    let held: HashMap<String, Vec<u8>> = crate::build::manifest::service_files(&generations, sealed.generation_id())
+    let service = crate::build::manifest::service_files(&generations, sealed.generation_id());
+    manifest.extend(crate::build::manifest::publish_view::service_entries(&service));
+    let held: HashMap<String, Vec<u8>> = service
         .into_iter()
         .map(|(path, json)| (path, json.to_string().into_bytes()))
         .collect();
-    manifest.extend(held.iter().map(|(path, bytes)| (path.clone(), crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes)))));
     super::profile::count("manifest_files", manifest.len() as u64);
     drop(manifest_phase);
 
@@ -770,6 +771,7 @@ mod tests {
                 unresolved_inputs: vec!["about.md".into()],
                 drafts_linked: vec![],
                 remote_pictures: vec![], unlinked_folders: Vec::new(),
+                members_files: Vec::new(),
             },
         );
         let identity = Identity::generate().unwrap();
@@ -942,6 +944,32 @@ mod tests {
         assert_eq!(record.last_deployed_generation_id.as_deref(), Some(sealed.generation_id()));
         let check = events.iter().find_map(|event| match event { SpyEvent::Verification(call) => Some(call), _ => None });
         assert_eq!(check.expect("the check starts").recorded, Some(true), "the check must find the publish recorded");
+    }
+
+    /// The server already serves a setting this folder's record does not know,
+    /// as when another computer published it. The press refreshes the record,
+    /// or Publish would be offered for it forever.
+    #[tokio::test]
+    async fn a_setting_already_live_is_no_longer_something_to_publish() {
+        use crate::build::manifest::{change_set::classify, published_record};
+        let vault = tempfile::tempdir().unwrap();
+        let seal = |members: &[u8]| {
+            let mut pending = pending_fixture(vault.path());
+            pending.register(&ServedPath::for_members_json(), members, HashBucket::Files);
+            pending.seal()
+        };
+        crate::deploy::landed::tests::land(vault.path(), &seal(br#"{"join":"open"}"#)).await;
+        let sealed = seal(br#"{"join":"invite"}"#);
+        let left = || {
+            let target = crate::config::deployment::moss_slot("site-1");
+            let record = published_record::load_for(&MossPaths::new(vault.path()), Some(&target)).unwrap();
+            classify(Some(&record), sealed.site_hashes_view())
+        };
+        assert_eq!(left().assets, 1, "the setting waits before the press");
+
+        push_against(vault.path(), &sealed, vec![already_live(sealed.generation_id(), sealed.generation_id())]).await;
+
+        assert!(left().is_empty(), "{:?}", left());
     }
 
     /// A fresh clone of a live site has no record to compare with. Planning

@@ -8,6 +8,7 @@ use moss_build::build::site_config::{get_domain_config, resolve_environment};
 use moss_build::types::events::{PublishTarget, PublishVerdict, PublishVerdictState};
 use moss_build::config::environment::HostingEnvironment;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tauri::Manager;
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Visit every Get Started page in all three locales and report on every image,
+// Visit every page of the docs' guide sections in all four languages and report on every image,
 // video, iframe, and embedded <moss-ui-demo> demo: whether it loaded, what size
 // it rendered at, and whether the page's console/network surfaced anything.
 // Run against plain compiled output as well as the deployed site, and in both
@@ -18,37 +18,40 @@ const engines = await loadPlaywright();
 const engineNames = (process.env.ENGINE || 'chromium,webkit').split(',');
 // How long a playing video gets to climb its ladder: a few segments from a local server.
 const VIDEO_CLIMB_BOUND_MS = 20000;
+// How long a picture on screen gets to load.
+const IMAGE_LOAD_BOUND_MS = 10000;
 
-// Each locale's Get Started section root. Pages inside are discovered by
+// Each locale's docs section roots. Pages inside are discovered by
 // walking moss's own generated series-nav (prev/next), not hardcoded here,
 // so a page added or removed from the collection is picked up automatically.
-const roots = ['/docs/your-folder/', '/docs/write/', '/docs/on-the-web/', '/docs/your-readers/', '/docs/make-it-yours/', '/zh-hans/开始使用/', '/zh-hant/開始使用/'];
+const roots = ['', '/de', '/zh-hans', '/zh-hant'].flatMap((locale) => ['your-folder', 'write', 'on-the-web', 'your-readers', 'make-it-yours', 'data-and-privacy'].map((section) => `${locale}/docs/${section}/`));
 
 const attr = (tag, name) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1];
 const tagsWithClass = (html, cls) => [...html.matchAll(/<a\b[^>]*>/gi)].filter(t => (attr(t[0], 'class') || '').includes(cls)).map(t => t[0]);
 
+// An error page has no media to fail on, so a wrong address must stop the walk.
+async function readPage(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}`);
+  return res.text();
+}
+
 async function discoverSeries(base, rootPath) {
-  // The collection's own index page carries no moss-series-nav (only its
-  // children do), so seed the walk from the first child link on the index,
-  // then follow BOTH prev and next from there. moss-series-nav is a straight
-  // chain (position 1 of N has no prev, N of N has no next) rather than a
-  // ring, so a next-only walk silently drops every page before the seed —
-  // exactly the failure mode that first shipped here, and the reason this is
-  // a breadth-first walk over both directions instead of a one-way loop.
+  // A section's index carries no moss-series-nav, so the walk starts from its
+  // cards and follows prev and next from each: the nav is a chain, not a ring,
+  // and reaches the pages the index does not list.
   const rootUrl = new URL(rootPath, base);
-  const rootHtml = await (await fetch(rootUrl)).text();
+  const rootHtml = await readPage(rootUrl);
   const article = rootHtml.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0] || rootHtml;
-  const seedHref = [...article.matchAll(/<a\b[^>]*class="wikilink"[^>]*href="([^"]+)"/gi)].map(m => m[1])[0];
+  const queue = [...new Set(tagsWithClass(article, 'moss-card').map((tag) => new URL(attr(tag, 'href'), rootUrl).href))];
+  if (!queue.length) throw new Error(`${rootUrl} links to no page of its section`);
   const pages = [rootUrl.href];
-  if (!seedHref) return pages;
-  const seed = new URL(seedHref, rootUrl).href;
-  const visited = new Set([seed]);
-  const queue = [seed];
+  const visited = new Set(queue);
   let guard = 0;
   while (queue.length && guard++ < 100) {
     const current = queue.shift();
     pages.push(current);
-    const html = await (await fetch(current)).text();
+    const html = await readPage(current);
     const nav = html.match(/<nav class="moss-series-nav">[\s\S]*?<\/nav>/i)?.[0];
     if (!nav) continue;
     for (const cls of ['moss-series-nav-prev', 'moss-series-nav-next']) {
@@ -76,15 +79,18 @@ async function auditPage(page, url) {
   page.on('response', onResponse);
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    // Scroll the whole page in steps so `loading="lazy"` media gets a chance to trigger.
-    await page.evaluate(async () => {
-      const step = 400;
-      for (let y = 0; y < document.body.scrollHeight; y += step) {
-        window.scrollTo(0, y);
-        await new Promise((resolve) => setTimeout(resolve, 60));
+    // Stop at each item so `loading="lazy"` media is asked for, and at a picture
+    // until it has loaded or failed: a scroll that moves on can outrun WebKit.
+    await page.evaluate(async (bound) => {
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      for (const el of document.querySelectorAll('article img, article video, article iframe, moss-ui-demo')) {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        await pause(60);
+        if (el.complete !== false || !el.getClientRects().length) continue;
+        await Promise.race([pause(bound), new Promise((done) => { for (const settled of ['load', 'error']) el.addEventListener(settled, done, { once: true }); })]);
       }
-      window.scrollTo(0, 0);
-    });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }, IMAGE_LOAD_BOUND_MS);
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(500);
     // A ladder opens on the rung its first bandwidth guess affords and climbs
@@ -102,6 +108,19 @@ async function auditPage(page, url) {
       video.play().catch(() => {});
     }))), VIDEO_CLIMB_BOUND_MS);
     const media = await page.evaluate(() => {
+      const visible = (el) => {
+        const { width, height } = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return width > 0 && height > 0 && cs.visibility !== 'hidden' && Number(cs.opacity) !== 0;
+      };
+      // Hidden on purpose: the twin for the other color scheme, the still a
+      // running demo has replaced, a cover the theme leaves off its cards.
+      const standsAside = (el) => {
+        const other = ['on-dark', 'on-light'].find((c) => !el.classList.contains(c));
+        if (el.matches('.on-dark, .on-light')) return [el.previousElementSibling, el.nextElementSibling].some((twin) => twin?.classList.contains(other) && visible(twin));
+        const demo = el.closest('figure')?.querySelector('iframe');
+        return el.closest('.moss-card-cover')?.getClientRects().length === 0 || (!!demo && demo !== el && visible(demo));
+      };
       const describe = (el) => {
         const rect = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
@@ -119,6 +138,7 @@ async function auditPage(page, url) {
           display: cs.display,
           visibility: cs.visibility,
           opacity: cs.opacity,
+          standsAside: !visible(el) && standsAside(el),
         };
       };
       const nodes = [...document.querySelectorAll('article img, article video, article iframe, moss-ui-demo')];
@@ -147,6 +167,26 @@ async function auditPage(page, url) {
   }
 }
 
+// A page with a moss window reloads itself once per browser session, to become
+// cross-origin isolated. What was read around that reload is dropped, and a
+// second tab in the same session reads the page as it stays.
+async function auditSettledPage(context, url) {
+  for (let visit = 0; visit < 2; visit++) {
+    const page = await context.newPage();
+    let navigations = 0;
+    page.on('request', (req) => { if (req.isNavigationRequest() && req.frame() === page.mainFrame()) navigations++; });
+    try {
+      const result = await auditPage(page, url);
+      if (navigations === 1) return result;
+    } catch (error) {
+      if (navigations < 2) throw error;
+    } finally {
+      await page.close();
+    }
+  }
+  throw new Error(`${url} keeps reloading itself`);
+}
+
 const report = { bases: bases.map(String), engines: engineNames, pages: [] };
 const failures = [];
 
@@ -169,17 +209,19 @@ for (const base of bases) {
   }
   for (const engineName of engineNames) {
     const browser = await engines[engineName].launch();
+    const unseen = new Set(roots.map((root) => new URL(root, base).href));
     try {
       for (const url of pageUrls) {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
         try {
-          const result = await auditPage(page, url);
+          const result = await auditSettledPage(context, url);
           result.engine = engineName;
           report.pages.push(result);
           for (const item of result.media) {
+            if (item.standsAside) continue;
+            for (const section of unseen) if (url.startsWith(section)) unseen.delete(section);
             const isImg = item.tag === 'img';
             const isVideo = item.tag === 'video';
-            const isDemo = item.tag === 'moss-ui-demo';
             const hidden = item.display === 'none' || item.visibility === 'hidden' || Number(item.opacity) === 0;
             if (hidden) {
               failures.push({ engine: engineName, url, src: item.src, tag: item.tag, problem: 'Rendered but not visible (display/visibility/opacity)' });
@@ -200,20 +242,17 @@ for (const base of bases) {
               const shape = (item.rect.width / item.rect.height) / (item.videoWidth / item.videoHeight);
               if (Math.abs(shape - 1) > VIDEO_SHAPE_TOLERANCE) failures.push({ engine: engineName, url, src: item.src, problem: `Video is cropped: a ${item.videoWidth}x${item.videoHeight} picture in a ${item.rect.width}x${item.rect.height} box` });
             }
-            if (isDemo) {
-              // <moss-ui-demo> owns an internal iframe; a zero-size or hidden
-              // custom element itself is caught by the checks above.
-            }
           }
           for (const err of result.consoleErrors) if (isMediaRelated(err)) failures.push({ engine: engineName, url, problem: `Console error: ${err}` });
           for (const req of result.failedRequests) if (isMediaRelated(req.url)) failures.push({ engine: engineName, url, problem: `Failed request: ${req.url} (${req.failure})` });
         } finally {
-          await page.close();
+          await context.close();
         }
       }
     } finally {
       await browser.close();
     }
+    for (const url of unseen) failures.push({ engine: engineName, url, problem: 'No media judged in this section: every guide section shows some' });
   }
 }
 

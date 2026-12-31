@@ -9,15 +9,7 @@
       "reveals": 6
     },
     {
-      "click": "versions.saveToggle",
-      "reveals": 1
-    },
-    {
-      "click": "versions.saveConfirm",
-      "reveals": 1
-    },
-    {
-      "click": "versions.firstRow",
+      "click": "versions.older",
       "reveals": 1
     },
     {

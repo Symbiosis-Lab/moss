@@ -127,6 +127,9 @@ body .probe-wrap .probe-pending.probe-pending {
 // Comments on, so the build emits the comments feature sheet in
 // `@layer plugins`; the user's `.comment-author` rule is in `@layer themes` and
 // must win. Served by playwright/comments-cascade.config.ts.
+//
+// One installed plugin, with a block and a listing style, covers the other case:
+// its sheet is in no layer.
 export const COMMENTS_CASCADE_GATE: ScratchSiteSpec = {
   name: "comments-cascade-gate",
   files: {
@@ -149,6 +152,40 @@ date: 2026-01-01
 
 Hello world.
 `,
+    "panel.md": `---
+title: Panel
+---
+
+:::panel
+# Panel
+:::
+`,
+    "board/index.md": `---
+title: Board
+children_style: board
+---
+`,
+    "board/entry.md": `---
+title: Entry
+---
+
+An entry.
+`,
+    ".moss/plugins/demo/manifest.json": JSON.stringify({
+      name: "demo",
+      version: "1.0.0",
+      entry: "main.js",
+      contributes: {
+        blocks: { panel: { element: "demo-panel", stylesheet: "view.css" } },
+        listing_styles: { board: { label: "Board", description: "Cards" } },
+      },
+    }),
+    ".moss/plugins/demo/main.js": `var DemoPlugin = (() => ({ async listing() { return {
+  html: '<div class="demo-board"><h1>Board</h1></div>',
+  head: [{ stylesheet: "demo/board.css" }],
+  files: [{ path: "demo/board.css", text: ".demo-board h1 { font-size: 60px; letter-spacing: 1px; }" }],
+}; } }))();`,
+    ".moss/plugins/demo/view.css": "demo-panel h1 { font-size: 60px; letter-spacing: 1px; }",
     ".moss/config.toml": `schema_version = 5
 
 [site]
@@ -165,6 +202,15 @@ deploy_method = "moss"
 `,
     ".moss/theme/style.css": `.comment-author {
   color: rgb(0, 128, 0);
+}
+
+h1 {
+  font-size: 85px;
+}
+
+demo-panel h1,
+.demo-board h1 {
+  letter-spacing: 3px !important;
 }
 `,
   },
@@ -3065,6 +3111,57 @@ ${parityFiller(3)}
   },
 };
 
+const posterCard = (title: string, year: number, cover: string) => `---
+title: ${title}
+discipline: Performing
+date: ${year}-01-01
+cover: ${cover}
+description: Touring, ${year}
+---
+`;
+
+/**
+ * A home page whose work cards wait for posters. The author names a file that
+ * does not exist yet, and the theme draws a title tile for every cover whose
+ * address carries that name.
+ */
+export const PREVIEW_POSTER_CARDS: ScratchSiteSpec = {
+  name: "preview-poster-cards",
+  files: {
+    "index.md": `---
+title: Mira Vale
+uid: "ppc001aa"
+children: false
+---
+
+## Work
+
+### Performing
+
+![[/disciplines/Performing/|style:grid,sort:date]]
+`,
+    "work/lantern.svg": PARITY_FIGURE_SVG,
+    "work/The Lantern Road.md": posterCard("The Lantern Road", 2024, "lantern.svg"),
+    "work/Paper Harbor.md": posterCard("Paper Harbor", 2022, "poster-to-come.png"),
+    "work/Night Ferry.md": posterCard("Night Ferry", 2020, "poster-to-come.png"),
+    ".moss/config.toml": `${CONFIG_TOML}
+[terms.disciplines]
+fields = ["discipline"]
+title = "Disciplines"
+`,
+    ".moss/theme/style.css": `
+article > .moss-cards-container .moss-cards { display: flex; gap: 28px; overflow-x: auto; }
+article > .moss-cards-container .moss-card { flex: 0 0 auto; display: block; position: relative; }
+article > .moss-cards-container .moss-card-cover { height: 334px; aspect-ratio: auto; width: fit-content; }
+article > .moss-cards-container .moss-card-cover :is(picture, img) { display: block; height: 100%; width: auto; max-width: none; }
+article > .moss-cards-container .moss-card-cover:has(img[src*="poster-to-come"]) { width: 223px; position: relative; background: #123; }
+article > .moss-cards-container .moss-card-cover:has(img[src*="poster-to-come"]) img { opacity: 0; }
+.moss-card-cover:has(img[src*="poster-to-come"])::after { content: "Poster to come"; position: absolute; left: 18px; bottom: 14px; }
+.moss-card:has(img[src*="poster-to-come"]) .moss-card-title { position: absolute; top: 18px; left: 18px; right: 18px; }
+`,
+  },
+};
+
 // ── Lightbox close/nav ring, GitHub link shape ───────────────────────────────
 // Two controls the first chrome-state audit's fixture never exercised:
 //
@@ -4857,8 +4954,8 @@ Body text.
 }
 
 // ── The footer's end space: a hidden colophon keeps it, a visible one closes the footer ──
-// Two sites that differ only in the theme rule `.moss-colophon { display: none }`
-// (moss has no setting that hides its mark, so sites do it in theme CSS).
+// Two sites that differ only in the theme rule `.moss-colophon { display: none }`,
+// and one whose colophon carries a credit.
 // Served by playwright/footer-end-space.config.ts.
 const footerEndSpaceFiles = {
   "index.md": `---
@@ -4887,6 +4984,60 @@ export const FOOTER_END_SPACE_HIDDEN: ScratchSiteSpec = {
 export const FOOTER_END_SPACE_DEFAULT: ScratchSiteSpec = {
   name: "footer-end-space-default-gate",
   files: { ...footerEndSpaceFiles, ".moss/theme/style.css": null },
+};
+
+// A credit keeps the colophon on a row of its own, where it closes the footer.
+export const FOOTER_END_SPACE_CREDIT: ScratchSiteSpec = {
+  name: "footer-end-space-credit-gate",
+  files: {
+    ...footerEndSpaceFiles,
+    ".moss/config.toml": `${CONFIG_TOML}credit = "Designed by [Example Studio](https://example.org)"\n`,
+    ".moss/theme/style.css": null,
+  },
+};
+
+// ── The mark on the footer's line: moss's mark sits on the row of the footer's words ──
+// Four footers: links on one side, links at both ends (a theme sets the
+// paragraph's two halves in the row's outer columns, as the guide shows), a
+// last line long enough to reach the middle, and a vertical page. Served by
+// playwright/footer-mark-row.config.ts.
+const footerMarkRowPage = `---
+title: Footer mark row
+uid: "fmr00101"
+---
+
+# Footer mark row
+
+Body text.
+`;
+
+const footerMarkRowSite = (name: string, footer: string, theme: string | null = null): ScratchSiteSpec => ({
+  name: `footer-mark-row-${name}-gate`,
+  files: {
+    "index.md": footerMarkRowPage,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": theme,
+    "footer.md": footer,
+  },
+});
+
+export const FOOTER_MARK_ROW_ONE_SIDE = footerMarkRowSite("one-side", "[Help](/help) · [Privacy](/privacy)\n");
+export const FOOTER_MARK_ROW_BOTH_SIDES = footerMarkRowSite(
+  "both-sides",
+  '<p><span><a href="/help">Help</a> <a href="/privacy">Privacy</a></span> <span><a href="/studio">Studio</a> 2026</span></p>\n',
+  `footer.container > p { display: contents; }
+footer.container > p > span:first-child { grid-column: 1; }
+footer.container > p > span:last-child { grid-column: 3; justify-self: end; }
+`,
+);
+export const FOOTER_MARK_ROW_LONG = footerMarkRowSite("long", "Written and edited by the people of a small press, set in their own type, printed on their own paper, and published from their own folder.\n");
+const footerMarkRowVertical = footerMarkRowSite("vertical", "本刊由編輯部製作\n");
+export const FOOTER_MARK_ROW_VERTICAL: ScratchSiteSpec = {
+  ...footerMarkRowVertical,
+  files: {
+    ...footerMarkRowVertical.files,
+    "index.md": footerMarkRowPage.replace("---\n\n", "typesetting: vertical\n---\n\n"),
+  },
 };
 
 // ── The colophon's credit line: it wraps, never overflows, and the mark sits on the text's baseline ──
@@ -6969,3 +7120,141 @@ body[data-path="/themed/"] .moss-card-cover img { object-position: var(--moss-at
 `,
   },
 };
+
+/** Photo sets written as plain paragraphs of pictures, one section per mix of
+ * shapes. Served by playwright/gallery-phone-rows.config.ts. */
+const PHOTO_SHAPES = { wide: [400, 300], broad: [450, 300], tall: [300, 400] } as const;
+export const GALLERY_PHONE_SETS: Record<string, (keyof typeof PHOTO_SHAPES)[]> = {
+  one: ["wide"],
+  two: ["wide", "wide"],
+  three: ["wide", "wide", "wide"],
+  four: ["wide", "wide", "wide", "wide"],
+  five: ["wide", "wide", "wide", "wide", "wide"],
+  broad: ["broad", "broad", "broad"],
+  mixed: ["wide", "tall", "wide", "tall", "wide"],
+  lone: ["wide", "wide", "tall"],
+  tallOne: ["tall"],
+  tallFive: ["wide", "wide", "wide", "wide", "tall"],
+  portraits: ["tall", "tall", "tall", "tall", "tall"],
+};
+export const GALLERY_PHONE_ROWS_GATE: ScratchSiteSpec = {
+  name: "gallery-phone-rows-gate",
+  files: {
+    ...Object.fromEntries(
+      Object.entries(PHOTO_SHAPES).map(([shape, [w, h]]) => [`${shape}.png`, syntheticBusyImage(w, h)]),
+    ),
+    "index.md": `---
+title: Photo sets
+uid: "gpr00001"
+---
+
+${Object.entries(GALLERY_PHONE_SETS)
+  .map(([name, shapes]) => {
+    const pictures = shapes.map((s) => `![${name}](${s}.png)`).join("\n");
+    // A picture alone in a paragraph is a figure, so a set of one needs the fence.
+    return `## ${name}\n\n${shapes.length > 1 ? pictures : `:::gallery rows\n${pictures}\n:::`}\n`;
+  })
+  .join("\n")}`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+`,
+  },
+};
+
+const VERTICAL_SECTION = (title: string, uid: string, order: number): Record<string, string> => ({
+  [`${title}/${title}.md`]: `---\ntitle: ${title}\nuid: "${uid}"\norder: ${order}\ncover: ../cover.png\n---\n\n紙本墨筆。\n`,
+  [`${title}/one.md`]: `---\ntitle: ${title}一\nuid: "${uid}a"\n---\n\n紙本墨筆。\n`,
+});
+
+/** A vertical-writing home with the same three folders written twice: as
+ * `:::grid 3` and as one embedded folder. Served by
+ * playwright/vertical-card-grid.config.ts. */
+export const VERTICAL_CARD_GRID_GATE: ScratchSiteSpec = {
+  name: "vertical-card-grid-gate",
+  files: {
+    "cover.png": syntheticBusyImage(400, 300),
+    ...VERTICAL_SECTION("書", "vcg00001", 1),
+    ...VERTICAL_SECTION("畫", "vcg00002", 2),
+    ...VERTICAL_SECTION("文", "vcg00003", 3),
+    "index.md": `---
+home: true
+uid: "vcg00000"
+children: false
+---
+
+生在曹洞臨濟有。
+
+:::grid 3
+[[書]]
++++
+[[畫]]
++++
+[[文]]
+:::
+
+![[/|style:grid,sort:order]]
+
+穿過臨濟曹洞有。
+`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "zh-hant"
+typesetting = "vertical"
+implicit_figure = false
+`,
+  },
+};
+
+// ── A clip in the text plays only while it is near the window ───────────────
+// `near.mp4` sits at the top, `far.mp4` several screens below it. A function,
+// not a constant: it shells out to ffmpeg. Served by playwright/loop-clip.config.ts.
+export function loopClipGate(): ScratchSiteSpec {
+  return {
+    name: "loop-clip-gate",
+    files: {
+      "near.mp4": syntheticTestClip(640, 360, { seconds: 3 }),
+      "far.mp4": syntheticTestClip(640, 360, { seconds: 3, source: "testsrc2" }),
+      "index.md": `---
+title: Loop Clip Gate
+uid: "lcg00001"
+---
+
+# Loop Clip Gate
+
+![[near.mp4|loop]]
+
+${Array.from({ length: 12 }, (_, i) => `Paragraph ${i}. ${EIGHTY_WORDS}`).join("\n\n")}
+
+![[far.mp4|loop]]
+
+The end.
+`,
+      ".moss/config.toml": CONFIG_TOML,
+    },
+  };
+}
+
+// ── A picture names its dark twin ────────────────────────────────────────────
+// The first picture on the page is the pair. Served by playwright/picture-dark-twin.config.ts.
+export function pictureDarkTwinGate(): ScratchSiteSpec {
+  return {
+    name: "picture-dark-twin-gate",
+    files: {
+      "window.png": syntheticBusyImage(1200, 700),
+      "window-dark.png": syntheticBusyImage(1201, 700),
+      "index.md": `---
+title: Picture Dark Twin Gate
+uid: "pdt00001"
+---
+
+![[window.png|dark:window-dark.png|The settings window]]
+
+${EIGHTY_WORDS}
+`,
+      ".moss/config.toml": CONFIG_TOML,
+    },
+  };
+}

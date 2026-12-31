@@ -24,7 +24,7 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, membersFilesGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
 import { failedTooltip, lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
@@ -126,9 +126,8 @@ const SHIP_SEAL_WATCHDOG_MS = 90_000;
 /**
  * Narrow the wire type to what the ring and the tooltip actually read.
  *
- * `assets` and `pages` are deliberately dropped: assets are consequences of
- * page changes rather than peers and never enter the ring, and
- * `pages` is the progress panel's second disclosure level, not the button's.
+ * `pages` is deliberately dropped: it is the progress panel's second
+ * disclosure level, not the button's.
  * `flat_remove` IS carried — omitting it let a degraded-mode publish that
  * removes pages report only its uploads. `removedAddresses` counts public removals no verb does.
  */
@@ -142,7 +141,7 @@ function toCompositionCounts(cs: ChangeSet): CompositionCounts {
     restyled: cs.restyled,
     flatUpload: cs.flat_upload,
     flatRemove: cs.flat_remove,
-    removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
+    assets: cs.assets, removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
   };
 }
 
@@ -240,7 +239,8 @@ export class DeployHandler {
   private unsubscribeFirstPublish: (() => void) | null = null;
   private clickHandler!: () => void;
   /** Cached result of whether a prior deployment exists (for syndicate-only mode) */
-  private cachedHasDeployment: boolean = false;
+  /** Null when the site's settings could not be read, which is not "never published". */
+  private cachedHasDeployment: boolean | null = false;
   /**
    * Display name of the chosen deploy target, for the tooltip that names where
    * publishing would send the site. Cached because `updateDisabledState()` is
@@ -346,7 +346,6 @@ export class DeployHandler {
   private changeSet: CompositionCounts | null = null;
   /** The pages edited since the last publish; null while that is unknown. */
   private changedPages: ReadonlySet<string> | null = null;
-  private unlistenChangeSet: (() => void) | null = null;
   private unsubscribeLocale: (() => void) | null = null;
   /**
    * Whether the ShipRing's SVG is still on the button.
@@ -377,10 +376,9 @@ export class DeployHandler {
   private openPlace: string | undefined;
   /** The networks skipped from the panel bar in this run. */
   private readonly skipped = new Set<string>();
-  private unlistenRoomSkipped: UnlistenFn | null = null;
-  private unlistenRoomClosed: UnlistenFn | null = null;
-  private unlistenEmailResult: UnlistenFn | null = null;
-  private unlistenDeployProgress: UnlistenFn | null = null;
+  private readonly listeners: UnlistenFn[] = [];
+  /** `destroy()` may run while a subscription is still in flight: that one is dropped as it arrives. */
+  private readonly keepListener = (un: UnlistenFn): void => { if (this.destroyed) un(); else this.listeners.push(un); };
   /**
    * What the running publish says it is moving, from the `deploy-progress`
    * stream. Null outside a publish.
@@ -390,7 +388,8 @@ export class DeployHandler {
    * counts, so it is the wrong progress channel.
    */
   private uploadCounts: UploadCounts | null = null;
-  private unlistenBuildComplete: UnlistenFn | null = null;
+  /** An ended send whose sheet has not come back yet: it waits while a channel's page is open. */
+  private sheetDue: { tookPanel: boolean } | null = null;
 
   /**
    * Conductor state for the syndicator leg of the ship. After the website
@@ -533,7 +532,7 @@ export class DeployHandler {
       const left = Math.max(0, p.total - p.current);
       this.uploadCounts = shipping ? { uploading: left, removing: p.removing ?? 0 } : null;
       if (this.isDeploying || this.shipRingMounted) this.updateDisabledState();
-    }).then((un) => { this.unlistenDeployProgress = un; });
+    }).then(this.keepListener);
 
     void listen<{ sent: number; failed: number; followed?: boolean }>('email-send-result', (e) => {
       const { followed, ...result } = e.payload;
@@ -554,15 +553,16 @@ export class DeployHandler {
       // Always re-broadcast for the email lamp (PublicationManager) + analytics
       // consumers — they care about every send, ship or not.
       eventBus.emit<EmailSendResultEvent>(Events.EMAIL_SEND_RESULT, result);
-    }).then((un) => { this.unlistenEmailResult = un; });
+    }).then(this.keepListener);
 
     // A sent composer says closed too. Shut unsent stops the run; Skip, or a composer that never came up, goes on.
-    void listen('email-room-closed', () => { if (this.shipInProgress && this.openPlace === 'email') this.stopAfterEmail(); }).then((un) => { this.unlistenRoomClosed = un; });
-    void listen<{ article_id?: string }>('email-room-skipped', ({ payload }) => { if (this.shipInProgress) this.skipReceiptEmail(payload?.article_id); }).then((un) => { this.unlistenRoomSkipped = un; });
+    void listen('email-room-closed', () => { if (this.shipInProgress && this.openPlace === 'email') this.stopAfterEmail(); }).then(this.keepListener);
+    void listen<{ article_id?: string }>('email-room-skipped', ({ payload }) => { if (this.shipInProgress) this.skipReceiptEmail(payload?.article_id); }).then(this.keepListener);
 
     void onMossEvent("BuildComplete", () => {
       primePublishPreflight(publishPreflightStore, this.folderPath);
-    }).then((un) => { this.unlistenBuildComplete = un; });
+    }).then(this.keepListener);
+    void onMossEvent("ActionPanelClosed", () => { void this.returnDueSheet(); }).then(this.keepListener);
 
     // Publish = verified live: the supervisor's verdict stream (transitions
     // only). The live branch is THE success moment for a verifying publish —
@@ -587,13 +587,7 @@ export class DeployHandler {
     // rebuild happened to occur, so pull the stashed read model once at mount.
     void onMossEvent("PublishChangeSet", (msg) => {
       this.applyChangeSet(msg.payload);
-    }).then((un) => {
-      // `destroy()` may have run while this promise was in flight; the field it
-      // nulled would otherwise be re-populated and the listener would outlive
-      // the handler, mutating a detached button on every subsequent build.
-      if (this.destroyed) { un(); return; }
-      this.unlistenChangeSet = un;
-    });
+    }).then(this.keepListener);
 
     void commands.getPublishChangeSet()
       .then((result) => {
@@ -614,7 +608,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], edited: data.edited, editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -650,14 +644,11 @@ export class DeployHandler {
     // A switch does not cancel the reply already in flight, and the old site's
     // deployment written here becomes the new site's — see the seed.
     const folder = this.folderPath;
-    let hasDeployment = false;
+    let hasDeployment: boolean | null = null;
     try {
       const result = await commands.getDeploymentStatus(folder);
-      hasDeployment =
-        result.status === "ok" && result.data.has_deployment && !!result.data.url;
-    } catch {
-      hasDeployment = false;
-    }
+      if (result.status === "ok") hasDeployment = result.data.has_deployment && !!result.data.url;
+    } catch { /* unread, as an error answer is */ }
     if (this.destroyed || folder !== this.folderPath) return;
     this.cachedHasDeployment = hasDeployment;
     this.updateDisabledState();
@@ -770,6 +761,7 @@ export class DeployHandler {
       ),
       ...removalGateDeps(this.folderPath, commands),
       ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
+      ...membersFilesGateDeps(this.folderPath, publishPreflightStore),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
         const r = await commands.getDeployConfig();
@@ -1026,16 +1018,15 @@ export class DeployHandler {
       // button doesn't stay dead and the editor unseals immediately.
       // Correct cachedHasDeployment and surface a degraded
       // notice in the ProgressPanel advisory zone via PUSH_NOTICE (not a toast).
-      // The button disables (tooltip "Publish your site first") so the user knows
-      // the corrective action.
+      // The button disables with the same words as its tooltip.
       // Call updateDisabledState() AFTER setNormalState because setNormalState()
       // unconditionally sets button.disabled=false; our call re-corrects it.
       this.abortShip();
-      this.cachedHasDeployment = false;
+      this.cachedHasDeployment = statusResult.status === "ok" ? false : null;
       eventBus.emit<PushNoticeEvent>(Events.PUSH_NOTICE, {
         task: "deploy:site-live-gate",
         item: null,
-        reason: t('deploy_toast.publish_site_first'),
+        reason: this.noDeploymentReason(),
         severity: "NeedsAction",
         scope: "Remote",
       });
@@ -1576,6 +1567,9 @@ export class DeployHandler {
     // holding its button disabled. `verificationPhase` is cleared first, as on
     // the supersede path.
     this.abortShip();
+    // Its sheet too, open or still due. Forgotten before it closes: a close can skip the email, which may ask for the sheet again.
+    forgetRun();
+    PublishReceiptModal.getOpen()?.close();
     // The handler is NOT re-constructed on a folder switch, so the previous
     // folder's change set would otherwise stay on screen: its arcs still drawn,
     // its counts still in the tooltip, now describing a different site. If the
@@ -1679,9 +1673,9 @@ export class DeployHandler {
     const scope = this.runScope;
     const source = this.runSource();
     this.skipped.clear();
-    // What a channel with no answer reads as once the send is over: nothing to send once its copy stands, or not until the site is published.
-    const noRecord = (c: string): NoAnswer =>
-      this.skipped.has(c) || !scope || !this.syndicatorsOnly(scope) ? 'skipped' : scope.copiesDue.includes(c) ? 'needs-site' : 'posted';
+    const due = (c: string) => !this.skipped.has(c) && !!scope?.copiesDue.includes(c);
+    // What a channel with no answer reads as once the send is over: a due copy with an edit that isn't live waits for the site, any other was not sent.
+    const noRecord = (c: string): NoAnswer => !scope || !due(c) || !this.syndicatorsOnly(scope) ? 'skipped' : scope.edited ? 'needs-site' : 'held';
     if (!this.shipInProgress || platforms.length === 0 || !copies || !source) {
       // No post shipped: its channels' segments end with nothing sent.
       if (this.shipInProgress) for (const p of platforms) this.skipSegment(p);
@@ -1694,14 +1688,14 @@ export class DeployHandler {
     const seq = this.deploySeq;
     // The sheet records what the send did even after the watchdog ended the ship.
     const note = (sent: CopiesAnswer, noAnswer = noRecord) => { 
-      const answered = (p: string) => this.skipped.has(p) || (Array.isArray(sent) && sent.some((s) => s.channel === p));
+      const answered = (p: string) => this.skipped.has(p) || !Array.isArray(sent) || sent.some((s) => s.channel === p);
       if (seq === this.deploySeq) this.noteNetworks(scope?.left ? platforms.filter(answered) : platforms, sent, source, noAnswer);
     };
     const told: Sent[] = [];
     const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
     void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])] }, (s) => {
       told.push(s);
-      note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
+      note(withoutSkipped(told, this.skipped), (c) => (due(c) ? 'waiting' : 'skipped'));
       if (seq !== this.deploySeq) return;
       // Found published by the look after the run, so its chip is read again.
       if (!this.shipInProgress) return window.mossPublicationManager?.refreshChannels();
@@ -1721,13 +1715,24 @@ export class DeployHandler {
       if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies), sheetOpen);
       if (seq !== this.deploySeq || !this.shipInProgress) return;
       for (const platform of platforms) {
-        const terminal = sent === null ? "failed" : sent === "busy" ? "skipped" : channelOutcome(sent.filter((s) => s.channel === platform), noRecord(platform) === 'posted');
+        const terminal = channelOutcome(copyFromSent(platform, platform, sent, noRecord(platform)));
         this.shipRing?.settle(platform, terminal);
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, Boolean(panelOpen), true); });
+      this.sheetDue = { tookPanel };
+      void this.returnDueSheet();
     });
+  }
+
+  /** Bring the ended send's sheet back, never over a channel's open page: that page's close asks again. */
+  private async returnDueSheet(): Promise<void> {
+    if (!this.sheetDue) return;
+    const panelOpen = await commands.browserPanelOpen().catch(() => null);
+    if (panelOpen || this.destroyed || !this.sheetDue) return;
+    const { tookPanel } = this.sheetDue;
+    this.sheetDue = null;
+    returnRunSheet(tookPanel, true);
   }
 
   /** Continue on the notice: the channels a stop left, or Publish again where the newsletter came first and none was begun. */
@@ -1748,7 +1753,7 @@ export class DeployHandler {
   }
 
   private noteNetworks(platforms: string[], sent: CopiesAnswer, source: string, noRecord: (c: string) => NoAnswer = () => 'skipped'): void {
-    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, source, noRecord(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
+    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, noRecord(c), this.runScope?.retry?.includes(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
   }
 
   private skipSegment(place: string): void {
@@ -1934,6 +1939,7 @@ export class DeployHandler {
     // is shipping").
     this.shipSyndicators = this.enabledSyndicators(scope);
     this.runScope = scope;
+    this.sheetDue = null;
     this.emailAsked = false;
     const steps = [
       ...(this.syndicatorsOnly(scope) ? [] : ["site"]),
@@ -2212,9 +2218,14 @@ export class DeployHandler {
   private syncSite(): void {
     if (typeof window === 'undefined') return;
     const current =
-      !this.isDeploying && !this.shipRingMounted && this.cachedHasDeployment &&
+      !this.isDeploying && !this.shipRingMounted && this.cachedHasDeployment === true &&
       this.changeSet !== null && isNothingToPublish(this.changeSet);
     window.mossPublicationManager?.setSite(current, this.changedPages);
+  }
+
+  /** Why a publish to channels alone cannot start. */
+  private noDeploymentReason(): string {
+    return t(this.cachedHasDeployment === null ? 'deploy_toast.settings_unreadable' : 'deploy_toast.publish_site_first');
   }
 
   /** Update disabled state based on selected deploy channels */
@@ -2232,7 +2243,7 @@ export class DeployHandler {
 
     if (this.syndicatorsOnly() && !this.cachedHasDeployment) {
       this.button.disabled = true;
-      this.button.setAttribute('data-tooltip', t('deploy_toast.deploy_website_first'));
+      this.button.setAttribute('data-tooltip', this.noDeploymentReason());
       return;
     }
 
@@ -2283,7 +2294,7 @@ export class DeployHandler {
         'data-tooltip',
         copiesOnly || behind && places.length > 0
           ? t(behind ? 'changeset.copies_published' : 'changeset.copies_due', { places: andList(places.map(placeName)) })
-          : formatChangeSetTooltip(this.changeSet, this.cachedHasDeployment, this.cachedTargetName),
+          : formatChangeSetTooltip(this.changeSet, this.cachedHasDeployment !== false, this.cachedTargetName),
       );
     } else {
       this.button.removeAttribute('data-tooltip');
@@ -2295,6 +2306,7 @@ export class DeployHandler {
    */
   public destroy(): void {
     this.destroyed = true;
+    for (const un of this.listeners.splice(0)) un();
     if (this.targetChangedHandler) {
       document.removeEventListener(DEPLOY_TARGET_CHANGED, this.targetChangedHandler);
       this.targetChangedHandler = null;
@@ -2303,16 +2315,6 @@ export class DeployHandler {
     this.unsubscribe = null;
     this.unsubscribeFirstPublish?.();
     this.unsubscribeFirstPublish = null;
-    this.unlistenEmailResult?.();
-    this.unlistenEmailResult = null;
-    this.unlistenDeployProgress?.();
-    this.unlistenDeployProgress = null;
-    this.unlistenRoomSkipped?.();
-    this.unlistenRoomSkipped = null;
-    this.unlistenRoomClosed?.();
-    this.unlistenRoomClosed = null;
-    this.unlistenBuildComplete?.();
-    this.unlistenBuildComplete = null;
     this.unlistenPublishVerdict?.();
     this.unlistenPublishVerdict = null;
     // Timers only — no CLEAR_NOTICE: the panel's own destroy() drops the
@@ -2322,8 +2324,6 @@ export class DeployHandler {
       clearTimeout(this.normalStateTimer);
       this.normalStateTimer = null;
     }
-    this.unlistenChangeSet?.();
-    this.unlistenChangeSet = null;
     // The locale closure captures `this`; leaving it subscribed would keep a
     // destroyed handler alive and relabel a detached button on every switch.
     this.unsubscribeLocale?.();

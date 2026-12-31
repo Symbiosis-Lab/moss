@@ -48,7 +48,7 @@ pub fn site_fields(decls: &[moss_core::fields::FieldDecl], kinds: &[moss_core::t
 /// name order. A map layer's source folder is out of the scanned structure but
 /// is source a rebuilt folder needs, so all its files join the copy here, scans
 /// included: the published site carries a scan only as warped tiles.
-fn source_files(structure: &ProjectStructure, source_policy: &SourcePolicy, documents: &[ParsedDocument]) -> Vec<String> {
+fn source_files(structure: &ProjectStructure, file_policy: &crate::build::scan::members::FilePolicy, documents: &[ParsedDocument]) -> Vec<String> {
     let private: BTreeSet<String> = documents.iter().filter(|doc| private_source(doc)).filter_map(ParsedDocument::source_path_slashed).collect();
     let root = Path::new(&structure.root_path);
     let layer_files = crate::config::map_layers::declared_sources(root).into_iter().flat_map(|source| {
@@ -67,7 +67,7 @@ fn source_files(structure: &ProjectStructure, source_policy: &SourcePolicy, docu
         .map(|file| file.path.clone())
         .chain(layer_files)
         .filter(|path| !path.split('/').any(|segment| segment == "_moss" || segment == "node_modules"))
-        .filter(|path| crate::build::scan::members::file_access(source_policy, path).is_public() && !private.contains(path))
+        .filter(|path| crate::build::scan::members::file_access(file_policy, path).is_public() && !private.contains(path))
         .collect();
     files.sort_unstable_by(|a, b| crate::build::scan::path_collision::nfc_order(a, b));
     files.dedup();
@@ -93,10 +93,10 @@ impl std::fmt::Debug for PublishedSource {
 }
 
 impl PublishedSource {
-    pub fn read(structure: &ProjectStructure, documents: &[ParsedDocument], source_policy: &SourcePolicy, site_fields: BTreeSet<String>, math: bool) -> Self {
+    pub fn read(structure: &ProjectStructure, documents: &[ParsedDocument], source_policy: &SourcePolicy, file_policy: &crate::build::scan::members::FilePolicy, site_fields: BTreeSet<String>, math: bool) -> Self {
         let root = Path::new(&structure.root_path);
         let mut out = Self { site_fields, ..Self::default() };
-        for rel in source_files(structure, source_policy, documents) {
+        for rel in source_files(structure, file_policy, documents) {
             // A file the sync client has not materialised yet is left out of this
             // copy rather than failing the build.
             let Ok(bytes) = std::fs::read(on_disk(root, &rel)) else { continue };

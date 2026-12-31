@@ -1,4 +1,5 @@
 import { test, expect } from '../../support/browser-test';
+import { animationsDone } from '../../../../../tests/support/settled';
 import { mountQuietChrome } from './harness/mount-quiet-chrome';
 
 /**
@@ -25,7 +26,8 @@ test('typing fades all three containers to opacity 0 without moving their rects'
       userEvent: 'input.type',
     });
   });
-  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0', { timeout: 500 });
+  await animationsDone(page.locator('.editor-band'));
+  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0');
   await expect(page.locator('.nav-bc-strip')).toHaveCSS('opacity', '0');
   await expect(page.locator('.nav-body')).toHaveCSS('opacity', '0');
   const after = await rects(page);
@@ -42,9 +44,11 @@ test('pointer movement restores the chrome', async ({ page }) => {
       userEvent: 'input.type',
     });
   });
-  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0', { timeout: 500 });
+  await animationsDone(page.locator('.editor-band'));
+  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0');
   await page.mouse.move(200, 200);
-  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '1', { timeout: 500 });
+  await animationsDone(page.locator('.editor-band'));
+  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '1');
 });
 
 test('reduced motion fades instantly', async ({ page }) => {

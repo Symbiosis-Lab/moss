@@ -271,7 +271,8 @@ pub async fn build_folder(
             if let Some(port) = view.preview_port {
                 let _ = on_progress.send(ProgressUpdate {
                     step: "server_ready".into(), message: String::new(), percentage: 100,
-                    completed: true, port: Some(port), is_empty: Some(false), reloads: None,
+                    completed: true, port: Some(port), reloads: None,
+                    is_empty: Some(crate::editor::resolve::takeover::site_is_empty(std::path::Path::new(&folder_path))),
                 });
             }
             return Ok(format!("{:?}", view.mode));

@@ -7,40 +7,6 @@ were verified for the landing's download controls. Keep unavailable targets
 explicitly unavailable; update the record from the public GitHub release, npm,
 and Homebrew metadata whenever a new release changes platform coverage.
 
-## sync-reference.mjs — keep the reference docs in sync with moss
-
-The pages under `site/docs/reference/` (CSS tokens, component classes, HTML
-structure, the plugin contract, the CLI) and the frontmatter table in
-`site/docs/Write/Page settings.md` are **generated from the moss binary**, not
-hand-maintained. The single source of truth is `moss describe --json`; this
-script fills the `<!-- auto:start:NAME -->…<!-- auto:end:NAME -->` regions of
-those pages from it, so the published contract can never silently drift from the
-shipped binary.
-
-```bash
-MOSS_BIN=/path/to/moss node scripts/sync-reference.mjs --check   # exit 1 if stale
-MOSS_BIN=/path/to/moss node scripts/sync-reference.mjs --write   # rewrite in place
-```
-
-`MOSS_BIN` defaults to `moss` on `PATH`. Edit the source (tokens.json /
-components.rs / the describe command), never the generated region.
-
-### Region → source mapping
-
-| Page | Regions (auto:NAME) | describe section |
-|------|---------------------|------------------|
-| `reference/css-tokens.md` | `tokens-<category>` | `tokens` |
-| `reference/components.md` | `components` | `components` |
-| `writing/frontmatter.md` | `frontmatter-<group>` | `frontmatter` |
-| `reference/hooks.md` | `plugin-hooks` | `plugin_hooks` |
-| `reference/manifest.md` | `manifest-fields` | `manifest_fields` |
-| `reference/slots.md` | `slots` | `slots` |
-| `reference/cli.md` | `cli-commands` | `cli_commands` |
-
-## Where the check runs
-
-`--check` runs against the CLI built from the tree being checked, in two places: the pre-push hook (`.githooks/pre-push`, with `target/debug/moss-cli` or `$MOSS_BIN`; skipped where no CLI is built) and the pull-request workflow's "Build moss-cli" job. After a change to the contract tables, the tokens or the describe command, run `bash scripts/regenerate.sh`, which rebuilds the CLI and rewrites these pages with every other generated file.
-
 ## check-sc-demos.sh
 
 Pre-commit consistency check for the shortcode demo blocks under
@@ -94,7 +60,7 @@ The scripts reuse an installed Playwright package (`playwright` by default); no 
 
 `check-landing-mobile-handoff.mjs <url>` checks mobile source geometry and visibility at zero watercolor progress, then confirms gradual target reveal in Chromium and WebKit. Set `PLAYWRIGHT_MODULE` to an existing Playwright installation.
 
-Before any deploy of the landing page, staging or production, run `node scripts/predeploy-landing.mjs`: it refuses a commit that is not on `develop` or a `site/` with uncommitted changes, then runs `check-landing-download.mjs`, which scrolls to the close by wheel and by jump on desktop and phone in Chromium and WebKit, clicks the macOS button and requires a `.dmg` download, and then requests the link itself. The link is `releases/latest/download/moss.dmg`, so it only works while the release marked Latest is the app's (`release-plz.toml` keeps the crate release from taking the badge). Added 2026-10-12, after a download button with a good link was reported dead and no check clicked it. Run it again with the staged URL as its argument after a staging deploy.
+Before a production deploy of the landing page, run `node scripts/predeploy-landing.mjs`: it refuses a `site/` that is not exactly what `origin/develop` holds (`check-landing-source.mjs`), then runs `check-landing-download.mjs`, which scrolls to the close by wheel and by jump on desktop and phone in Chromium and WebKit, clicks the macOS button and requires a `.dmg` download, and then requests the link itself. The link is `releases/latest/download/moss.dmg`, so it only works while the release marked Latest is the app's (`release-plz.toml` keeps the crate release from taking the badge). Added 2026-10-12, after a download button with a good link was reported dead and no check clicked it. Run it again with the staged URL as its argument after a staging deploy.
 
 Before publishing the landing page, run `check-landing-subscription.mjs <url>` with `PLAYWRIGHT_MODULE` set. It intercepts API requests and exercises validation, focus, new and existing subscriber responses, and failure recovery in all three languages without creating subscribers. Compare the production form action with the proposed form: a successful HTTP response alone does not prove the correct subscriber list is being used. Keep an exact backup of the currently published file generation before a prebuilt deployment. Stop the native watcher before creating and freezing release output, and run browser checks against that plain frozen output.
 

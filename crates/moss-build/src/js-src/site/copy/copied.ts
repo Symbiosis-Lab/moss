@@ -40,8 +40,10 @@ export function copyFrom(pressed: HTMLElement, text: string): void {
     clearTimeout(timers.get(pressed));
     delete pressed.dataset.copied;
   };
-  clear();
+  clearTimeout(timers.get(pressed));
   pressed.dataset.copied = "";
+  const asked = navigator.clipboard.writeText(text);
+  // Asking can hold the page for a second with nothing drawn, so the mark's time starts after it.
   timers.set(pressed, window.setTimeout(clear, 1600));
-  navigator.clipboard.writeText(text).then(() => announce(copyWords()[1]), clear);
+  asked.then(() => announce(copyWords()[1]), clear);
 }

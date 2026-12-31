@@ -1297,15 +1297,17 @@ export class NavigationManager {
   }
 
   private saveModePreference(): void {
-    localStorage.setItem(
-      "moss-preview-mode",
-      this.isMobileMode ? "mobile" : "desktop"
-    );
+    try {
+      localStorage.setItem("moss-preview-mode", this.isMobileMode ? "mobile" : "desktop");
+    } catch { /* The current preview still works with storage disabled. */ }
   }
 
   private loadModePreference(): void {
-    const savedMode = localStorage.getItem("moss-preview-mode");
-    this.isMobileMode = savedMode === "mobile";
+    try {
+      this.isMobileMode = localStorage.getItem("moss-preview-mode") === "mobile";
+    } catch {
+      this.isMobileMode = false;
+    }
     this.updatePreviewMode();
   }
 
@@ -1503,6 +1505,10 @@ export class NavigationManager {
   /** Intent owns the issue-to-echo gap; the loaded page owns the settled URL. */
   getCurrentUrl(): string | null {
     return this.requestedUrl ?? this.activePage?.url ?? (this.history.getCurrentUrl() || null);
+  }
+
+  renamePage(from: string, to: string): void {
+    this.history._rename(from, to);
   }
 
   /**

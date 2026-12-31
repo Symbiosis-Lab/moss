@@ -127,8 +127,8 @@ export interface PublishReceipt {
 }
 
 /** The headline: a run that pushed no site says what happened to the channels, never that the site was published. */
-function receiptTitle(r: PublishReceipt, live: ReceiptLiveState = r.live): string {
-  if (r.uploaded) return receiptLiveTitle(live, r.host);
+function receiptTitle(r: PublishReceipt): string {
+  if (r.uploaded) return receiptLiveTitle(r.live, r.host);
   return r.copies ? copiesHeadline(r.copies) : t('status.done');
 }
 
@@ -586,8 +586,12 @@ export class PublishReceiptModal extends BaseModal {
     this.receipt = { ...this.receipt, live: state };
     if (pages.length > 0) this.pageCause = pageVerdictCause(pages, this.receipt.removed_public_addresses);
     this.paintWebsiteRow();
-    const titleEl = this.container.querySelector<HTMLElement>('.moss-modal-title');
-    if (titleEl) fadeSwapText(titleEl, receiptTitle(this.receipt, state));
+    this.paintTitle();
+  }
+
+  private paintTitle(): void {
+    const title = this.container.querySelector<HTMLElement>('.moss-modal-title');
+    if (title) fadeSwapText(title, receiptTitle(this.receipt));
   }
 
   /**
@@ -604,6 +608,7 @@ export class PublishReceiptModal extends BaseModal {
     const list = this.container.querySelector('ul.receipt');
     if (list) patchInPlace(list, buildReceiptRows(r, this.deps, open));
     this.paintWebsiteRow();
+    this.paintTitle();
     if ((asked && !emailAsks(r)) || before !== placeInPanel(r)) {
       const footer = this.container.querySelector('.moss-modal-actions');
       const hadFocus = footer?.contains(document.activeElement) ?? false;
@@ -736,6 +741,8 @@ export interface PublishScope {
   readonly visit?: number;
   /** The post's chosen channels whose copy a publish would send; the rest stand up to date. */
   readonly copiesDue: readonly string[];
+  /** The page changed since the site was last published; null while moss doesn't know. */
+  readonly edited?: boolean | null;
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
   /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
@@ -871,18 +878,17 @@ export function noteCopies(copies: ReceiptCopies): void {
  * unresolved, or when the last network's turn is over (`sendEnded`), whatever
  * each copy ended as. Otherwise, after a step that took the panel (`announceDone`),
  * a toast that can open it says what a channel refused, or else that every
- * step held. A channel's page still open in the panel (`panelOpen`) is the
- * hand-over: nothing opens over it.
+ * step held.
  */
-export function returnRunSheet(announceDone: boolean, panelOpen = false, sendEnded = false): void {
+export function returnRunSheet(announceDone: boolean, sendEnded = false): void {
   const r = lastRun?.receipt ?? null;
-  if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
+  if (!r || PublishReceiptModal.getOpen()) return;
   if (r.newsletter?.outcome?.kind === 'failed' || copiesInTrouble(r.copies, !!r.newsletter) || picturesGone(r.pictures)) {
     openRunSheet();
     return;
   }
   // The last network's turn is over: what was sent shows, however each copy ended.
-  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'not-confirmed', 'handoff', 'scheduled'].includes(x.state))) {
+  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'handoff', 'scheduled'].includes(x.state))) {
     openRunSheet();
     return;
   }

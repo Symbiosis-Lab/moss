@@ -40,7 +40,7 @@ fn again(root: &Path, manager: &std::sync::Arc<PluginManager>, heard: &'static s
     let (root, manager) = (root.to_path_buf(), manager.clone());
     tokio::spawn(async move {
         let emit = |s: &Sent| if matches!(s.outcome, Outcome::Open { .. }) { heard.lock().unwrap().push(s.channel.clone()) };
-        after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await
+        after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await.unwrap()
     })
 }
 
@@ -378,7 +378,7 @@ async fn a_refusal_reaches_the_row_while_its_editor_stays_open_and_a_press_there
     let send = tokio::spawn(async move {
         let emit = |s: &Sent| if s.channel == "social" { heard.lock().unwrap().push(s.outcome.clone()) };
         let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
-        send_due(&root, &sending, &articles, &opts).await
+        send_due(&root, &sending, &articles, &opts).await.unwrap()
     });
     let refused = async { while !heard.lock().unwrap().iter().any(|o| matches!(o, Outcome::Open { refused: Some(_) })) { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
     tokio::time::timeout(std::time::Duration::from_secs(10), refused).await.expect("the refusal is said while the page is open");
@@ -463,7 +463,7 @@ async fn a_refusal_with_no_page_in_the_panel_is_not_said_as_an_open_page() {
     std::fs::write(map, serde_json::to_vec(&articles).unwrap()).unwrap();
     let manager = manager_at(&root, &desk);
     let emit = |s: &Sent| heard.lock().unwrap().push(s.outcome.clone());
-    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send_due(&root, &manager, &articles, &SendOptions::test("https://example.org", &emit))).await.expect("the send ends");
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send_due(&root, &manager, &articles, &SendOptions::test("https://example.org", &emit))).await.expect("the send ends").unwrap();
     let heard = heard.lock().unwrap();
     assert!(!heard.iter().any(|o| matches!(o, Outcome::Open { refused: Some(_) })), "{heard:?}");
     assert!(matches!(sent.iter().find(|s| s.channel == "alpha").map(|s| &s.outcome), Some(Outcome::Refused { .. })), "{sent:?}");
@@ -545,7 +545,7 @@ fn settling(root: &Path, manager: &std::sync::Arc<PluginManager>) -> (tokio::tas
     let (root, manager, seen) = (root.to_path_buf(), manager.clone(), nobody());
     let send = tokio::spawn(async move {
         let emit = |s: &Sent| if !matches!(s.outcome, Outcome::Sending | Outcome::Open { .. }) { seen.lock().unwrap().push(s.channel.clone()) };
-        after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await
+        after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await.unwrap()
     });
     (send, seen)
 }

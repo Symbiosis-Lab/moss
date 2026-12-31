@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use crate::build::icloud;
 
 pub mod fetch;
+pub mod provider;
 pub mod storage;
 pub use storage::{StorageFailure, StorageOperation, recoverable_storage_failure, collect_directory_entries};
 
@@ -825,7 +826,7 @@ pub fn raise_gate_for_a_deferred_build(
         "cloud-sync: build STOPPED on a file still in the cloud ({remaining} of {evicted_count} \
          remaining) — raising the waiting screen instead of reporting: {message}"
     );
-    let provider = crate::build::cloud_provider::detect_from_path(std::path::Path::new(folder_path));
+    let provider = crate::build::cloud_readiness::provider::detect_from_path(std::path::Path::new(folder_path));
     reporter.cloud_sync(&crate::build::ports::reporter::CloudSync {
         folder: folder_path,
         phase: "home_waiting",
@@ -1271,5 +1272,31 @@ mod tests {
         assert!(!wait_budget_allows(page, Duration::ZERO), "a spent budget fails fast");
         assert!(wait_budget_allows(page, INTERACTIVE_DEADLINE), "the page's own read still waits");
         assert!(!wait_budget_allows(page, INTERACTIVE_DEADLINE));
+    }
+
+    /// The keys come from the record's table, so one the pool stops filling is red.
+    #[tokio::test]
+    async fn a_build_summary_carries_the_cloud_reads_since_the_build_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("here.jpg");
+        std::fs::write(&here, b"bytes").unwrap();
+        let before = download_reads();
+        PREFETCH.read_foreground(&here);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while download_reads().since(before).fetched == 0 {
+            assert!(Instant::now() < deadline, "{:?}", download_reads().since(before));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let ((), collector) = crate::build::phase::with_collector(async { record_download_pool(before) }).await;
+        let summary = crate::build::phase::build_summary(
+            &collector.lock().unwrap(), Duration::from_millis(10), "ok", &crate::build::BuildTrigger::Full, None,
+        );
+        for key in crate::build::record::BUILD.keys.iter().filter(|k| k.name.starts_with("cloud_")) {
+            assert!(summary.get(key.name).is_some(), "{} is missing from {}", key.name, summary.line());
+        }
+        assert!(
+            matches!(summary.get("cloud_reads_fetched"), Some(crate::build::record::Value::Count(1..))),
+            "{}", summary.line(),
+        );
     }
 }

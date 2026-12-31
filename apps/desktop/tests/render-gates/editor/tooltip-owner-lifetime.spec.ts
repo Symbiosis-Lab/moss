@@ -1,4 +1,5 @@
 import { test, expect } from '../../support/browser-test';
+import { animationsDone } from '../../../../../tests/support/settled';
 import { mountQuietChrome } from './harness/mount-quiet-chrome';
 
 /**
@@ -35,7 +36,8 @@ test('a tooltip on the bottom bar goes when typing fades the bar', async ({ page
   await hoverBarButton(page);
   await page.evaluate(() => (window as any).__quietChrome.view.focus());
   await page.keyboard.type('abc');
-  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0', { timeout: 500 });
+  await animationsDone(page.locator('.editor-band'));
+  await expect(page.locator('.editor-band')).toHaveCSS('opacity', '0');
   await expect(tooltip(page)).not.toHaveClass(/visible/, { timeout: 500 });
 });
 

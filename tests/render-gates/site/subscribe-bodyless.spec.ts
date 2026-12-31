@@ -166,11 +166,13 @@ for (const scheme of ['light', 'dark'] as const) {
       });
 
       test('the bot check opens while the button spins; passing it posts again and subscribes', async ({ page, context }) => {
-        const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }, { moss_captcha: 'passed' }]);
+        const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }]);
         await submit(page);
         await expect(page.locator('dialog')).toBeVisible();
         expect(await state(page)).toBe('loading');
         await shot(page, 'captcha');
+        // Passed only now that the open dialog has been seen.
+        await page.frameLocator('dialog iframe').locator(':root').evaluate(() => parent.postMessage({ moss_captcha: 'passed' }, '*'));
         await expect.poll(() => state(page)).toBe('success');
         await expect(page.locator('dialog')).toHaveCount(0);
         expect(posts).toHaveLength(2);

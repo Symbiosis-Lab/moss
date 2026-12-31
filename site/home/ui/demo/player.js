@@ -8,6 +8,7 @@
 //   writeInstant(targetName, text, { signal }) -> void | Promise<void>    instant equivalent
 //   click(targetName, { signal }) -> Promise<boolean>   animated click; resolves false if interrupted
 //   clickInstant(targetName, { signal }) -> void | Promise<void>    instant equivalent
+//   follow(targetName, { signal, instant }) -> Promise<boolean>   follow a link with the platform modifier
 //   context(targetName, { signal }) -> Promise<boolean>   animated right-click; resolves false if interrupted
 //   contextInstant(targetName, { signal }) -> void | Promise<void>    instant equivalent
 //   dblclick(targetName, { signal }) -> Promise<boolean>   animated double-click; resolves false if interrupted
@@ -32,6 +33,10 @@ const VERBS = {
   write: {
     run: (driver, arg, locale, signal, reveals) => driver.write(arg.target, resolveLocale(arg.text, locale), { signal, reveals }),
     instant: (driver, arg, locale, signal) => driver.writeInstant(arg.target, resolveLocale(arg.text, locale), { signal }),
+  },
+  follow: {
+    run: (driver, arg, locale, signal) => driver.follow(arg, { signal }),
+    instant: (driver, arg, locale, signal) => driver.follow(arg, { signal, instant: true }),
   },
   click: {
     run: (driver, arg, locale, signal, reveals) => driver.click(arg, { signal, reveals }),

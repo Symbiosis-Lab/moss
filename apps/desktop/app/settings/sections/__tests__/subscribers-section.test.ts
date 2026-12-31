@@ -356,6 +356,25 @@ describe('readers added without another step', () => {
     expect(slot.hidden).toBe(true);
   });
 
+  it('head the list before the first publish instead of counting none', async () => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test', 'queued'), sub('b@example.test', 'queued')] });
+    readersToAdd.mockReset().mockResolvedValue({ status: 'ok', data: { count: 2, when: 'at_publish', not_added: [] } });
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(container);
+    await flushPromises();
+    const words = (selector: string) => container.querySelector(selector)!.textContent;
+    const slot = container.querySelector<HTMLElement>('[data-slot="readers-to-add"]')!;
+    expect([words('.moss-subscribers__count'), words('.moss-subscribers__summary'), slot.hidden])
+      .toEqual(['subscribers.at_publish_other 2', '', true]);
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('a@example.test'), sub('b@example.test')] });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, when: 'daily_limit', not_added: [] } });
+    await section.refresh();
+    await flushPromises();
+    expect(words('.moss-subscribers__count')).toBe('2');
+  });
+
   it('have the site asked again when the author opens the list, not when it is drawn again', async () => {
     emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
     readersToAdd.mockReset().mockResolvedValue({ status: 'ok', data: { count: 12, when: 'when_online', not_added: [] } });

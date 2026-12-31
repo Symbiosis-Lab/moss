@@ -1760,8 +1760,7 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   justify-content: center;
 }
 
-/* Sub-element geometry shared by every .moss-btn that morphs through states.
-   State-specific visibility (opacity, transform) stays form-scoped below. */
+/* Sub-element geometry shared by every .moss-btn that morphs through states. */
 .moss-btn__label {
   display: inline-block;
 }
@@ -1978,14 +1977,29 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   inline-size: 0.7lh;
   block-size: 0.7lh;
 }
-.moss-subscribe-form[data-state="success"] .moss-btn__label { opacity: 0; }
-.moss-subscribe-form[data-state="success"] .moss-btn__spinner { opacity: 0; }
-.moss-subscribe-form[data-state="success"] .moss-btn__check {
+
+/* Success and error, written once for every form that morphs its button
+   through states, after the subscribe form's check so they outrank its
+   resting scale. */
+[data-state="success"] .moss-btn-slot .moss-btn__label,
+[data-state="success"] .moss-btn-slot .moss-btn__spinner { opacity: 0; }
+[data-state="success"] .moss-btn-slot .moss-btn__check {
   opacity: 1;
   transform: scale(1);
 }
-.moss-subscribe-form[data-state="success"] .moss-btn__check svg path {
+[data-state="success"] .moss-btn-slot .moss-btn__check svg path {
   stroke-dashoffset: 0;
+}
+[data-state="error"] .moss-btn-slot .moss-btn { animation: moss-btn-shake 0.4s ease; }
+@keyframes moss-btn-shake {
+  0%, 100% { transform: translateX(0); }
+  20%       { transform: translateX(-4px); }
+  40%       { transform: translateX(4px); }
+  60%       { transform: translateX(-3px); }
+  80%       { transform: translateX(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-state="error"] .moss-btn-slot .moss-btn { animation: none; }
 }
 .moss-subscribe-form[data-state="success"] .moss-subscribe-status {
   order: -1;
@@ -2024,8 +2038,6 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 }
 
 /* --- error (re-uses success animation for the status row) --- */
-.moss-subscribe-form[data-state="error"] .moss-btn__label { opacity: 1; }
-.moss-subscribe-form[data-state="error"] .moss-btn__spinner { opacity: 0; }
 .moss-subscribe-form[data-state="error"] .moss-subscribe-status {
   opacity: 1;
   transform: translateY(0);
@@ -2412,6 +2424,76 @@ footer.container hr {
   .moss-colophon a:hover .moss-colophon-label,
   .moss-colophon a:focus-visible .moss-colophon-label {
     transition: opacity 200ms linear;
+  }
+}
+
+/* The mark on the footer's line. A footer whose words end in a paragraph
+   sets the paragraph and the mark on one row, the mark on the middle of the
+   paragraph's letters (of its middle line, when it wraps). The paragraph
+   takes the start column and the mark is centred across the footer, unless
+   the paragraph needs more than half the row for a reading measure (24rem):
+   then its column grows to that and the mark stands just past it. On a
+   phone the paragraph keeps the width it needs and the mark is centred in
+   what is left. The paragraph wraps in its own column and never runs under
+   the mark. `dense` lets the mark, the last child, back into the
+   paragraph's row. A colophon carrying `[site].credit` starts with the
+   credit, not the link, and keeps its own line, as does a footer ending in
+   a form or buttons. Under vertical-rl the same grid runs down the column,
+   so the mark stands in the paragraph's column. The footer keeps its own
+   end space, since the mark no longer closes it. */
+footer.container:has(> p + .moss-colophon > a:first-child) {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-auto-flow: row dense;
+  align-items: center;
+  gap: 0 var(--moss-space-md);
+}
+footer.container:has(> p + .moss-colophon > a:first-child)::before,
+footer.container:has(> p + .moss-colophon > a:first-child) > * {
+  grid-column: 1 / -1;
+}
+footer.container:has(> p + .moss-colophon > a:first-child) > p:has(+ .moss-colophon) {
+  grid-column: 1;
+  margin-block: 0;
+}
+footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon {
+  grid-column: 2;
+  /* Flex, so no line box adds a descender's room under the link. */
+  display: flex;
+  justify-content: center;
+  margin-block: 0;
+  padding-block: 0;
+}
+/* Centring the box centres the line box, whose middle stands above the middle
+   of the lower-case letters by about 0.12em of the footer's text, 0.16em of the
+   link's. The mark's ink fills its box, so this lowers it onto the letters. */
+footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a {
+  translate: 0 0.16em;
+}
+/* The row centres the mark and not the pair: the link's padding is even, and
+   the name hangs below it, in the footer's end space. */
+@media (any-hover: hover) {
+  footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a {
+    padding-block-end: 0.5rem;
+  }
+  footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon .moss-colophon-label {
+    inset-block-start: calc(100% - 0.5rem + var(--moss-colophon-lead));
+  }
+}
+/* The paragraph's own measure sets its column's minimum: as wide as its
+   text up to 24rem, so a short line leaves the mark centred and a long one
+   never narrows below a reading measure. The minimum fills the column once
+   the tracks are sized. */
+@media (width >= 48rem) {
+  footer.container:has(> p + .moss-colophon > a:first-child) > p:has(+ .moss-colophon) {
+    inline-size: max-content;
+    max-inline-size: 24rem;
+    min-inline-size: 100%;
+  }
+}
+@media (width < 48rem) {
+  footer.container:has(> p + .moss-colophon > a:first-child) {
+    grid-template-columns: auto 1fr;
   }
 }
 
@@ -4089,6 +4171,8 @@ article .moss-place-locator.moss-align-end {
 }
 .font-pill.visible {
   visibility: visible;
+  /* Shown at once: until an eased visibility draws its first frame, the sizes cannot take the focus. */
+  transition-duration: 150ms, 0s, 280ms;
   opacity: 1;
   transform: scaleX(1);
 }
@@ -6969,7 +7053,8 @@ article a:where(:not(.moss-btn)):focus {
  * siblings, same as `.moss-gallery`; zeroing the inner element's margin
  * here stops it from also contributing. */
 .moss-cards-container[data-embed]:has(> .moss-cards[data-layout="grid"]) {
-  margin: var(--moss-space-md) 0;
+  margin-block: var(--moss-space-md);
+  margin-inline: 0;
 }
 
 .moss-cards-container[data-embed] .moss-cards[data-layout="grid"] {
@@ -8123,9 +8208,10 @@ body > footer.container:has(> .moss-hero-closing) {
   margin-block-end: var(--moss-space-lg);
 }
 
-/* `dark=` pairs a second picture with the first; the theme picks one. */
-:root:not([data-theme="dark"]) .moss-hero [data-hero-variant="dark"],
-:root[data-theme="dark"] .moss-hero [data-hero-variant="light"] {
+/* A hero's `dark=` and a picture's `dark:` word pair a second picture with the
+   first; the theme picks one, and the hidden one, being lazy, is never fetched. */
+:root:not([data-theme="dark"]) [data-hero-variant="dark"],
+:root[data-theme="dark"] [data-hero-variant="light"] {
   display: none;
 }
 
@@ -10290,10 +10376,25 @@ a.moss-grid-card:hover {
   margin-left: calc(var(--moss-gallery-gap, 6px) * -1);
 }
 
-/* At phone width a 16rem row holds one photo; 9rem holds about two. */
+/* On a phone the row height follows the screen, so that two 4:3 photos share a
+   row at every width, and the last row fills the width instead of leaving a gap.
+   A row that cannot fill it, such as a lone portrait, sits centred. */
 @media (max-width: 600px) {
   .moss-gallery[data-layout="rows"] {
-    --moss-gallery-row-height: 9rem;
+    /* A share of the column, so that five 3:4 portraits break 3+2 and two 3:2
+       photos still pair. In vw, so vertical writing reads the same width. */
+    --moss-gallery-row-height: min(9rem, calc(0.32 * (100vw - 2 * var(--moss-container-padding))));
+    justify-content: center;
+  }
+
+  .moss-gallery[data-layout="rows"]::after {
+    content: none;
+  }
+
+  /* No photo stands taller than a 4:3 photo alone on the screen, unless the
+     theme's rows do. One height for all keeps a row's photos level. */
+  .moss-gallery[data-layout="rows"]:not([data-marquee-ready]) > .moss-gallery-item {
+    max-inline-size: calc(var(--ar, 1.5) * max(75vw, var(--moss-gallery-row-height)));
   }
 }
 

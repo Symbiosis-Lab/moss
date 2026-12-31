@@ -427,7 +427,7 @@ pub async fn preflight_publish_inputs(folder_path: &std::path::Path) -> Result<(
     .map_err(|e| format!("Pre-publish check failed: {e}"))?;
 
     let Some(path) = stalled else { return Ok(()) };
-    let provider = crate::build::cloud_provider::detect_from_path(folder_path)
+    let provider = crate::build::cloud_readiness::provider::detect_from_path(folder_path)
         .and_then(|p| p.display_name())
         .unwrap_or("the cloud");
     log::warn!(

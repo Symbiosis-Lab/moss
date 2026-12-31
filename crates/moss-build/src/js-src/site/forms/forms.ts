@@ -1,7 +1,12 @@
 import { autoHydrate, claim, inPreview, lockSlotWidth, setState } from '../subscribe/hosted-form.js';
 import { hydrateSubscribeForm } from '../subscribe/subscribe.js';
 import { solveCaptcha } from '../subscribe/captcha.js';
+import { keepPresses } from './keep-press.js';
 import { checkForm, clearField, copy, goTo, markField, watchForm } from './fields.js';
+
+const REQUEST = 'form[data-moss-form]';
+const SUBSCRIBE = 'form.moss-subscribe-form[data-moss-hosted="true"]';
+const CHECKED = 'form[data-moss-check]';
 
 type Answer = {
   ok?: boolean;
@@ -152,7 +157,7 @@ export function watchCheckedForms(doc: Document = document): void {
     'submit',
     (e) => {
       const form = e.target as HTMLFormElement;
-      if (!form.matches?.('form[data-moss-check]') || checkForm(form)) return;
+      if (!form.matches?.(CHECKED) || checkForm(form)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     },
@@ -162,7 +167,7 @@ export function watchCheckedForms(doc: Document = document): void {
     'invalid',
     (e) => {
       const form = (e.target as HTMLInputElement).form;
-      if (!form?.matches('form[data-moss-check]')) return;
+      if (!form?.matches(CHECKED)) return;
       e.preventDefault();
       if (!form.noValidate) {
         watchForm(form);
@@ -174,7 +179,10 @@ export function watchCheckedForms(doc: Document = document): void {
 }
 
 // The one script for every moss form: a request form, a subscribe form, and any form that asks to be checked.
-autoHydrate<HTMLFormElement>('form[data-moss-form]', (f) => hydrateForm(f));
-autoHydrate<HTMLFormElement>('form.moss-subscribe-form[data-moss-hosted="true"]', hydrateSubscribeForm);
-autoHydrate<HTMLFormElement>('form[data-moss-check]', (f) => claim(f) && watchForm(f));
-if (typeof document !== 'undefined') watchCheckedForms();
+autoHydrate<HTMLFormElement>(REQUEST, (f) => hydrateForm(f));
+autoHydrate<HTMLFormElement>(SUBSCRIBE, hydrateSubscribeForm);
+autoHydrate<HTMLFormElement>(CHECKED, (f) => claim(f) && watchForm(f));
+if (typeof document !== 'undefined') {
+  watchCheckedForms();
+  keepPresses(`${REQUEST}, ${SUBSCRIBE}, ${CHECKED}`);
+}

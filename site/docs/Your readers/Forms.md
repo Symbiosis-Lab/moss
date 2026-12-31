@@ -12,21 +12,23 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-A form asks readers questions on one of your pages: a registration, an enquiry, an entry. For a plain email sign-up, use a subscribe box ([[Subscribers]]).
+Collect enquiries or sign-ups on a page. For newsletter sign-ups, use [[Subscribers]].
 
 ## Add a form
 
 In moss
 : \+ on an empty line › Form
 
-The form has one question per line, for you to reword. A question can ask for text, an email address, a date or a choice, and can be required: [[Writing syntax]] shows how each is written.
+Write one question per line. Choose text, email, date or a list of options. Mark required fields with `*` ([[Writing syntax#Form|example]]).
+
+To accept entries only from invited readers, [[Members-only pages#A form for invited readers|limit the page to a list of email addresses]].
 
 ## Read the answers
 
-**seta** has a built-in form receiver. It emails you each answer as it arrives. Each publish brings the answers into your folder ([[Your records|your data]]).[^tab] To get a page for each new entry, list the answers it may show in [[Configuration#Redirects, terms, forms and readers|`publish_fields`]]; the other answers stay in the private archive. The pages go to an `Inbox` folder that is never published, and moving one into your site publishes it. Entries held as spam go to `On hold` inside it, and a page you move to `Rejected` stays unpublished. Name the fields that identify an entry with `[forms.<name>] key` in `.moss/config.toml`, and a second entry with the same values gets no page; write the field that holds the source with a `*`, so it is always filled.
+**moss hosting** emails you each entry. Publish to download new entries to your private `Inbox`.[^tab] Moving an entry onto your site makes it public. Suspected spam goes to `On hold`. Entries in `Rejected` stay private.
 
-**Without seta**, choose a service that accepts the form’s answers. You can [[Configuration#Forms|set the address of a compatible receiver]] yourself. Without one, the form appears in preview but not on the published site. There’s no built-in connection to another form service yet.
+**Other hosts** need a [[Configuration#Forms|form endpoint]]. Until you set one, the form appears only in preview.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]
 
-[^tab]: The **Forms** tab in Settings is for another kind: the questions a subscribe box asks.
+[^tab]: Settings › **Forms** controls questions in the subscribe box.

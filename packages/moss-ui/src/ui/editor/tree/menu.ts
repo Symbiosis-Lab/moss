@@ -349,8 +349,10 @@ export class TreeMenu {
       );
     }
 
+    const hostGroup: CtxMenuEntry[] = isRoot ? (uiHost.folderMenuRows?.() ?? []).map(({ id, label, run }) => ({ id, label, action: run })) : [];
+
     this.mountCtx(
-      joinCtxGroups([addContentGroup, organizeGroup, filesystemGroup, deleteGroup, viewGroup]),
+      joinCtxGroups([addContentGroup, organizeGroup, filesystemGroup, deleteGroup, viewGroup, hostGroup]),
       e,
       opts,
       { surface, target: `${isRoot ? 'root' : 'folder'}:${displayName(folderPath, host.projectRoot())}` },

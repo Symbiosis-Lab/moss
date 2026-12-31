@@ -486,6 +486,7 @@ pub(crate) fn produce_ladder(
     ffmpeg: &FFmpegManager,
     source_file: &Path,
     source_oid: &str,
+    served_mp4_bytes: u64,
     ladder_dir: &Path,
     temp_dir: &Path,
     transforms: &TransformCache,
@@ -495,6 +496,13 @@ pub(crate) fn produce_ladder(
     cancel_flag: Option<&AtomicBool>,
 ) -> Result<Option<Vec<(String, TransformEntry)>>, String> {
     let objects = transforms.objects();
+
+    // A clip too small to be worth a ladder gets none, and a ladder an earlier
+    // build made for it is not offered either. Asked first, of the bytes the
+    // page serves, so a cache hit cannot bring one back.
+    if !moss_core::asset_paths::video_ladder_owed(served_mp4_bytes) {
+        return Ok(None);
+    }
 
     // The cache is consulted before the source is touched. A cached ladder is
     // a ladder's finished files and nothing about them needs re-reading the
@@ -645,7 +653,7 @@ pub(crate) fn heal_cached_ladder(
 }
 
 /// The one owner of the transform-cache key prefix every HLS ladder file's
-/// entry is stored under — `video.rs`'s ladder-record writer and cache-key
+/// entry is stored under — the ladder-record writers and cache-key
 /// filters use this rather than repeating the literal, so there is one place
 /// where "is this key part of some video's ladder?" is answered.
 pub(crate) const HLS_TRANSFORM_PREFIX: &str = "video/hls/";
@@ -658,6 +666,113 @@ pub(crate) const HLS_TRANSFORM_PREFIX: &str = "video/hls/";
 /// module's own `link_members` does — one naming scheme, not two.
 fn transform_name(member: &str) -> String {
     format!("{HLS_TRANSFORM_PREFIX}{member}")
+}
+
+/// `produce_ladder`, then the cache record brought in line with its answer:
+/// a ladder is recorded as a set (`record_ladder`), no ladder clears what an
+/// earlier build recorded. Returns `(bare member filename, CAS oid)` for every
+/// file linked, named as `asset_paths::hls_members` names them; empty when no
+/// ladder is owed.
+pub(crate) fn produce_and_record_ladder(
+    ffmpeg: &FFmpegManager,
+    source_file: &Path,
+    source_oid: &str,
+    served_mp4_bytes: u64,
+    ladder_dir: &Path,
+    temp_dir: &Path,
+    transforms: &TransformCache,
+    config: &VideoCompressionConfig,
+    progress: Option<&dyn Fn(f64)>,
+    registry: Option<&ChildProcessRegistry>,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<Vec<(String, String)>, String> {
+    let Some(entries) = produce_ladder(
+        ffmpeg,
+        source_file,
+        source_oid,
+        served_mp4_bytes,
+        ladder_dir,
+        temp_dir,
+        transforms,
+        config,
+        progress,
+        registry,
+        cancel_flag,
+    )?
+    else {
+        clear_stale_ladder(transforms, source_oid, source_file);
+        return Ok(Vec::new());
+    };
+    let bare = entries
+        .iter()
+        .filter_map(|(name, entry)| name.strip_prefix(HLS_TRANSFORM_PREFIX).map(|b| (b.to_string(), entry.oid.clone())))
+        .collect();
+    record_ladder(transforms, source_oid, source_file, entries);
+    Ok(bare)
+}
+
+/// Record a freshly produced HLS ladder, replacing whatever `video/hls/` keys
+/// the record already carries — a ladder's rungs are a SET, not entries that
+/// only ever accumulate.
+///
+/// `record_transforms`' plain merge is wrong here specifically: `cached_ladder`
+/// (hls.rs) infers a cached ladder's rung count by counting `video/hls/v*.m3u8`
+/// keys in the record, so when a ladder SHRINKS — a tighter per-file budget or
+/// a table edit dropping the top rung — a merge leaves the old top rung's
+/// `video/hls/v5.*` keys behind. `cached_ladder` then counts one rung too many,
+/// looks the extra one up under today's params, misses, and re-encodes the
+/// whole ladder on every subsequent build forever, not just once. Dropping
+/// every `video/hls/` key before inserting the fresh set is what keeps a
+/// shrunk ladder a cache hit.
+///
+/// `pub(crate)`, not private: `hls_tests.rs` exercises this against
+/// `hls::cached_ladder` directly to prove the shrink-stays-a-hit property,
+/// rather than through a full `produce_ladder` encode.
+pub(crate) fn record_ladder(
+    transforms: &TransformCache,
+    source_oid: &str,
+    source_file: &Path,
+    entries: impl IntoIterator<Item = (String, TransformEntry)>,
+) {
+    crate::build::media::video::mutate_transform_record(transforms, source_oid, source_file, |record| {
+        record.transforms.retain(|k, _| !k.starts_with(HLS_TRANSFORM_PREFIX));
+        record.transforms.extend(entries);
+    });
+}
+
+/// Drop a source's `video/hls/` keys after `produce_ladder` returns `Ok(None)`
+/// — the rung count collapsed below 2 (a tighter per-file budget, a shorter
+/// `video_max_size_mb` from a deploy plugin, or a table edit), so no ladder is
+/// owed this build, but a record from an EARLIER build may still carry the
+/// old one's entries.
+///
+/// Left in place, those stale entries are wrong in two ways at once. The
+/// vacuum pass (`cache.rs`) treats every oid a surviving record names as
+/// reachable, so the stale blobs — including the very over-cap file
+/// `record_ladder`'s budget exists to stop shipping — are never collected.
+/// And `cached_ladder` (hls.rs) keeps counting the stale rungs on every later
+/// build, misses looking the extra one up under today's params, and pays a
+/// `probe_source` it would otherwise skip, forever — the same failure mode
+/// `record_ladder` fixes for a SHRUNK ladder, here for a ladder that
+/// disappeared entirely.
+///
+/// A no-op, with no record write, when the record has no `video/hls/` keys to
+/// clear: most sources never had a ladder, this runs on every build's
+/// `Ok(None)` arm, and a write nothing needs is still a write.
+pub(crate) fn clear_stale_ladder(
+    transforms: &TransformCache,
+    source_oid: &str,
+    source_file: &Path,
+) {
+    let Some(record) = transforms.get_with(source_oid, crate::build::cache::RecordMode::Request) else {
+        return;
+    };
+    if !record.transforms.keys().any(|k| k.starts_with(HLS_TRANSFORM_PREFIX)) {
+        return;
+    }
+    crate::build::media::video::mutate_transform_record(transforms, source_oid, source_file, |record| {
+        record.transforms.retain(|k, _| !k.starts_with(HLS_TRANSFORM_PREFIX));
+    });
 }
 
 mod cache;
@@ -721,6 +836,11 @@ pub fn register_existing_ladders(
         let Ok(rel_dir) = dir.strip_prefix(staging) else {
             continue;
         };
+        // A ladder left from before the clip was under the limit is not
+        // registered, so nothing names it.
+        if std::fs::metadata(dir.with_extension("mp4")).is_ok_and(|m| !moss_core::asset_paths::video_ladder_owed(m.len())) {
+            continue;
+        }
         for name in members {
             // Present-on-disk, same standard `present_video_output_keys`
             // (video.rs) holds its own reading of this same census to: the

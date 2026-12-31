@@ -139,7 +139,7 @@ fn a_gated_file_whose_gate_is_lost_is_refused_not_sent_to_subscribers() {
     result.unwrap();
     let manifest = manifest_of(&stage);
     let lost = moss_build::build::emit::members::gated_entries(&manifest, &Default::default()).unwrap_err();
-    assert!(lost.contains("_gated/apply/index.html"), "{lost}");
+    assert!(lost.starts_with("apply/index.html is for members"), "{lost}");
     fs::write(gates_record(&c), "not json").unwrap();
     assert!(gates_of(&c).is_err(), "a record that will not parse stops the publish");
 }
@@ -163,4 +163,18 @@ fn a_list_page_under_a_subscribers_cascade_is_denied_everywhere() {
     result.unwrap();
     assert!(!stage.join("_gated/club/apply").exists(), "no whole version");
     assert!(everything_under(&stage).iter().all(|(_, bytes)| !contains(bytes, SECRET)), "no served file holds the page's private words");
+}
+
+/// The folder's own page is for everyone, so only the HTML page names the list.
+#[test]
+fn a_list_named_only_by_the_folder_of_an_html_page_needs_its_file() {
+    let index = "---\npartial: true\ncascade: { access: applicants }\n---\n";
+    let page = ("data/old.html", "<!doctype html><title>Old</title>Old");
+    let (_c, _stage, result) = build(&[("data/index.md", index), page], HOSTED);
+    let error = result.expect_err("a list with no file must stop the build");
+    assert!(error.contains("data/old.html names the list applicants"), "{error}");
+
+    let (c, _stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("data/index.md", index), page], HOSTED);
+    result.unwrap();
+    assert_eq!(gates_of(&c).unwrap()["_gated/data/old.html"], "list:applicants");
 }

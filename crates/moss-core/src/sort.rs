@@ -159,7 +159,7 @@ impl ResolvedSort {
         a.order = self.order_in(folder, a.url_path, a.order);
         b.order = self.order_in(folder, b.url_path, b.order);
         if self.has_pins() && (a.order.is_some() || b.order.is_some()) {
-            return cmp_order(a.order, b.order).then_with(|| a.url_path.cmp(b.url_path));
+            return cmp_order_then_newest(&a, &b).then_with(|| a.url_path.cmp(b.url_path));
         }
         by_axis(&a, &b)
     }
@@ -682,6 +682,11 @@ fn cmp_order(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
     }
 }
 
+/// `order:` order, and among pages of one number dated first, newest first.
+fn cmp_order_then_newest(a: &DateSortKey<'_>, b: &DateSortKey<'_>) -> std::cmp::Ordering {
+    cmp_order(a.order, b.order).then_with(|| cmp_dated_first(a.date, b.date, false))
+}
+
 /// The one date-axis order. A folder's listing and its series chain both
 /// sort through here: the chain reads a newest-first folder oldest first, and
 /// pages that share a date keep one order either way.
@@ -725,8 +730,7 @@ where
             match resolved.axis {
                 SortAxis::Date => cmp_date_axis(ak, bk, false),
                 SortAxis::DateAsc => cmp_date_axis(ak, bk, true),
-                SortAxis::Order => cmp_order(ak.order, bk.order)
-                    .then_with(|| cmp_dated_first(ak.date, bk.date, false))
+                SortAxis::Order => cmp_order_then_newest(ak, bk)
                     .then_with(|| if ak.order.is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
                 SortAxis::Title => cmp_labels(a.label(), b.label()),
             }
@@ -789,6 +793,25 @@ mod sort_dispatch_tests {
     }
     impl SortableLabel for TestDocWithLabel {
         fn label(&self) -> &str { &self.label_v }
+    }
+
+    /// With no `sort:`, numbered pages are pinned; one number lists dated pages
+    /// first, newest first, and undated ones by address.
+    #[test]
+    fn pins_of_one_number_list_the_newer_date_first_in_a_folder_without_a_sort() {
+        let old = doc_with_label("2025-post", Some("2025-03-01"), Some(1), "Old");
+        let new = doc_with_label("2026-post", Some("2026-03-01"), Some(1), "New");
+        let u1 = doc_with_label("0-undated", None, Some(1), "U1");
+        let u2 = doc_with_label("1-undated", None, Some(1), "U2");
+        let rest = doc_with_label("0-rest", Some("2027-01-01"), None, "Rest");
+        let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
+            let r = resolve_listing_sort("", None, docs);
+            assert!(r.has_pins());
+            sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
+        };
+        let expected = vec!["2026-post", "2025-post", "0-undated", "1-undated", "0-rest"];
+        assert_eq!(order(&[&old, &new, &u1, &u2, &rest]), expected);
+        assert_eq!(order(&[&rest, &u2, &u1, &new, &old]), expected);
     }
 
     #[test]

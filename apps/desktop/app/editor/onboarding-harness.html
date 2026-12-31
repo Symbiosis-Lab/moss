@@ -321,6 +321,7 @@
         folderPath,
         folderName: folderPath.split("/").pop() || folderPath,
         loadFile: async (rel) => {
+          window.__onbHarness.loadedAt = Date.now();
           window.__onbHarness.currentLoadedFile = rel;
         },
         host: cmEl,

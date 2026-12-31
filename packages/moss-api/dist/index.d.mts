@@ -772,9 +772,11 @@ interface CopyOutcome {
   signed_out?: boolean;
   /** `copy_account` only: nobody is signed in, and a stored credential, such as an access token, sends the copies without a session. */
   no_session?: boolean;
+  /** `cut`: the network's editor left out part of the text; its `cut` is about how many characters, from `EditorFillAnswer.cut`. */
   refused?: {
-    cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown";
+    cause: "auth" | "content" | "rate" | "network" | "locked" | "cut" | "unknown";
     message?: string;
+    cut?: number;
   };
 }
 /**
@@ -1693,6 +1695,8 @@ interface EditorFillAnswer {
   cover?: "placed" | "missing";
   /** The draft showed a cover before moss did anything, and it was left alone. Absent in an app before this field, which answers `placed` alone. */
   cover_kept?: true;
+  /** With `refused`: the editor left out part of the text, about this many characters, so its draft is cut short. */
+  cut?: number;
 }
 /**
  * Put an article into the network's editor that this plugin opened in the

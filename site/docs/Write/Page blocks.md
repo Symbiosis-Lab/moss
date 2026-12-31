@@ -10,13 +10,13 @@ goes_on_to: ["[[Forms]]", "[[Themes]]"]
 cover: false
 ---
 
-Blocks lay out what plain writing can't: columns, a wide opening picture, a row of buttons.
+A block groups content on a page. Use a grid for side-by-side text and pictures, a gallery for photos or a row of buttons for links.
 
 ## Add a block
 
-On an empty line, press <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin and choose **Callout**. [▶](#scene=insert-block)
+On an empty line, press <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin and choose **Callout**. The callout appears on that line.
 
-The menu has the others too. Type a few letters to narrow it.
+Type to filter the menu.
 
 - **Callout**: a box set apart, for a note or a tip.
 - **Grid**: words and pictures in columns.
@@ -26,12 +26,12 @@ The menu has the others too. Type a few letters to narrow it.
 - **Subscribe**: a sign-up box for your email list ([[Subscribers]]).
 - **Form**: questions for readers to answer ([[Forms]]).
 
-**Hero** and **Gallery** ask for the pictures first. Where a block arrives with sample words, type over them and press Tab for the next one.
+**Hero** and **Gallery** ask for pictures first. Replace the sample text and press Tab to move to the next field.
 
 ## Change a block
 
-A block with sample text can be edited in place. Put the cursor on an empty line inside a grid, press **+**, and choose **Cell** to add another cell.
+To add a grid cell, press **+** on a blank line inside the grid and choose **Cell**.
 
 Press the `:::` beside a grid, gallery or hero to change its options, such as **Per line** and **Width**. Press the `>` beside a callout to change its kind.
 
-For where text sits on a hero and the other options, see [[Writing syntax|block options]].
+[[Writing syntax#Blocks|Write a block in Markdown]].

@@ -25,7 +25,7 @@ pub struct CloudSync<'a> {
     /// folder's counts on another folder's panel.
     pub folder: &'a str,
     pub phase: &'a str,
-    pub provider: Option<crate::build::cloud_provider::CloudProvider>,
+    pub provider: Option<crate::build::cloud_readiness::provider::CloudProvider>,
     pub total: usize,
     /// Files actually observed to arrive during this episode. A timeout or
     /// decision to stop waiting cannot increase this count.

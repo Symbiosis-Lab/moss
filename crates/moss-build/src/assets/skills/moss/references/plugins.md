@@ -55,7 +55,49 @@ A hook is a JS function the bundle exports, and moss calls it when the manifest 
 moss describe --json | jq '.plugin_hooks'
 ```
 
-A `process` hook's context carries `site_config`: the site's `.moss/config.toml` as a plain JSON object, read-only (`{}` when there is none). A plugin reads its own documented tables from it, such as `[map.layers.<name>]`. Withheld: the `[plugins]` table (a plugin's own settings arrive as `config`) and any key, at any depth, named like a credential (`token`, `secret`, `password`, `api_key`, `credential`, `private_key`). `.moss/` paths stay closed to `readFile`/`writeFile`, so this is the only way to read the config.
+## A process plugin: code that runs before the pages are made
+
+A `process` hook reads the site's files and writes one of its own. This plugin collects the lines marked TODO, page by page. `.moss/plugins/todo/manifest.json`:
+
+```json
+{ "name": "todo", "version": "1.0.0", "entry": "main.js", "global_name": "TodoPlugin",
+  "contributes": { "processor": {} } }
+```
+
+`.moss/plugins/todo/main.js`:
+
+```js
+var TodoPlugin = {
+  async process(ctx) {
+    const { invoke } = __TAURI__.core;
+    const files = await invoke("list_project_files", {});
+    const todos = {};
+    for (const path of files.filter((file) => file.endsWith(".md")).sort()) {
+      const text = await invoke("read_project_file", { relativePath: path });
+      const lines = text.split("\n").filter((line) => line.includes("TODO"));
+      if (lines.length) todos[path] = lines;
+    }
+    await invoke("write_plugin_file", { relativePath: "todos.json", content: JSON.stringify(todos, null, 2) });
+    console.info(`${Object.keys(todos).length} pages of ${ctx.project_info.site_name} have a TODO`);
+    return { success: true };
+  },
+};
+```
+
+`moss build <site> --allow-plugins` runs it, prints `[plugin todo] process done` and leaves the lines in `.moss/plugins/todo/todos.json`. `read_project_file` gives a page as it is written, front matter included. `console.info` shows on the command line only under `MOSS_LOG_LEVEL=info`. Paths are relative to the site folder; the list holds the files a build sees: not hidden files or folders, `node_modules`, a folder that is a site of its own, or an agent file such as `CLAUDE.md` at the root. `list_project_tree` gives the same files as `{ path, is_home }`, where `is_home` marks the home page of each folder. With `moss-api` the same calls are `listFiles()`, `listProjectTree()`, `readFile(path)` and `writePluginFile(path, text)`; `readPluginFile(path)` (`read_plugin_file`) reads the plugin's own file back on the next run.
+
+The hook's context:
+
+- `project_info`: `site_name`, `folder_name` and `homepage_file` (each may be null), `lang` and `total_files`.
+- `config`: the plugin's own settings, by key. They are declared inside the contribution, `"processor": { "setup": { "settings": [{ "key": "marker", "type": "string", "label": "Marker", "default": "TODO" }] } }`, and set in `.moss/plugins/todo/config.toml` (`marker = "FIXME"`); a key the person has not set holds its `default`.
+- `site_config`: the site's `.moss/config.toml` as a plain JSON object, read-only (`{}` when there is none). A plugin reads its own documented tables from it, such as `[map.layers.<name>]`. Withheld: the `[plugins]` table and any key, at any depth, named like a credential (`token`, `secret`, `password`, `api_key`, `credential`, `private_key`). This is the only way to read the config, since `.moss/` paths are closed to `readFile` and `writeFile`.
+- `trigger`: `"background"` in a build and when a live preview opens the site, `"settings_manual"` under `moss sync`, `"onboarding_flow"` right after the person installs the plugin in the app (`project_info` then holds only `folder_name`).
+
+It returns `{ success: true }`, or `{ success: false, message }` when it could not do its work; throwing is the same as the second. A failure is reported and the build goes on, unless it runs with `--strict`.
+
+What it may do depends on who started it. In a build it reaches no network and writes only its own storage (`write_plugin_file`) and `.moss/data/social/<plugin>.json`. When a person starts it (`moss sync <site> --allow-plugins`, which runs the process hooks without building, a live preview opening the site, or an install in the app) it may also fetch from the hosts its manifest names under `network` and write pages and files into the site folder; the next build reads them.
+
+A plugin cannot add text to an article while the site is built, and no slot in the page is open to it. To show something on a page, contribute a block or a listing style (below).
 
 To save binary files into the site folder, `writeFileBinary(path, bytes)` writes exact bytes under the same rules as `writeFile` (inside the project, never `.moss/`). `downloadAsset(url, dir, { filename, headers })` saves a download under a name you choose; without `filename` it is named from the URL's last segment, so URLs that all end in `default.jpg` overwrite each other. Every plugin HTTP request carries moss's `User-Agent` unless the plugin sets its own header.
 
@@ -69,7 +111,7 @@ A plugin can draw how a folder lists its pages. It declares `contributes.listing
 
 `listing` runs after render, once per folder home page that names one of the plugin's styles. `ctx` is `{ model: 1, style, page, pages, folders, terms }`. `page`, every entry of `pages` and every entry of `folders` are the same record: `{ title, url_path, url, lang, translations: [{lang, url_path}], frontmatter, html, folder }`. `pages` are exactly the pages moss's own listing of that folder shows, `url` is relative to the listing page, `html` is the rendered body with its relative links and image sources rewritten to resolve from the listing page, and `terms[namespace][name]` is where the page for each name those pages use is, written like `url`, so it resolves from the listing page; on a page in a language tree such as `de/`, that is the term page of the same tree (`de/authors/ada-example/`), not the default edition's. `pages` and `folders` come in the order moss's own listing shows them. Return `{ html, head, files, warnings }`: `html` replaces the listing, `head` is `[{stylesheet: href} | {script: href}]` for the page's `<head>` (a script is emitted with `defer`, so it runs after the listing is in the page), `files` are `{path, text}` or `{path, base64}` written beside the page (a path that is absolute, contains `..`, starts with `_moss/` or collides with a page is refused with a warning), and each `warnings` entry, a string or `{text, page}` with `page` a record's `url_path` (the warning then names that page's source file), becomes a build warning, so `--strict` fails on it. A throw, a timeout or a malformed result also leaves the default listing with one warning.
 
-A plugin that only contributes listing styles declares no `capabilities` (a `"listing"` entry there fails to parse, since `listing` is dispatched by style, not declared). A plugin that carries its own renderer script or stylesheet reads those bundled files with the host call `read_plugin_file` and returns them in `files`: in plain JavaScript, `await __TAURI__.core.invoke("read_plugin_file", { relativePath: "assets/board.js" })` resolves to the file's text, the path is relative to the plugin's own folder, and only text files can be read this way.
+A plugin that only contributes listing styles declares no `capabilities` (a `"listing"` entry there fails to parse, since `listing` is dispatched by style, not declared). A plugin that carries its own renderer script or stylesheet reads those bundled files with the host call `read_plugin_file` and returns them in `files`: in plain JavaScript, `await __TAURI__.core.invoke("read_plugin_file", { relativePath: "assets/board.js" })` resolves to the file's text, the path is relative to the plugin's own folder, and only text files can be read this way. A `stylesheet` in `head` is in no cascade layer either, so a theme restyles a listing the way it restyles a block (next section).
 
 ```json
 { "name": "boardview", "version": "1.0.0", "entry": "main.js",
@@ -102,7 +144,7 @@ An author writes a `:::card` fence around ordinary markdown, and moss emits `<ca
 
 - Each of `attributes` has a `key` and may say `type` (`string`, the default, `number` or `boolean`), `required`, `options` (the only values a string takes) and `pattern`, a regular expression the value must contain a match of (anchor it with `^…$` for the whole value), with an optional `pattern_message` for the warning. An attribute the block does not declare, or a value its `type`, `options` or `pattern` refuses, is dropped with a warning at the fence's line, and a missing `required` one is reported. A fence's `.class`, `#id` and width are ignored the same way.
 - moss emits only what the fence wrote; an attribute has no default in the manifest. The element reads its attribute first, then any data the site publishes for it, then its own default.
-- `script` (`.js` or `.mjs`) and `stylesheet` (`.css`) are paths inside the plugin's folder, served at `/_moss/plugins/<plugin>/<path>`. A plugin that only declares blocks needs no `entry`.
+- `script` (`.js` or `.mjs`) and `stylesheet` (`.css`) are paths inside the plugin's folder, served at `/_moss/plugins/<plugin>/<path>`. The stylesheet is in no cascade layer, so what it sets beats a theme's plain `h1` or `button` rule; a property it leaves unset still takes the theme's value, so set the ones your layout depends on. A theme overrides the rest on purpose by naming the element with `!important`. Read custom properties for what a site is likely to change, such as an accent color or a heading size, and document them, so a theme rarely needs that. A plugin that only declares blocks needs no `entry`.
 - A block's full name is `<plugin>--<short>`. The short name works while one installed plugin declares it; when two do, neither places it, the body shows, and a warning names the full names to write. Names moss uses for its own shortcodes cannot be declared.
 - The element must be a valid custom element name, an attribute may not be an event handler (`on…`), and a `pattern` must compile. A manifest that breaks one of these does not load.
 
@@ -270,7 +312,7 @@ window.EchoPlugin = {
 
 Every hook answers `{ success, message?, copy? }`. `publish_copy` answers the copy's `id` and `url`; a network that refused is `{ success: false, copy: { refused: { cause, message } } }`, `cause` one of `auth`, `content`, `rate`, `network`, `locked`, `unknown`. A refused copy is sent again when the person retries the channel (`moss publish --retry-copies=<channel>`) or its page changes, not by the next publish. `copy_account` answers `copy.account`, an id that stays the same while it is that account, and `copy.name`, shown to the person; a channel with no session answers `copy: { signed_out: true }`, or `copy: { no_session: true }` when a stored access token still sends its copies. An empty `copy: {}` means a live session that does not say whose it is: moss shows it as signed in, and leaves copies sent from a known account alone until `login` learns who it is.
 
-To run it, copy the manifest and bundle into `<site>/.moss/plugins/echo/` (see Distribution below; `--allow-plugins` is the trust consent). A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`; a page that names it and has no copy yet is sent, including one written before the first publish. After `moss publish --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), its manifest declares `"contributes": { "deploy_target": {} }`, its `deploy(ctx)` finds the built files in `ctx.site_dir`, and that address is the `url` the hook answered (`http://127.0.0.1:<port>` works for a local trial), as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss publish <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing. A copy that is refused or unconfirmed does not fail the deploy, so read the report. A refused one is tried again on the next deploy; an unconfirmed one is looked up with `find_copy` on the next deploy; where the channel has no `find_copy`, or it cannot say, it waits until you have checked that the network did not take it and run `moss publish <folder> --retry-copies=echo --allow-plugins`.
+To run it, copy the manifest and bundle into `<site>/.moss/plugins/echo/` (see Distribution below; `--allow-plugins` is the trust consent). A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`; a page that names it and has no copy yet is sent, including one written before the first publish. After `moss publish --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), its manifest declares `"contributes": { "deploy_target": {} }`, its `deploy(ctx)` finds the built files in `ctx.site_dir`, and that address is the `url` the hook answered (`http://127.0.0.1:<port>` works for a local trial), as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss publish <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing. A copy that is refused or unconfirmed does not fail the deploy, so read the report. A refused one is tried again on the next deploy; an unconfirmed one is looked up with `find_copy` on the next deploy; where the channel has no `find_copy`, or it cannot say, it waits until you have checked that the network did not take it and run `moss publish <folder> --retry-copies=echo --allow-plugins`. So export `find_copy` wherever the network can be asked: without it, a copy whose send got no answer is not sent again until the author chooses Post anyway in the app or names the channel in `--retry-copies`.
 
 `console.info`, `console.warn` and `console.error` reach moss's log, prefixed `[plugin console]`; `console.log` and `console.debug` appear only under `MOSS_LOG_LEVEL=debug`. From the command line the log is stderr, at `warn` unless `MOSS_LOG_LEVEL` asks for more, so a channel's `console.info` lines need `MOSS_LOG_LEVEL=info`.
 
@@ -285,14 +327,12 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
 ## The data contract (verified paths)
 
 - Plugins that fetch external data write JSON to **`.moss/data/social/<plugin>.json`**.
-  Enhance hooks and other plugins read it — and so does core, for the built-in
+  Other plugins read it, and so does core, for the built-in
   comment and review features, which load every `.moss/data/social/*.json`
   during the build. Do not assume a file there is inert.
 - The source→output map (paths + uids), for correlating plugin data with
   generated pages, is `article-map.json` in the build output's root, the
   second folder above the `output` path `moss build --json` prints.
-- Core emits standard HTML5 landmarks (`<article>`, `<main>`, `<h1>`) and
-  `data-*` attributes; enhance hooks target these.
 
 > Note: older moss documentation says `.moss/social/`,
 > `.moss/article-map.json` or `.moss/build.nosync/article-map.json`. Those

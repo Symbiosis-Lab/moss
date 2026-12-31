@@ -167,7 +167,7 @@ pub fn open_site_is_empty(state: tauri::State<'_, crate::state::AppState>, folde
 
 pub(crate) fn is_empty_site(folder: &std::path::Path, site: &std::path::Path) -> bool {
     matches!((folder.canonicalize(), site.canonicalize()), (Ok(a), Ok(b)) if a == b)
-        && crate::editor::resolve::takeover::folder_empty(site, site) == Some(true)
+        && crate::editor::resolve::takeover::site_is_empty(site)
 }
 
 /// Prepare a destination and finish opening its window before import begins.

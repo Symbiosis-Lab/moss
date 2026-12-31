@@ -30,9 +30,11 @@ function mockMatchMedia(reducedMotion: boolean) {
   });
 }
 
-function createAmbientVideo(): HTMLVideoElement {
+/** `autoplay` is the hero's film; a clip in the text is written without it. */
+function createAmbientVideo(autoplay = true): HTMLVideoElement {
   const video = document.createElement("video");
   video.setAttribute("data-loop", "");
+  if (autoplay) video.setAttribute("autoplay", "");
   video.src = "clip.mp4";
   video.muted = true;
   document.body.appendChild(video);
@@ -212,5 +214,73 @@ describe("initAmbientVideos — prefers-reduced-motion: reduce", () => {
 
     const wrapper = document.querySelector<HTMLElement>(".moss-ambient-video")!;
     expect(wrapper.hasAttribute("data-paused")).toBe(true);
+  });
+});
+
+describe("initAmbientVideos — a clip in the text plays only while near", () => {
+  let notify: ((isIntersecting: boolean) => void) | undefined;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    mockMatchMedia(false);
+    notify = undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+          notify = (isIntersecting) => cb([{ isIntersecting }]);
+        }
+        observe() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function clip(): HTMLVideoElement {
+    const video = createAmbientVideo(false);
+    video.play = vi.fn().mockResolvedValue(undefined);
+    video.pause = vi.fn();
+    return video;
+  }
+
+  test("plays when it comes near and pauses when it is gone", () => {
+    const video = clip();
+    initAmbientVideos();
+    notify!(true);
+    expect(video.play).toHaveBeenCalledTimes(1);
+    notify!(false);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+  });
+
+  test("a clip the person paused stays paused when it comes back", () => {
+    const video = clip();
+    let paused = false;
+    Object.defineProperty(video, "paused", { get: () => paused, configurable: true });
+    initAmbientVideos();
+    document.querySelector<HTMLButtonElement>(".moss-ambient-toggle")!.click();
+    paused = true;
+    notify!(false);
+    notify!(true);
+    expect(video.play).not.toHaveBeenCalled();
+  });
+
+  test("a clip with autoplay (the hero's film) is not watched", () => {
+    const video = createAmbientVideo(true);
+    video.play = vi.fn().mockResolvedValue(undefined);
+    initAmbientVideos();
+    expect(notify).toBeUndefined();
+  });
+
+  test("reduced motion leaves it on its poster", () => {
+    mockMatchMedia(true);
+    const video = clip();
+    initAmbientVideos();
+    expect(notify).toBeUndefined();
+    expect(video.play).not.toHaveBeenCalled();
   });
 });

@@ -24,7 +24,7 @@ golden() {
   [ "$passed" -eq "$want" ] || { echo "regenerate: $passed tests ran, not $want: cargo test $*" >&2; exit 1; }
 }
 
-step "Rust tables that TypeScript and the reference pages read"
+step "Rust tables that TypeScript reads"
 # The app crate does not compile without its frontend folder; any build of it will do.
 [ -d apps/desktop/dist ] || pnpm run frontend:build
 cargo run --quiet -p moss-desktop --bin generate-artifacts --features dev-tools -- --all
@@ -55,8 +55,6 @@ SNAPSHOTS=overwrite cargo test -p moss-build --test snapshot_tests -- --test-thr
 SNAPSHOTS=overwrite cargo test -p moss-desktop --test it snapshot_tests:: -- --test-threads=1
 
 step "Documents"
-bash scripts/build-moss-cli.sh
-MOSS_BIN="${CARGO_TARGET_DIR:-target}/debug/moss-cli" node scripts/sync-reference.mjs --write
 node scripts/sync-docs-states.mjs
 node scripts/gen-architecture-diagrams.mjs
 node scripts/ratchet.mjs docs

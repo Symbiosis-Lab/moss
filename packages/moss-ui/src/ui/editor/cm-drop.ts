@@ -12,9 +12,9 @@
 //   2. dropExtension() below — the DOM-event safety net, kept in case a
 //      platform/config ever lets the DOM events through. Reads the
 //      `application/x-moss-entries` dataTransfer key (set by
-//      FileTree.startMultiRowDrag). OS file drops (`Files` type) are NOT
-//      handled here — they go through the Tauri path too
-//      (handleEditorFileDrop); this handler returns false for them.
+//      FileTree.startMultiRowDrag). The app takes OS file drops (`Files`
+//      type) through the Tauri path too (handleEditorFileDrop); in a browser
+//      this handler swallows them.
 //
 // The horizontal block-boundary indicator for internal drags is provided by
 // blockDropCursor() (cm-os-drop-caret.ts), registered in cm-editor.ts instead
@@ -125,10 +125,12 @@ export function dropExtension(opts: DropOptions): Extension {
     drop(event, view) {
       const types = event.dataTransfer?.types ?? [];
 
-      // OS file drops are handled by the Tauri onDragDropEvent path and are
-      // unreachable in practice under dragDropEnabled:true. Return false as a
-      // safety net to avoid double-handling if that ever changes.
-      if (types.includes('Files')) return false;
+      // The app takes OS file drops before they reach the page. In a browser they do
+      // reach it, and CodeMirror's own handler would write the file's bytes into the text.
+      if (types.includes('Files')) {
+        event.preventDefault();
+        return true;
+      }
 
       // Not our payload — let CM6 handle it (e.g. text drag).
       if (!types.includes('application/x-moss-entries')) return false;

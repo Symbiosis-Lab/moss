@@ -40,8 +40,8 @@ fn a_lookup_by_name_ends_in_every_spelling() {
         ("cafe\u{301}", "caf\u{e9}", true, true),
         // This capital and its mark join into one character only in lower case.
         ("\u{1e96}okmah", "H\u{331}okmah", true, true),
-        ("H\u{331}okmah", "H\u{331}okmah", false, false),
-        ("H\u{331}okmah", "\u{1e96}okmah", false, false),
+        ("H\u{331}okmah", "H\u{331}okmah", true, true),
+        ("H\u{331}okmah", "\u{1e96}okmah", true, true),
         ("straße", "STRAẞE", true, true),
         ("straße", "STRASSE", false, false),
         ("İzmir", "I\u{307}zmir", true, true),

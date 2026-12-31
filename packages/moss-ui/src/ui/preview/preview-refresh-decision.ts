@@ -72,6 +72,8 @@ export interface RefreshDecisionContext {
   path: string | null;
   shown?: string | null;
   changedCount: number;
+  /** Already a second try at a change whose navigation settled first; it gets no third. */
+  retry?: boolean;
 }
 
 /** Render one `[preview-refresh]` line — the only place its shape is

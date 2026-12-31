@@ -12,17 +12,50 @@
 // module directly, which is what lets a second surface (a `<moss-preview-demo>`, say) reuse this
 // base with zero changes to this file — only a new surfaces/*.js and a new custom element.
 import { playChain } from './player.js';
-import { createDriver } from './driver.js';
-import { string } from './strings.js';
+import { createDriver } from './driver.js?v=steps4';
+import { string } from './strings.js?v=steps4';
+
+// A browser cuts off a page's requests as it leaves; that is not a failure to report.
+let leaving = false;
+addEventListener('beforeunload', () => { leaving = true; });
+export function reportFailure(...details) {
+  if (!leaving) console.error(...details);
+}
 
 const MODULE_BASE = new URL('.', import.meta.url);
 
 if (!document.querySelector('link[data-moss-demo]')) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = new URL('demo.css', MODULE_BASE).href;
+  link.href = new URL('demo.css?v=steps4', MODULE_BASE).href;
   link.dataset.mossDemo = '';
   document.head.appendChild(link);
+}
+
+const arrow = `<svg class="moss-demo__arrow" aria-hidden="true" viewBox="-2 -2 30 34" width="30" height="34">
+  <path d="M0 0 24 13 14 15 20 26 14 29 8 18 2 25Z" stroke-width="2" stroke-linejoin="round"/>
+</svg>`;
+const lang = document.documentElement.lang.toLowerCase();
+export const pointerMarkup = `<div class="moss-demo__pointer" hidden aria-hidden="true">
+  <span class="moss-demo__pointer-ring"></span>
+  ${arrow}
+  <svg class="moss-demo__right" viewBox="0 0 24 32" width="24" height="32" stroke="currentColor" stroke-width="2">
+    <rect x="2" y="2" width="20" height="28" rx="9" fill="var(--moss-color-bg)"/>
+    <path d="M12 2h1a9 9 0 0 1 9 9v3H12Z" fill="currentColor"/>
+    <path d="M2 14h10"/>
+  </svg>
+</div>`;
+
+export function demoHint(before, action) {
+  const hint = document.createElement('div');
+  hint.className = 'moss-demo__hint';
+  hint.innerHTML = arrow + '<span></span>';
+  before.before(hint);
+  return phase => {
+    hint.style.visibility = ['loading', 'error'].includes(phase) ? 'hidden' : 'visible';
+    const key = phase === 'playing' ? 'takeOver' : action;
+    hint.lastChild.textContent = string(lang, key);
+  };
 }
 
 const sceneCache = new Map();
@@ -50,7 +83,8 @@ function loadSceneData(name) {
  * composition (the module table in docs/reference/docs-demo.md); running the resolved chain is
  * player.js's job. Throws loudly if a name repeats: an `after` cycle would otherwise fetch forever.
  */
-async function resolveChain(name, scene) {
+export async function resolveChain(name) {
+  const scene = await loadSceneData(name);
   const ancestors = [];
   const seen = new Set([name]);
   let current = scene;
@@ -70,7 +104,7 @@ async function resolveChain(name, scene) {
 /** The page's own effective theme (docs/reference/docs-demo.md, "Fitting the page"). This site's toggle
  * (theme.ts) always sets `data-theme` pre-paint and never changes it on its own — see
  * crates/moss-build/src/js-src/site/theme.ts — so the attribute is the only source. */
-function pageTheme() {
+export function pageTheme() {
   return document.documentElement.dataset.theme || 'light';
 }
 
@@ -84,6 +118,13 @@ function announce(name, phase) {
  * `get surface()`, the adapter module (site/home/ui/demo/surfaces/*.js) — and inherits everything else:
  * lifecycle, loading, pace, and the "reader outranks the script" rules in docs/reference/docs-demo.md. */
 export class DemoFrameElement extends HTMLElement {
+  set phase(value) {
+    this.dataset.phase = value;
+    if (value !== 'playing' && this.pointerEl) this.pointerEl.hidden = true;
+    this.hint?.(value);
+  }
+  get phase() { return this.dataset.phase; }
+
   connectedCallback() {
     this.locale = (document.documentElement.lang || 'en').toLowerCase();
     this.reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -95,15 +136,13 @@ export class DemoFrameElement extends HTMLElement {
     this.innerHTML = `
       <div class="moss-demo__frame-wrap">
         <iframe class="moss-demo__frame" title="${string(this.locale, 'frame')}" loading="lazy"></iframe>
-        <div class="moss-demo__pointer" hidden aria-hidden="true">
-          <span class="moss-demo__pointer-ring"></span>
-          <span class="moss-demo__pointer-glyph"></span>
-          <span class="moss-demo__pointer-dot"></span>
-        </div>
+        ${pointerMarkup}
       </div>`;
 
     this.frame = this.querySelector('.moss-demo__frame');
     this.frameWrap = this.querySelector('.moss-demo__frame-wrap');
+    this.hint = demoHint(this.frameWrap, this.matches('moss-analytics-demo') ? 'country' : 'fileMenu');
+    this.hint('loading');
     this.pointerEl = this.querySelector('.moss-demo__pointer');
 
     this.driver = createDriver({
@@ -135,8 +174,9 @@ export class DemoFrameElement extends HTMLElement {
     // load (see startScene).
     this.defaultLoad = new AbortController();
     this.loadFrame(this.defaultLoad.signal)
+      .then(() => { if (!this.load) this.phase = 'done'; })
       .catch((error) => {
-        if (!this.defaultLoad.signal.aborted) console.error('moss-demo: could not load the interface', error);
+        if (!this.defaultLoad.signal.aborted) reportFailure('moss-demo: could not load the interface', error);
       });
   }
 
@@ -171,7 +211,8 @@ export class DemoFrameElement extends HTMLElement {
   async startScene(name) {
     this.defaultLoad?.abort();
     const previous = this.load;
-    if (previous?.name === name && this.phase === 'playing') return; // a marker toggles via Stop, not a second Play
+    // A marker toggles via Stop, and a press while its scene loads changes nothing.
+    if (previous?.name === name && (this.phase === 'playing' || this.phase === 'loading')) return;
     previous?.controller.abort();
     if (previous && (this.phase === 'loading' || this.phase === 'playing')) announce(previous.name, 'done');
 
@@ -179,23 +220,25 @@ export class DemoFrameElement extends HTMLElement {
     const load = { controller, name };
     this.load = load;
     this.phase = 'loading';
+    announce(name, 'loading');
     // On a phone the marker can be screens below the frame, and WebKit holds back a lazy iframe's
     // navigation until it is near the viewport: the scene would wait for a load that never starts.
     this.frame.loading = 'eager';
 
     try {
-      load.chain = await resolveChain(name, await loadSceneData(name));
+      load.chain = await resolveChain(name);
       await this.loadFrame(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      console.error('moss-demo: could not load scene', name, error);
+      reportFailure('moss-demo: could not load scene', name, error);
       this.phase = 'error';
       announce(name, 'error');
       return;
     }
     if (controller.signal.aborted) return;
 
-    this.settleView();
+    await this.settleView(controller.signal);
+    if (controller.signal.aborted) return;
     // "focus goes into the editor with preventScroll" (docs/reference/docs-demo.md, "Pressing Play
     // moves nothing") — moves keyboard/AT focus into the live demo on every Play, without
     // `focus()`'s own default of scrolling the target into view, which would be a second source of
@@ -215,12 +258,24 @@ export class DemoFrameElement extends HTMLElement {
    * checker already asserts (`checkNarrow`, "expected inline"), so wide vs. narrow is read from
    * the browser's own resolved style rather than duplicating the CSS breakpoint here. Only the
    * narrow (non-sticky) layout may scroll at all, and only when the frame is not wholly in the
-   * viewport — then smoothly, never a hard jump. Focus is handled separately (bindReaderInteraction
+   * viewport — then smoothly, and the scene waits for it, or its first press lands out of sight. A
+   * browser can drop a smooth scroll; a page that has not moved within a second is moved at once. Focus is handled separately (bindReaderInteraction
    * / runPlayback) with `preventScroll` so it never becomes a second source of motion here. */
-  settleView() {
+  async settleView(signal) {
     if (getComputedStyle(this).position === 'sticky') return; // wide layout: already in view
-    const rect = this.getBoundingClientRect();
-    if (rect.top < 0 || rect.bottom > window.innerHeight) this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const headerRoom = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const inView = () => {
+      const { top, bottom, height } = this.getBoundingClientRect();
+      const shown = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+      // A panel taller than the room below the header never shows whole; filling that room is enough.
+      return shown >= Math.min(height, window.innerHeight - headerRoom) - 1;
+    };
+    if (inView()) return;
+    const from = window.scrollY;
+    const deadline = performance.now() + 1000;
+    this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    while (!inView() && performance.now() < deadline && !signal.aborted) await new Promise(requestAnimationFrame);
+    if (!signal.aborted && window.scrollY === from) this.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   /** Every Play is a fresh load (docs/reference/docs-demo.md, "Who controls the demo"): a scene can

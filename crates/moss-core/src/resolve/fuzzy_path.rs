@@ -165,7 +165,7 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
         let (file, doubt) = match ignored {
             Some(folders) => (Some(found), WikiDoubt::FolderIgnored(folders)),
             // The last name has no folder, so it is asked for at most once.
-            None if explicit || named.is_empty() || !reference.contains('/') => return Some(WikiNote::default()),
+            None if explicit || bare || named.is_empty() => return Some(WikiNote::default()),
             None => {
                 let name = reference.rsplit('/').next().unwrap_or(&reference);
                 (wiki_note(name, graph, from)?.file, WikiDoubt::NameOnly(named))

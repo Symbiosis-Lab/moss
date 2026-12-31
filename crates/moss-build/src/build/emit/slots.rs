@@ -232,7 +232,7 @@ impl SlotBatch {
         let transforms = crate::build::cache::TransformCache::for_slot_pass(&self.paths, &objects);
         let mut pages = std::mem::take(&mut self.pages);
         let session = self.session.as_deref();
-        let settled = BATCH_POOL.install(|| crate::build::enhance::settle_pages(&mut pages, &self.stage_dir, &self.paths, &objects, &transforms,
+        let settled = crate::build::io_utils::SMALL_FILES_POOL.install(|| crate::build::enhance::settle_pages(&mut pages, &self.stage_dir, &self.paths, &objects, &transforms,
             || session.is_some_and(|s| s.cancel.is_cancelled())));
         let mut closed = false;
         for (page, settled) in pages.into_iter().zip(settled) {
@@ -252,17 +252,6 @@ impl SlotBatch {
         Ok(())
     }
 }
-
-/// The batch settles on two workers. Its work is file creates and renames,
-/// which the kernel serialises: on a 10k-page site a full pool finished it no
-/// sooner than two workers and spent twice their CPU contending for those locks.
-static BATCH_POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| {
-    rayon::ThreadPoolBuilder::new()
-        .thread_name(|i| format!("moss-slot-batch-{i}"))
-        .num_threads(rayon::current_num_threads().min(2))
-        .build()
-        .expect("moss-slot-batch pool")
-});
 
 impl Drop for SlotBatch {
     fn drop(&mut self) {

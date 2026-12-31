@@ -16,6 +16,8 @@ describe("channelMark", () => {
     ["a copy that is due", choice({}), null, undefined, "pending", undefined],
     ["the same, off", choice({ on: false }), null, undefined, "off", undefined],
     ["the same, signed out", choice({}), null, true, "attention", "signed-out"],
+    ["a copy the publish looks for first", choice({ rest: { at: "looks" } }), null, undefined, "pending", undefined],
+    ["the same, turned off", choice({ on: false, rest: { at: "looks" } }), null, undefined, "off", undefined],
     ["a channel that can't take the page, though its copy is out", choice({ on: false, origin: "unavailable", rest: OUT }), false, undefined, "off", undefined],
     ["posted, the page unedited", choice({ rest: OUT }), false, undefined, "current", "out"],
     ["posted and off", choice({ on: false, rest: OUT }), false, undefined, "current", "out"],

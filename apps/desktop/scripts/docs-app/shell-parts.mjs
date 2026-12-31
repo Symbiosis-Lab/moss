@@ -11,14 +11,14 @@ const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
 
 export const indexHtml = readFileSync(resolve(DESKTOP, 'app/index.html'), 'utf8');
 
-/** Keep the shipped markup byte-for-byte outside the launch UI, scripts and comments.
+/** Keep the shipped markup byte-for-byte outside scripts, comments and, unless `launchScreen` is set, the launch UI.
  *  The source is the desktop template, never a site's HTML. */
-export function docsMarkup(source) {
+export function docsMarkup(source, { launchScreen = false } = {}) {
   const dom = new JSDOM(source, { includeNodeLocations: true });
   const cuts = [];
   function visit(parent) {
     for (const node of parent.childNodes) {
-      if (node.nodeType === dom.window.Node.COMMENT_NODE || node.localName === 'script' || node.id === 'moss-preview-overlay') {
+      if (node.nodeType === dom.window.Node.COMMENT_NODE || node.localName === 'script' || (!launchScreen && node.id === 'moss-preview-overlay')) {
         cuts.push(dom.nodeLocation(node));
       } else {
         visit(node instanceof dom.window.HTMLTemplateElement ? node.content : node);
@@ -93,7 +93,7 @@ const readSheet = (p) =>
 
 /** An `@import` inside an inlined sheet resolves against nothing, so style.css's own imports
  *  (tokens and primitives, loaded first here, and partials the shell's chrome never reads) go. */
-const stripImports = (css) => css.replace(/@import\s+['"][^'"]*['"];/g, '');
+export const stripImports = (css) => css.replace(/@import\s+['"][^'"]*['"];/g, '');
 
 export function shellSheets() {
   return [

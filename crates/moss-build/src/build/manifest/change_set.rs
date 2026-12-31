@@ -137,6 +137,10 @@ pub struct PublishedSnapshot {
     /// alone, so the key is a plain hash of the source.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub derivations: HashMap<String, String>,
+    /// Path → entry of each file only moss's service was sent. `None` in a
+    /// record written before this was kept: unknown, so nothing is compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_entries: Option<HashMap<String, String>>,
     /// The id moss hosting gave this publish: a hash of the files it was sent,
     /// which `files` need not equal (a members-only file it would not take, an
     /// entry corrected during the upload). Read [`Self::live_generation_id`].
@@ -288,6 +292,7 @@ impl PublishedSnapshot {
             asset_source_to_output: Some(asset_sources_to_outputs(sealed.site_hashes_view())),
             page_stubs: sealed.page_stubs().iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             derivations: sealed.derivations().clone(),
+            service_entries: sealed.site_hashes_view().service_entries.clone(),
             server_generation_id: None,
             unconfirmed_pages: Default::default(),
         }
@@ -491,9 +496,11 @@ pub struct ChangeSet {
     pub edited: u32,
     pub deleted: u32,
     pub restyled: u32,
-    /// Changed output files with no source mapping: OG cards, webp variants,
-    /// video renditions, feeds, the sitemap. Counted, never enumerated, never
-    /// part of the ring — they are consequences of page changes, not peers.
+    /// Changed output files with no source mapping: published settings such as
+    /// `_moss/members.json`, replaced pictures, OG cards, webp variants, feeds,
+    /// and the files only moss's service is sent. Counted, never enumerated,
+    /// never part of the ring: beside a page change they are its consequences,
+    /// but alone they are still something to publish.
     ///
     /// Only *changed* ones. Counting every unmapped output would report
     /// "1,847 assets" on a publish that changes nothing.
@@ -582,13 +589,17 @@ pub fn flat_against(previous: &HashMap<String, String>, current: &SiteHashes) ->
     flat(upload_count_of(previous, &current.files()), removed_files(previous, current).len())
 }
 
-/// How many of `current`'s files a deploy against `previous` sends; a
-/// rendition `previous` served under the same key is kept, as the publish
-/// keeps it.
-pub fn upload_count(previous: &PublishedSnapshot, current: &SiteHashes) -> usize {
+/// `current`'s files as a deploy against `previous` declares them: a rendition
+/// `previous` served under the same key is kept.
+fn declared_files(previous: &PublishedSnapshot, current: &SiteHashes) -> HashMap<String, String> {
     let mut files = current.files().into_owned();
     keep_published_renditions(&mut files, &current.derivations, Some(previous));
-    upload_count_of(&previous.files, &files)
+    files
+}
+
+/// How many of `current`'s files a deploy against `previous` sends.
+pub fn upload_count(previous: &PublishedSnapshot, current: &SiteHashes) -> usize {
+    upload_count_of(&previous.files, &declared_files(previous, current))
 }
 
 /// [`upload_count`] for a plain path→entry map, such as a prebuilt folder's.
@@ -686,7 +697,7 @@ pub fn classify(previous: Option<&PublishedSnapshot>, current: &SiteHashes) -> C
 
     let cur_sources = &current.sources;
     let cur_map = &*current.published_source_to_output();
-    let cur_files = &*current.files();
+    let cur_files = &declared_files(prev, current);
 
     let mut set = ChangeSet { classified: true, ..ChangeSet::default() };
 
@@ -758,7 +769,7 @@ pub fn classify(previous: Option<&PublishedSnapshot>, current: &SiteHashes) -> C
         );
     }
 
-    set.assets = changed_unmapped_outputs(prev, cur_files, cur_map);
+    set.assets = changed_unmapped_outputs(prev, cur_files, cur_map) + changed_service_files(prev, current);
     set.removed_assets = vanished_outputs(prev, current).iter().filter(|(_, is_page)| !is_page).count() as u32;
     set.pages.sort_by(|a, b| a.source_path.cmp(&b.source_path));
     set
@@ -978,6 +989,13 @@ fn changed_unmapped_outputs(
         .iter()
         .filter(|(out, hash)| !mapped.contains(out.as_str()) && prev.files.get(*out) != Some(*hash))
         .count() as u32
+}
+
+/// Files only moss's service is sent that differ from the last publish: new,
+/// changed or gone (a reply-to taken away is sent as its absence).
+fn changed_service_files(prev: &PublishedSnapshot, current: &SiteHashes) -> u32 {
+    let (Some(before), Some(now)) = (&prev.service_entries, &current.service_entries) else { return 0 };
+    (upload_count_of(before, now) + vanished_keys(before, now).count()) as u32
 }
 
 #[cfg(test)]

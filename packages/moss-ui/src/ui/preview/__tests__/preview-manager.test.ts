@@ -2096,6 +2096,64 @@ describe('PreviewManager', () => {
       );
     });
 
+    test('an address a site script rewrites in the middle of a morph leaves no saved change unshown', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      const morph = vi.spyOn(nav, 'morph').mockImplementationOnce(async () => {
+        // The page's own report arrives and settles while the morph is out.
+        mockNavState.currentUrl = 'http://localhost:3000/blog/post.html?seen=1';
+        mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+        mockNavState.requestRevision++;
+        mockNavState.navSettledListener?.('landed');
+        return { applied: false, reason: 'morph-error', detail: 'a newer request began' };
+      }).mockResolvedValue({ applied: true });
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await vi.waitFor(() => expect(morph).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(info)).toHaveBeenLastCalledWith(expect.stringContaining('outcome=morph-applied'));
+    });
+
+    test('a stylesheet change whose reload an address rewrite overtakes is tried again as a reload, not a morph', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload').mockImplementationOnce(async () => {
+        mockNavState.requestRevision++;
+        return true;
+      }).mockResolvedValue(true);
+
+      await previewManager.refresh('file-changed', undefined, 'style.css');
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+      expect(morph).not.toHaveBeenCalled();
+    });
+
+    test('events that may have been missed refresh the page on screen', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const morph = vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
+      await (previewManager as any).setupFileChangeListener();
+
+      engineOn.mock.calls.find(([name]) => name === 'events-missed')![1](undefined);
+      await vi.waitFor(() => expect(morph).toHaveBeenCalledOnce());
+    });
+
+    test('a page that rewrites its address on every morph is tried twice, not without end', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const morph = vi.spyOn((previewManager as any).navigationManager, 'morph').mockImplementation(async () => {
+        await new Promise((r) => setTimeout(r, 1));
+        mockNavState.requestRevision++;
+        mockNavState.navSettledListener?.('landed');
+        return { applied: false, reason: 'morph-error', detail: 'a newer request began' };
+      });
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(morph).toHaveBeenCalledTimes(2);
+    });
+
     test('a navigation that settles with nothing held refreshes nothing', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };

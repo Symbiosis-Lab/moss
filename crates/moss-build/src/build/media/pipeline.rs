@@ -1227,7 +1227,7 @@ fn copy_asset_entry(
     // Protected links are never copied: the target would be publicly served.
     use crate::build::scan::members::{file_access, FileAccess};
     let access = file_path.strip_prefix(source_root).ok()
-        .map_or(FileAccess::Public, |rel| file_access(&ctx.source_policy, &logical_path(rel)));
+        .map_or(FileAccess::Public, |rel| file_access(&ctx.file_policy, &logical_path(rel)));
     // No host can check a paid reader yet, so a withheld file is not published.
     // It is still a source the build read: unrecorded, the drift walk would
     // take it for a new file on every pass and no build could end at entry.
@@ -1525,7 +1525,7 @@ pub(crate) fn copy_deferred_assets(
     let mut copy = html.copy;
     let mut run = AssetWalkTally { stats: html.stats, cloud_held_rasters: Some(Vec::new()), ..Default::default() };
     let encodes_before = crate::build::media::encodes_on_this_thread();
-    let walk = crate::build::scan::classify::SiteWalk::new(source_root, ctx.source_policy.plain());
+    let walk = crate::build::scan::classify::SiteWalk::new(source_root, ctx.file_policy.plain());
     for entry in WalkDir::new(source_root)
         .sort_by(crate::build::scan::path_collision::nfc_name_order)
         .into_iter()

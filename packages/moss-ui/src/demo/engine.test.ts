@@ -11,6 +11,13 @@ test('a command reaches the folder with its arguments in order', async () => {
   expect(await call('create_folder', { name: 'Poems', parentDir: '/site' })).toBe('/site/Poems');
 });
 
+test("a page's address is the one its build gave it, where the framing page has a build", async () => {
+  const built = demoTransport(new Vault('/site', 'site', 'en'), undefined, (file) => file === 'My Page.md' ? '/my-page/' : null);
+  expect(await built('resolve_url_for_file', { filePath: '/site/My Page.md' })).toBe('/my-page/');
+  expect(await built('resolve_url_for_file', { filePath: '/site/new.md' })).toBeNull();
+  expect(await built('resolve_expected_url_for_file', { filePath: '/site/new.md' })).toBeNull();
+});
+
 test("the folder's error is what the caller gets", async () => {
   await expect(call('get_file_info', { filePath: '/site/gone.md' })).rejects.toBe('No such file: /site/gone.md');
 });
@@ -63,8 +70,8 @@ describe('a new page or folder for a page lands where the app puts it', () => {
     expect(Object.keys(v.texts()).sort()).toEqual(['About/About.md', 'About/Team.md', 'index.md']);
   });
 
-  test('a folder row makes the folder with its own page', async () => {
+  test.each(['Essays', 'Essays.draft'])('a folder row makes %s with its own page', async (name) => {
     const { send } = vault(['index.md']);
-    expect(await create(send, 'index.md', 'folder', 'Essays')).toMatchObject({ path: 'Essays/Essays.md', reference: '![[Essays/]]' });
+    expect(await create(send, 'index.md', 'folder', name)).toMatchObject({ path: `${name}/${name}.md`, reference: `![[${name}/]]` });
   });
 });

@@ -1,8 +1,8 @@
 import type { ActionPanelOpened, PanelTaskWire } from "@symbiosis-lab/moss-ui";
 import { host } from "@symbiosis-lab/moss-ui/ui/host";
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
-import { OverlaySlot } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
-import { applyProgressBar } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-dom";
+import { OverlaySlot, renderScreen } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
+import { actionButton, actionsRow, applyScreenValues, meter, metaLineOf, screenShell } from "@symbiosis-lab/moss-ui/ui/preview/screen/shell";
 
 // A task tick can precede either the sign-in panel or the transfer panel.
 // Only a panel event can raise the cover over the native slot.
@@ -44,7 +44,7 @@ export class PanelLoading {
   }
 
   private reset(): void {
-    this.slot?.querySelector(".moss-import-progress")?.remove();
+    if (this.slot) renderScreen(this.slot, "");
     this.slot?.setAttribute("aria-hidden", "true");
     this.slot = undefined;
   }
@@ -53,50 +53,41 @@ export class PanelLoading {
     const { slot, task } = this;
     const state = task?.state;
     if (!slot || (state && state.state !== "running")) return;
-    let view = slot.querySelector<HTMLElement>(".moss-import-progress");
-    if (!view) {
-      view = document.createElement("div");
-      view.className = "moss-import-progress";
-      view.innerHTML = '<p role="status"></p><div role="progressbar"></div>';
-      slot.append(view);
+    const message = state?.message || `Ghost · ${t("progress.working")}`;
+    const seconds = task ? Math.floor(task.started_at_ms / 1000) : 0;
+    const fraction = state?.fraction == null ? undefined : { value: Math.round(state.fraction * 100), max: 100 };
+    const values = {
+      title: message,
+      // Without the clock, so it is read on change and not once a second.
+      spoken: message,
+      meta: task ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "",
+      fraction,
+    };
+    if (!slot.querySelector(".moss-waiting-screen") || !applyScreenValues(slot, values, true)) {
+      // Carried over, so a new screen keeps a pressed Stop pressed.
+      const actions = slot.querySelector(".moss-waiting-screen__actions");
+      const bar = meter(fraction ? "live" : "unknown", fraction, message);
+      renderScreen(slot, screenShell({ title: message, meter: bar, below: metaLineOf(values.meta), crossing: true }));
+      applyScreenValues(slot, values, true);
+      if (actions) slot.querySelector(".moss-waiting-screen__stack--below")!.append(actions);
       slot.setAttribute("aria-hidden", "false");
     }
     // The shell can recover a loading panel before its first task update.
-    if (task && !view.querySelector("time")) {
-      view.append(document.createElement("time"));
-      const cancel = host.cancelTask;
-      if (cancel) {
-        const stop = document.createElement("button");
-        stop.type = "button";
-        stop.className = "moss-quiet-button";
-        stop.textContent = t("progress.stop_import");
-        stop.onclick = async () => {
-          stop.disabled = true;
-          try {
-            const result = await cancel(task.id);
-            if (result.status === "error") throw new Error(result.error);
-          } catch (error) {
-            stop.disabled = false;
-            console.warn("Could not stop import", error);
-          }
-        };
-        view.append(stop);
-      }
+    const cancel = host.cancelTask;
+    if (task && cancel && !slot.querySelector("button")) {
+      slot.querySelector(".moss-waiting-screen__stack--below")!
+        .insertAdjacentHTML("beforeend", actionsRow([actionButton("moss-waiting-stop", t("progress.stop_import"))]));
+      const stop = slot.querySelector("button")!;
+      stop.onclick = async () => {
+        stop.disabled = true;
+        try {
+          const result = await cancel(task.id);
+          if (result.status === "error") throw new Error(result.error);
+        } catch (error) {
+          stop.disabled = false;
+          console.warn("Could not stop import", error);
+        }
+      };
     }
-    const message = state?.message || `Ghost · ${t("progress.working")}`;
-    const label = view.querySelector("p")!;
-    if (label.textContent !== message) label.textContent = message;
-    const track = view.querySelector<HTMLElement>("[role=progressbar]")!;
-    track.setAttribute("aria-label", message);
-    const fraction = state?.fraction;
-    const percent = fraction == null ? -1 : Math.round(fraction * 100);
-    if (percent < 0) track.removeAttribute("aria-valuenow");
-    else track.setAttribute("aria-valuenow", String(percent));
-    applyProgressBar(track, percent);
-    if (!task) return;
-    const seconds = Math.floor(task.started_at_ms / 1000);
-    const clock = view.querySelector("time")!;
-    clock.dateTime = `PT${seconds}S`;
-    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
 }

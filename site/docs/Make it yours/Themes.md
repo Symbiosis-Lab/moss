@@ -2,24 +2,22 @@
 title: Themes
 url: themes
 uid: bb01030e
-order: 24
+order: 1
 description: "How the site looks, kept apart from your words."
 translationKey: docs-design
 builds_on: ["[[How moss works]]", "[[Page blocks]]"]
-goes_on_to: ["[[Starter folders]]"]
+goes_on_to: ["[[How moss works]]"]
 cover: false
 ---
 
-A theme is the look of your site: its colours, fonts, spacing and layout. It's kept apart from your pages, so your words stay as they are.
-
-moss has a look of its own, and a theme changes only the parts you want different. A site made from a starter folder comes with a theme ([[How moss works]]).
+A theme lets you change the colours, fonts and layout of the whole site without editing each page. [[How moss works#Open a folder|Starter folders]] include a theme.
 
 ## Change a colour or a font
 
 In moss
 : In the preview, right-click what you want to change › Text colour, Background or Font
 
-The editor opens the theme at the line that sets it. The menu has these only for a part your theme styles on its own. Click the small square beside a colour to pick another.
+The menu shows which rules apply. Changing a rule affects every element that uses it. Click a colour square to pick a colour.
 
 ## Vertical text
 
@@ -30,15 +28,12 @@ A page in Chinese or Japanese can be set in columns that run from right to left.
 <img class="on-dark" src="/assets/app/vertical-page.dark.png" width="1152" height="960" loading="lazy" alt="A page set in columns from right to left: the title, 湖心亭看雪, then the two paragraphs of a short essay by Zhang Dai.">
 </figure>
 
-For a whole site, begin with the starter folder **Vertical** ([[How moss works]]). To turn a site you already have, ask an AI agent ([[Build with an AI agent]]).
+For a new site, choose the **Vertical** starter folder.
 
-## What a theme can change
+## Write a theme
 
-- Colours, fonts and sizes across the whole site.
-- How headings, quotes, lists and [[Page blocks|blocks]] are drawn.
-- The layout of a single page, such as a front page that is one large picture.
-- The dark version of the site, which visitors get from their device's setting or the button in the header.
+Edit `.moss/theme/style.css` or [[Build with an AI agent|ask an agent]]. You can style one page, the whole site or just dark mode.
 
-The app has no controls for a layout, or for anything your theme doesn't set yet. A theme is written as files, by hand ([[Theme reference]]) or by an AI agent ([[Build with an AI agent]]).
+[[Theme reference|CSS example]]
 
-Details: [[Theme reference]]
+[[Plugins]] · [[Templates]]

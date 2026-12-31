@@ -22,9 +22,6 @@ function makeEvent(overrides: Partial<EventRow> & { id: number; ts: number; path
     event: null,
     visitor: null,
     utmCampaign: null,
-    scroll: null,
-    visible: null,
-    kind: overrides.event ? 'click' : 'pageview',
     ...overrides,
   };
 }
@@ -482,8 +479,8 @@ describe('visitors', () => {
   });
 });
 
-describe('row kinds from the synced log', () => {
-  it('counts a log the sync wrote, older rows (kind null) and every-kind rows alike', () => {
+describe('rows from the synced log', () => {
+  it('counts visits and named events, and leaves out the kinds it has no table for', () => {
     const at = NOW - 86400;
     const raw = [
       `{"id":1,"ts":${at},"path":"/","referrer":null,"event":null,"visitor":"a","utmCampaign":null,"kind":null,"scroll":null,"visible":null}`,
@@ -494,26 +491,18 @@ describe('row kinds from the synced log', () => {
     const p = aggregate(parseEventsJsonl(raw), { period: 7, now: NOW });
     expect(p.totalVisits).toBe(1);
     expect(p.events.map((e) => e.event)).toEqual(['signup']);
-    expect(p.linksOut.map((e) => e.event)).toEqual(['example.org']);
-    expect(p.engagement).toEqual({ views: 1, readPastHalf: 1, visible: [{ range: '2-10m', views: 1 }] });
   });
 });
 
-describe('row kinds', () => {
+describe('visits and named events', () => {
   const day = NOW - 86400;
   const rows: EventRow[] = [
     makeEvent({ id: 1, ts: day, path: '/a', visitor: 'v1' }),
-    makeEvent({ id: 2, ts: day, path: '/a', kind: 'engage', scroll: 75, visible: '10-30s', visitor: 'v1' }),
-    makeEvent({ id: 3, ts: day, path: '/a', kind: 'engage', scroll: 25, visible: '<10s', visitor: 'v2' }),
-    makeEvent({ id: 4, ts: day, path: '/a', kind: 'engage', scroll: 100, visible: '10-30s', visitor: 'v3' }),
-    makeEvent({ id: 5, ts: day, path: '/a', kind: 'out', event: 'example.org', visitor: 'v1' }),
-    makeEvent({ id: 6, ts: day, path: '/a', kind: 'out', event: 'example.org', visitor: 'v2' }),
-    makeEvent({ id: 7, ts: day, path: '/a', kind: 'download', event: '/files/guide.pdf', visitor: 'v1' }),
-    makeEvent({ id: 8, ts: day, path: '/a', kind: 'click', event: 'signup', visitor: 'v1' }),
-    makeEvent({ id: 9, ts: NOW - 10 * 86400, path: '/a', kind: 'engage', scroll: 50, visible: '<10s' }),
+    makeEvent({ id: 2, ts: day, path: '/a', event: 'signup', visitor: 'v1' }),
+    makeEvent({ id: 3, ts: NOW - 10 * 86400, path: '/a', event: 'signup' }),
   ];
 
-  it('counts only pageview rows as visits, in the totals, the daily series and the previous period', () => {
+  it('counts only page views as visits, in the totals, the daily series and the previous period', () => {
     const p = aggregate(rows, { period: 7, now: NOW });
     expect(p.totalVisits).toBe(1);
     expect(p.uniqueVisitors).toBe(1);
@@ -523,28 +512,11 @@ describe('row kinds', () => {
     expect(Object.values(daily).reduce((a, b) => a + b, 0)).toBe(1);
   });
 
-  it('keeps named clicks, links out and downloads in their own tables', () => {
-    const p = aggregate(rows, { period: 7, now: NOW });
-    expect(p.events).toEqual([{ event: 'signup', count: 1, visitors: 1 }]);
-    expect(p.linksOut).toEqual([{ event: 'example.org', count: 2, visitors: 2 }]);
-    expect(p.downloads).toEqual([{ event: '/files/guide.pdf', count: 1, visitors: 1 }]);
-  });
-
-  it('reports the share of engaged page views that read past the middle, and time on screen in range order', () => {
-    const p = aggregate(rows, { period: 7, now: NOW });
-    expect(p.engagement).toEqual({
-      views: 3,
-      readPastHalf: 2,
-      visible: [
-        { range: '<10s', views: 1 },
-        { range: '10-30s', views: 2 },
-      ],
-    });
-  });
-
-  it('has no engagement figure when no engage row is in the period', () => {
-    const p = aggregate(rows.filter((r) => r.kind !== 'engage'), { period: 7, now: NOW });
-    expect(p.engagement).toBeNull();
+  it('lists every name, most counted first, with no cap', () => {
+    const many = Array.from({ length: 40 }, (_, n) => makeEvent({ id: n + 1, ts: day, path: '/a', event: `donate-${n}` }));
+    const p = aggregate([...many, makeEvent({ id: 99, ts: day, path: '/a', event: 'donate-39' })], { period: 7, now: NOW });
+    expect(p.events).toHaveLength(40);
+    expect(p.events[0]).toEqual({ event: 'donate-39', count: 2, visitors: 0 });
   });
 
   it('groups campaigns by source, medium and campaign name', () => {

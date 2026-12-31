@@ -362,7 +362,7 @@ pub(crate) fn render_hero_html_typed(
     let header_attr = format!("{header_attr}{}", hero_header_over(args, media_lookup).map(|h| h.ink_attrs()).unwrap_or_default());
     let panel_attr = if args.panel.as_deref() == Some("none") { r#" data-panel="none""# } else { "" };
     let overlay_attr = if laid_over { format!("{overlay_attr}{fade_attr}{panel_attr}{ink_attrs}") } else { String::new() };
-    let pair_attr = |v: &str| if dark_href.is_some() { format!(" data-hero-variant=\"{v}\"") } else { String::new() };
+    let pair_attr = |v: &str| if dark_href.is_some() { format!(" {}", moss_core::render::image::theme_variant_attr(v)) } else { String::new() };
 
     let hero_frames = hero_frames(closing, args.max_height.as_ref());
     let img_part = match (&resolved_image, media_lookup) {

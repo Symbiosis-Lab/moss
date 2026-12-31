@@ -336,6 +336,12 @@ body[data-typesetting="vertical"] .moss-colophon-label {
   translate: calc(-1 * var(--moss-colophon-rise)) -50%;
 }
 
+/* A vertical line centres its letters, so on the footer's line the mark needs
+   no nudge; site.css's is physical and would push it along the column. */
+body[data-typesetting="vertical"] footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a {
+  translate: none;
+}
+
 /* ── Exceptions: keep images, code blocks, captions and tables horizontal ──
    No engine renders a table's rows/cells sensibly under vertical-rl, so a
    table stays horizontal-tb like code and captions. `.moss-table-scroll` is
@@ -436,6 +442,12 @@ body[data-typesetting="vertical"] .moss-table-scroll {
 }
 [data-typesetting="vertical"] :is(.moss-cards[data-layout="grid"], .moss-grid) .moss-card-title {
   line-height: 1.7;
+}
+
+/* A card minimum is a height here, so the widths site.css gives listings with
+   covers do not apply: at most three to a column, fewer on a short screen. */
+[data-typesetting="vertical"] .moss-cards-container > .moss-cards[data-layout="grid"] {
+  --_card-min: max(8rem, calc((100% - 2 * var(--moss-space-lg)) / 3));
 }
 
 /* Grid columns follow the inline axis, so the shared track formula already

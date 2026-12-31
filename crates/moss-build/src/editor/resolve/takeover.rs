@@ -184,6 +184,12 @@ pub fn folder_empty(folder: &Path, project_root: &Path) -> Option<bool> {
     Some(entries.iter().all(|entry| crate::build::scan::classify::is_os_metadata_file(&entry.name)))
 }
 
+/// Whether the site folder holds nothing of the author's: what the build reports
+/// and the editor offers starters for.
+pub fn site_is_empty(root: &Path) -> bool {
+    folder_empty(root, root) == Some(true)
+}
+
 /// A subfolder's home in one more language, when the language is a filename
 /// suffix rather than a directory: `/zh-hans/essays/` is served by
 /// `essays/index.zh-hans.md`, and only beside a bare `essays/index.md`.

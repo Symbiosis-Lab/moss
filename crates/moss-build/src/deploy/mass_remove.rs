@@ -13,6 +13,11 @@
 /// the live site), which keeps small sites protected. Site-wide churn and
 /// mass slug moves keep the build near live size and pass.
 ///
+/// A video's ladder files are derived the same way and never count either: a
+/// site of small clips that no longer get a ladder drops dozens of them at
+/// once, and its pages are all still served. Callers count `manifest_count`
+/// and `live_total` with [`authored_count`] for the same reason.
+///
 /// `MOSS_DEPLOY_ALLOW_MASS_REMOVE` (passed as `allow_override`) bypasses the
 /// guard for a genuinely intended large purge.
 pub(super) fn check_mass_removal(
@@ -24,7 +29,7 @@ pub(super) fn check_mass_removal(
     /// Below this many removed content files, only an extreme collapse blocks.
     const MIN_ABS: usize = 10;
 
-    let content_remove = remove.iter().filter(|p| crate::build::served_path::is_public_address(p)).count();
+    let content_remove = authored_count(remove);
     if content_remove == 0 || allow_override {
         return Ok(());
     }
@@ -36,6 +41,28 @@ pub(super) fn check_mass_removal(
         return Err(wipe_refusal(manifest_count, total, content_remove));
     }
     Ok(())
+}
+
+/// How many of `paths` are the author's own addresses: public, and not part of
+/// a video's derived ladder.
+pub(super) fn authored_count<'a>(paths: impl IntoIterator<Item = &'a String>) -> usize {
+    use crate::build::served_path::{is_public_address, ladder_dir_of};
+    paths.into_iter().filter(|p| is_public_address(p) && ladder_dir_of(p).is_none()).count()
+}
+
+/// What a publish says about ladders that go while their clip is still served,
+/// or `None` when none do. `still_served` answers for a path of the new site.
+pub(crate) fn ladder_drop_line(removed: &[String], still_served: impl Fn(&str) -> bool) -> Option<String> {
+    use crate::build::served_path::ladder_dir_of;
+    let mut clips = std::collections::BTreeSet::new();
+    let mut files = 0;
+    for dir in removed.iter().filter_map(|p| ladder_dir_of(p)) {
+        if dir.strip_suffix(".hls").is_some_and(|stem| still_served(&format!("{stem}.mp4"))) {
+            clips.insert(dir);
+            files += 1;
+        }
+    }
+    (files > 0).then(|| format!("{files} ladder files of {} clips go (now played as one file each).", clips.len()))
 }
 
 /// Whether a publish may remove most of the live site: `--accept-removals`, or
@@ -160,5 +187,31 @@ mod tests {
         let mut remove = og_paths(158);
         remove.extend(page_paths(355));
         assert!(check_mass_removal(11, &remove, 366, false).is_err());
+    }
+
+    fn ladder_paths(clips: usize) -> Vec<String> {
+        (0..clips)
+            .flat_map(|c| ["master.m3u8", "v0.m3u8", "v0.m4s", "v1.m3u8", "v1.m4s"].map(|f| format!("clips/c{c}.hls/{f}")))
+            .collect()
+    }
+
+    #[test]
+    fn mass_removal_ignores_ladders_that_go() {
+        // 12 clips lose five ladder files each; the site's 12 pages stay.
+        let ladders = ladder_paths(12);
+        let live = ladders.len() + 12;
+        assert_eq!(authored_count(&ladders), 0);
+        check_mass_removal(authored_count(&page_paths(12)), &ladders, authored_count(&page_paths(12)), false)
+            .expect("derived ladder files are not a wipe");
+        assert!(live > 12 * 2, "without the exemption this would be a collapse");
+    }
+
+    #[test]
+    fn the_ladder_line_counts_files_and_clips_that_stay() {
+        let mut gone = ladder_paths(12);
+        gone.extend(ladder_paths(1).into_iter().map(|p| p.replace("clips/c0", "clips/deleted")));
+        let line = ladder_drop_line(&gone, |p| p.starts_with("clips/c") && p.ends_with(".mp4") && !p.contains("deleted"));
+        assert_eq!(line.as_deref(), Some("60 ladder files of 12 clips go (now played as one file each)."));
+        assert_eq!(ladder_drop_line(&page_paths(3), |_| true), None);
     }
 }

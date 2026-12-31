@@ -41,13 +41,17 @@ export function caretRect(at: { left: number; top: number; bottom: number }): DO
 }
 
 /**
- * The anchor of an overlay that hangs from an element. A surface that repaints
- * under an open overlay replaces that element, whose rect then reads as zeros,
- * so the last place it was seen is kept.
+ * The anchor of an overlay that hangs from an element. A surface under an open
+ * overlay can replace or hide that element, whose rect then reads as zeros, so
+ * the last place it was seen is kept.
  */
 export function elementAnchor(el: Element): () => DOMRect {
   let rect = el.getBoundingClientRect();
-  return () => (rect = el.isConnected ? el.getBoundingClientRect() : rect);
+  return () => {
+    const now = el.getBoundingClientRect();
+    if (now.width || now.height) rect = now;
+    return rect;
+  };
 }
 
 /**

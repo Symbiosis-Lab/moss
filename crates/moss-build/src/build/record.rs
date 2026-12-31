@@ -147,7 +147,7 @@ pub static BUILD: Kind = Kind {
         count("cloud_reads_waiting"), count("cloud_reads_in_flight"), count("cloud_oldest_read_ms"),
         count("cloud_reads_fetched"), count("cloud_reads_still_in_cloud"), count("cloud_reads_failed"),
         count("cloud_parked"), count("cloud_read_ms"),
-        count("search_pages"), count("search_resegmented"), count("search_files_laid"), count("search_bundle_reused"),
+        count("search_pages"), count("search_resegmented"), count("search_files_laid"), count("search_bundle_reused"), count("search_bundle_cloned"),
         VIDEO[0], VIDEO[1], VIDEO[2], VIDEO[3],
         // The whole pipeline; every other phase nests inside it.
         budgeted("run_pipeline", 120_000),

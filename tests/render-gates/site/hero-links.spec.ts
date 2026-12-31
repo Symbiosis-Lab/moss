@@ -1,7 +1,13 @@
 // In a hero's words, a link inside a sentence stays a text link in the words'
 // colour, and a paragraph of nothing but links is the call to action, drawn as
 // buttons: on a page's hero and on the closing picture, on a phone and wide.
-import { test, expect } from "../../support/browser-test";
+import { test, expect, type Locator } from "../../support/browser-test";
+
+/** Pictures load lazily, and an unloaded one is as wide as its alt text. */
+const loaded = async (picture: Locator) => {
+  await picture.scrollIntoViewIfNeeded();
+  await picture.evaluate((img: HTMLImageElement) => img.decode());
+};
 
 const HEROES = [
   { name: "a page's hero", root: ".moss-hero:not(.moss-hero-closing)" },
@@ -43,6 +49,7 @@ for (const width of [390, 1280]) {
     await page.goto("/");
     const hero = page.locator("footer .moss-hero-closing").first();
     const mark = hero.locator(".moss-hero-content a img");
+    await loaded(mark);
     const words = (await hero.locator(".moss-hero-content").boundingBox())!;
     const box = (await mark.boundingBox())!;
     expect(box.width, "mark width").toBeLessThan(40);
@@ -61,6 +68,7 @@ for (const width of [390, 1280]) {
     await page.goto("/logo/");
     const hero = page.locator(".moss-hero:not(.moss-hero-closing)").first();
     const logo = hero.locator(".moss-hero-content p img");
+    await loaded(logo);
     expect(await logo.evaluate((img) => getComputedStyle(img).position)).toBe("static");
     const frame = (await hero.boundingBox())!;
     const words = (await hero.locator(".moss-hero-content").boundingBox())!;

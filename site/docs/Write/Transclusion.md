@@ -8,11 +8,11 @@ translationKey: docs-transclusion
 builds_on: ["[[Links and embeds]]"]
 ---
 
-A **link** takes a reader somewhere else. An **embed** shows the source here. When you reuse the same source without making a copy, that's **transclusion**. Edit the source once, and every place that uses it picks up the change on the next build.
+Transclusion lets your home page and visit page share the same opening hours. Edit the hours once and moss updates both pages on the next build.
 
 ## Write the hours once
 
-Put this paragraph in a page named `Opening hours example`. The `^hours` at the end gives it a name moss can find even if you change the words.
+Write this paragraph on a page named `Opening hours example`. The name `^hours` identifies the paragraph even if the hours change.
 
 ```markdown
 Open Thursday to Sunday, 11 am to 5 pm. ^hours
@@ -42,14 +42,8 @@ In the editor, press **+** at the side of an empty line. Choose **Page or folder
 
 ### Use a source without a page
 
-If a file is only there to supply text to other pages, give it the **Partial** property. Press **+** at the end of the properties, choose **Partial**, and set it to ✓. The file has no address of its own. The text is still visible wherever you embed it.
+To embed a file without giving it a public address, choose **+ › Partial › ✓** in its properties. Its text remains visible wherever you embed it.
 
 ## It isn't just text
 
 `![[events.csv]]` shows a table. A picture or PDF gets its own viewer, and a Jupyter notebook can run in the reader's browser. See [[Media and files]] for what moss can show. If moss doesn't know how to draw a file, it shows a link to the file instead.
-
-A plugin can turn another file type into named pieces you can reuse. If it provides a fragment called `summary` from `program.xml`, write `![[program.xml#summary]]` to show that fragment. See [[Plugin reference#Derivations]] for how plugins provide them.
-
-## Where the idea came from
-
-In Project Xanadu, [Ted Nelson](https://staff.washington.edu/tabrooks/528.course/WebReadings/Xanadu.htm) proposed reusing parts of a document while keeping their origin visible, rather than pasting disconnected copies. [MediaWiki templates](https://www.mediawiki.org/wiki/Help:Transclusion) use the idea to keep shared material up to date across pages. [Obsidian](https://obsidian.md/help/embeds) uses the same `!` prefix that moss uses for vault files and notes. moss uses it to draw from your site folder when it builds your site.

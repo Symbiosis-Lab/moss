@@ -1044,6 +1044,62 @@ fn staging_newer_than_the_seal_is_served_as_a_proved_open_would() {
     assert_eq!(fs::read_to_string(&page).unwrap(), stopped_bytes);
 }
 
+const CUT_SHORT_ROOT: &str = "MOSS_TEST_CUT_SHORT_ROOT";
+
+/// The process [`cut_short`] kills; without its variable, nothing.
+#[test]
+fn a_build_to_cut_short() {
+    if let Some(root) = std::env::var_os(CUT_SHORT_ROOT) {
+        build(Path::new(&root), BuildTrigger::Unobserved);
+    }
+}
+
+/// Kill a build of `site` once `staged` holds `text`. False when it sealed first.
+fn cut_short(site: &Site, staged: &Path, text: &str) -> bool {
+    let hashes = MossPaths::new(site.root()).hashes();
+    let sealed = fs::read(&hashes).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_build_to_cut_short"])
+        .env(CUT_SHORT_ROOT, site.root())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let holds_text = || fs::read_to_string(staged).is_ok_and(|page| page.contains(text));
+    while !holds_text() && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    holds_text() && fs::read(&hashes).unwrap() == sealed
+}
+
+/// The preview serves the stage, so a folder opened after the edit was taken
+/// back must not find it unchanged while the stage still holds the edit.
+#[test]
+fn an_edit_taken_back_after_a_cut_short_build_is_not_shown_or_published() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (site, staged) = (0..10)
+        .find_map(|_| {
+            let site = Site::new();
+            site.sealed();
+            let alpha = fs::read_to_string(site.root().join("notes/alpha.md")).unwrap();
+            site.write("notes/alpha.md", &alpha.replace("Alpha body.", "Taken back."));
+            let staged = MossPaths::new(site.root()).staging_dir().join("notes/alpha/index.html");
+            let cut = cut_short(&site, &staged, "Taken back.");
+            site.write("notes/alpha.md", &alpha);
+            cut.then_some((site, staged))
+        })
+        .expect("a build killed between its first page and its seal");
+
+    let reopened = build(site.root(), BuildTrigger::Unobserved);
+    let shown = fs::read_to_string(&staged).unwrap();
+    assert!(shown.contains("Alpha body.") && !shown.contains("Taken back."), "the preview shows the edit: {reopened}");
+
+    site.write("about.md", "---\ntitle: About\n---\n\nAbout us, edited.\n");
+    build(site.root(), BuildTrigger::Unobserved);
+    assert_publishes_a_full_render(&site);
+}
+
 /// The site's current generation equals a full render of a copy of its source.
 fn assert_publishes_a_full_render(site: &Site) {
     let built = published(site.root());

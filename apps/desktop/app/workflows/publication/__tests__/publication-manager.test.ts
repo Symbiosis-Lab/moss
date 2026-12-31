@@ -10,6 +10,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { PublicationManager } from "../publication-manager";
 import { DeployHandler } from "../../deploy/deploy-handler";
+import { forgetRun, PublishReceiptModal } from '../../deploy/publish-receipt';
 import { askAtOpen, initFolderTrust, resetFolderTrust, setTrust } from "../../folder-trust/folder-trust";
 import type { CarriedPlugin } from "../../../bindings";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -819,6 +820,24 @@ describe("PublicationManager", () => {
         expect(document.querySelector('.moss-modal')).toBeNull();
       });
 
+      test("a chosen channel whose copy is unread shows off, and its tooltip says it may be out already", async () => {
+        const tooltip = () => button().getAttribute('data-tooltip');
+        state.on = true;
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(tooltip()).toContain('Click to remove'));
+        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+        manager.refreshChannels();
+        await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+        expect(tooltip()).toContain('may already be there');
+        expect(tooltip()).toContain('Click to include');
+        state.rest = { at: 'looks' };
+        manager.refreshChannels();
+        await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
+        expect(tooltip()).toContain('may already be there · moss checks before posting');
+        expect(tooltip()).not.toContain('{name}');
+      });
+
       describe("LinkedIn with a recorded article", () => {
         const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
@@ -1127,7 +1146,7 @@ describe("PublicationManager", () => {
             if (cmd === 'get_deployment_status') return Promise.resolve({ has_deployment: true, url: 'https://x.example', deployed_at: null, dns_target: null, metadata: null });
             if (cmd === 'list_stale_sources') return Promise.resolve([]);
             if (cmd === 'get_pending_removals') return Promise.resolve({ removals: [] });
-            if (cmd === 'send_copies') return Promise.resolve({ answer: 'sent', copies: [] });
+            if (cmd === 'send_copies') return Promise.resolve({ answer: 'sent', copies: [{ source_path: (args as { request: { only_source: string } }).request.only_source, channel: 'substack', outcome: 'posted', url: 'https://substack.example/p/1', write_back: null }] });
             if (cmd === 'get_deploy_config') return Promise.resolve({ site_id: 'my-site', deploy_method: 'github-pages' });
             if (cmd === 'get_publish_change_set') return Promise.resolve({ classified: true, added: 0, edited, deleted: 0, restyled: 0, assets: 0, flat_upload: 0, flat_remove: 0, removed_assets: 0, pages: [], removed: [] });
             return base(cmd, args);
@@ -1140,7 +1159,7 @@ describe("PublicationManager", () => {
           onPost();
           await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ isOnArticle: true, enabledPlatforms: edited ? ['website'] : [] }));
         };
-        afterEach(() => { handler.destroy(); Reflect.deleteProperty(window, 'mossPublicationManager'); });
+        afterEach(() => { handler.destroy(); PublishReceiptModal.getOpen()?.stepAside(); forgetRun(); Reflect.deleteProperty(window, 'mossPublicationManager'); });
 
         test("with only a signed-out network on, a press asks to sign in", async () => {
           await open(true);

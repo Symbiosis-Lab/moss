@@ -79,12 +79,12 @@ fn an_empty_fill_leaves_no_filled_page() {
 #[test]
 fn a_body_difference_is_logged_as_numbers_and_a_tag_and_never_as_text() {
     use super::super::park::Line;
-    let diff = json!({ "result": "filled", "diff": { "half": "text", "want": 13424, "have": 13420, "at": 7, "node": "blockquote" } });
-    assert_eq!(Line::differs(&Ok(diff)).unwrap().to_string(), "fill-diff half=text want=13424 have=13420 at=7 node=blockquote");
+    let diff = json!({ "result": "filled", "diff": { "half": "text", "want": 13424, "have": 13420, "at": 7, "node": "blockquote", "lost": 4 } });
+    assert_eq!(Line::differs(&Ok(diff)).unwrap().to_string(), "fill-diff half=text want=13424 have=13420 at=7 node=blockquote lost=4");
     let own = json!({ "diff": { "half": "My private title", "want": 1, "have": 1, "at": 1, "node": "p" } });
     assert!(Line::differs(&Ok(own)).is_none());
     let node = json!({ "diff": { "half": "media", "want": 1, "have": 2, "at": -1, "node": "My private title" } });
-    assert_eq!(Line::differs(&Ok(node)).unwrap().to_string(), "fill-diff half=media want=1 have=2 at=0 node=");
+    assert_eq!(Line::differs(&Ok(node)).unwrap().to_string(), "fill-diff half=media want=1 have=2 at=0 node= lost=0");
     assert!(Line::differs(&Ok(json!({ "result": "filled" }))).is_none());
 }
 

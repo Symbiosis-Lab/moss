@@ -1,0 +1,52 @@
+#c1 .moss-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  padding-inline: 4px;
+}
+@media (max-width: 360px) {
+  #c1 .moss-btn { font-size: 14px; }
+}
+
+.command.agent-prompt {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 12px;
+  padding: 0 12px;
+  gap: 0 6px;
+  background: transparent;
+  border: 1px solid #d1cdc4;
+  border-radius: 4px;
+}
+.agent-prompt:has(button:hover), .agent-prompt:focus-within { border-color: var(--text); }
+.agent-prompt code span { display: inline-block; max-width: 100%; }
+.agent-prompt.command code {
+  font: 14px/1.45 var(--body);
+  color: var(--text2);
+  padding-block: 9px;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.agent-prompt.command button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  position: relative;
+  margin-inline-end: -8px;
+  padding: 0 8px;
+  border: 0;
+  color: var(--text);
+  font: 500 13px/1 var(--body);
+}
+.agent-prompt button:active { background: var(--border); }
+.agent-prompt button span:last-child { position: absolute; visibility: hidden; }
+.agent-prompt button[data-copied] span:last-child { visibility: visible; }
+.agent-prompt button[data-copied] :is(svg, span:first-of-type) { visibility: hidden; }
+
+@media (max-width: 400px) {
+  .agent-prompt button svg { display: none; }
+  .command.agent-prompt { padding-inline: 8px; gap: 0 4px; }
+  .agent-prompt.command code { font-size: 13px; }
+  .agent-prompt.command button { padding-inline: 4px; margin-inline-end: -4px; gap: 4px; }
+}

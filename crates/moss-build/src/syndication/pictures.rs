@@ -36,6 +36,7 @@ pub(super) fn article_html(post: &BodiedArticle<'_>, site: &str, opts: &ShapeOpt
             if let Some(href) = el.get_attribute("href") { el.set_attribute("href", &absolute(&href, &page, site))?; }
             Ok(())
         }), lol_html::element!("img", |el| {
+            if super::shape::drop_dark_twin(el) { return Ok(()); }
             if let Some(src) = el.get_attribute("src") {
                 let alt = el.get_attribute("alt").unwrap_or_default();
                 if math_path(&src).is_some_and(|p| !available(opts, &p)) {

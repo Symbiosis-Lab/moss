@@ -113,7 +113,7 @@ fn the_waiting_list_adds_only_readers_ghost_still_emails() {
     ]}"#)]);
     drop(readers);
     let record = pending_members(&data, &site).unwrap().unwrap();
-    assert!(record.report().needs_sign_in);
+    assert!(record.needs_sign_in);
     assert_eq!(record.readers, 2);
     assert!(pending_emails(&data, &site, "stale-report").is_err());
     assert!(pending_emails(&data, &site, &record.id).is_err(), "an unsigned bundle cannot assert site-wide consent");
@@ -208,7 +208,7 @@ fn pending_record_refuses_tampering_and_does_not_touch_other_folders() {
     let readers = preserve_members(&data, &site).unwrap();
     let file = engine_keeps(&readers, &[("members.json", br#"{"members":[{}]}"#)]).join("members.json");
     drop(readers);
-    let report = pending_members(&data, &site).unwrap().unwrap().report();
+    let report = MemberReport::from(pending_members(&data, &site).unwrap().unwrap());
     assert!(pending_members(&data, &other).unwrap().is_none());
     assert!(remove_pending_members(&data, &other, &report.id).is_err());
     fs::remove_file(&file).unwrap();

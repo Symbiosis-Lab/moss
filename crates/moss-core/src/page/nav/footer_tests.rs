@@ -71,3 +71,32 @@ fn raw_html_does_not_change_where_sections_split() {
     let md = "## One\n\n<script>for(var i=0;i<3;i++){}</script>\n\n## Two\n\n<ul><li>a<li>b</ul>\n\n## Three\n";
     assert_eq!(sectioned_html(md).matches("<section>").count(), 3);
 }
+
+#[test]
+fn a_section_never_cuts_through_a_fenced_div() {
+    let out = sectioned_html("::: {center}\n## Site\n\nAbout.\n\n## More\n\n---\n:::\n\n---\n\nLinks\n");
+    assert_eq!(out.matches("<section>").count(), 1, "{out}");
+    let section = &out[out.find("<section>").unwrap()..out.find("</section>").unwrap()];
+    assert_eq!((section.matches("<div").count(), section.matches("</div>").count()), (1, 1), "{out}");
+    assert!(out[out.find("</section>").unwrap()..].contains("class=\"footer-bottom\""), "{out}");
+}
+
+#[test]
+fn an_unpaired_or_commented_div_changes_no_section() {
+    for raw in [
+        "<div class=\"x\">",
+        "</div>",
+        "<!-- <div> -->",
+        "<!-- <div> -->\n\n<div>\n\n</div>",
+    ] {
+        let out = sectioned_html(&format!("## One\n\n{raw}\n\n## Two\n\n## Three\n\n---\n\nLinks\n"));
+        assert_eq!(out.matches("<section>").count(), 3, "{raw}: {out}");
+        assert!(out.contains("class=\"footer-bottom\""), "{raw}: {out}");
+    }
+}
+
+#[test]
+fn a_commented_out_div_keeps_the_headings_between_as_columns() {
+    let out = sectioned_html("## One\n\n<!-- <div> -->\n\n## Two\n\n## Three\n\n<!-- </div> -->\n");
+    assert_eq!(out.matches("<section>").count(), 3, "{out}");
+}

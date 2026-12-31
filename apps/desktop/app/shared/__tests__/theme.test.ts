@@ -41,6 +41,18 @@ describe("shell theme", () => {
     expect(theme()).toBe("light");
   });
 
+  it("in a frame, an inherited change keeps the override", () => {
+    vi.stubGlobal("top", {});
+    try {
+      const mm = mockMatchMedia(false);
+      followTheme();
+      setThemeOverride("dark");
+      mm.fireChange(false);
+      expect(theme()).toBe("dark");
+      expect(localStorage.getItem("preview-theme")).toBe("dark");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("a write from another webview arrives as a storage event", () => {
     mockMatchMedia(false);
     followTheme();

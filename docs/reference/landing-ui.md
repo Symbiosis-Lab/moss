@@ -1,11 +1,10 @@
 # The moss interface in the site
 
-These files are real moss interface, not drawings of it. Reuse them before drawing a substitute interface. `app-editor.html` is built from `packages/moss-ui`, so never edit it by hand. `editor.html` and `shell.html` are captures of the desktop app from September 2026, and nothing in this repository builds them again.
+These files are real moss interface, not drawings of it. Reuse them before drawing a substitute interface. `app-editor.html` is built from `packages/moss-ui`, so never edit it by hand. `shell.html` is a capture of the desktop app from September 2026, and nothing in this repository builds it again.
 
 | File | What it is | Who uses it |
 |---|---|---|
-| `app-editor.html` | The editor of `packages/moss-ui`, the one the app and the browser show, on a folder in memory (`packages/moss-ui/src/demo/`). `?lang=` picks its language and project: `en` William Blake, `zh-hant` and `zh-hans` 朱耷. | The documentation demo (`demo/`) and the two fallback stills below |
-| `editor.html` | A hand-assembled editor panel built from the app's components, with a typing driver | The landing page |
+| `app-editor.html` | The editor of `packages/moss-ui`, the one the app and the browser show, on a folder in memory (`packages/moss-ui/src/demo/`). `?lang=` picks its language and project: `en` William Blake, `de` the same with its first page in German, `zh-hant` and `zh-hans` 朱耷. `?file=` opens another page of the project, with no comments on it, and `?measure=` narrows the text column in pixels. `window.__editor` types into it at a person's pace (`src/demo/typist.ts`). | The landing page, the documentation demo (`demo/`) and the two fallback stills below |
 | `shell.html` | The preview and publish shell | The landing page |
 | `mark.svg` | The moss mark the shell draws | `shell.html` only |
 | `demo/` | `<moss-editor-demo>` and `<moss-demo-marker>`: the one editor a documentation page shows, and the markers that hand it a scene | Documentation pages with a `#scene=` link; see [docs-demo.md](docs-demo.md) |
@@ -26,7 +25,10 @@ Then prove the pages a reader gets, against a real build:
 ```bash
 target/debug/moss-cli build site
 node scripts/check-docs-demo.mjs http://127.0.0.1:PORT/   # every scene plays, in both engines
-node scripts/check-docs-media.mjs                          # every image, video and demo on the Get Started pages
+node scripts/check-docs-window.mjs http://127.0.0.1:PORT/          # the window on How moss works (ARTICLE=editor: The editor)
+node scripts/check-docs-window-controls.mjs http://127.0.0.1:PORT/ # a reader using the window
+node scripts/check-docs-links.mjs http://127.0.0.1:PORT/           # the window on Links and embeds
+node scripts/check-docs-media.mjs                          # every image, video and demo in the docs' guide sections
 ```
 
 `check-docs-demo.mjs` needs the build served (`moss-cli build site --serve` prints the address); `check-docs-media.mjs` serves the build itself when given no address. Both load Playwright from `PLAYWRIGHT_MODULE` when it is not installed here.
@@ -35,7 +37,7 @@ When a refresh breaks a scene, the app renamed or moved something a scene clicks
 
 ## What these are not
 
-- `editor.html` and `app-editor.html` run against mock data. Neither is proof of filesystem, version-control, publishing or operating-system behavior.
+- `shell.html` and `app-editor.html` run against mock data. Neither is proof of filesystem, version-control, publishing or operating-system behavior.
 - Interface text in them is the app's own; the landing page supplies its Chinese content separately.
 - What the landing page adds to `shell.html` lives in `site/home/landing-shell.js`, which leans on the shell's `window.__shell` and on the app's publish receipt styles; `check-landing-desktop-pace` fails if either changes under it.
 - When the app and a capture disagree, the app is right: refresh it, or use text.

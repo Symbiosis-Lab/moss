@@ -9,42 +9,44 @@ builds_on: ["[[Markdown]]"]
 goes_on_to: ["[[Media and files]]"]
 ---
 
-Link to anything in your folder, or show it inside a page, by its name.
+Link to a page to send readers there. Embed it to show its contents where they’re reading.
 
 ## Link
 
-To link to a page, type `[[` and pick it from the list. The link follows the page when you move or rename it.
+Type `[[` and choose a page. The link follows it if you move or rename it.
+
+To make a new page, type `[[` and its name, then choose **Create page**. Hold **⌘** on Mac or **Ctrl** on Windows and Linux and click the link to write on that page. [▶](#scene=follow-page)
+
+![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
 
 - `[[Folders and pages|your own words]]` shows your words instead of the page's name.
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
 - `[[Analytics#^skipped]]` goes to one paragraph you named.
 
-If pages share a name, moss uses the nearest one. To choose another, include enough trailing folders to identify one page across the site, as in `[[Library/Hours]]`. If a page has moved out of the folder you wrote, moss still finds the nearest page with that name, and tells you its path. To use the Hours page in this folder, write `[[./Hours]]`. Use `[[../Hours]]` for the folder above or `[[/Hours]]` for the site root. The same paths work in embeds such as `![[./Hours]]`.
+If two pages share a name, write the folder too, as in `[[Library/Hours]]`. For the page in the same folder, write `[[./Hours]]`. Embeds take the same paths.
 
 To link to another site, select some words and paste the address over them.
 
 ### Name a paragraph or a list
 
-To link to a paragraph that has no heading, or to show it on another page, give it a name. At its end, type a space, `^` and a name of plain letters, digits and hyphens. Readers don't see the name. The page's address with `#` and the name goes straight to it: `/#about` takes a menu link to that paragraph on your front page.
+Give a paragraph a name to link to it or show it on another page. End it with a space and a name like `^about`. Use letters, digits and hyphens. Readers won’t see the name. A link to `/#about` opens that paragraph on your home page.
 
 - `- Tuesday 9–5 ^tuesday` names one item of a list.
 - `^hours` on a line of its own, right after a list, a quote, a callout or a table, names all of it.
-
-Don't give a paragraph the same name as a heading on its page.
 
 ## Show a picture or file
 
 On an empty line, press **+** in the margin and choose **Picture or file**: a picture, video or sound ([[Media and files]]). Drag in a PDF, or a spreadsheet saved as CSV or TSV, which becomes a table. To type it yourself: <code class="whole">!&#91;&#91;harbour.jpg]]</code>.
 
-For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's address, on a line of its own.
+To embed YouTube, Vimeo or CodePen, type `![](address)` on its own line. Replace `address` with the link.
 
 ## Show the same text on several pages
 
-Keep a passage, such as your opening hours, in one place and show it wherever it's needed. [[Transclusion]] shows how to reuse a whole page, one section or one paragraph.
+Use [[Transclusion]] to show the same passage, such as opening hours, on several pages.
 
 ### Text with no page of its own
 
-See [[Transclusion#Use a source without a page|how to keep a source that only appears in other pages]].
+[[Transclusion#Use a source without a page|Embed a source without publishing it separately]].
 
 ## List a folder's pages
 

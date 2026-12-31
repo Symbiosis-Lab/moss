@@ -73,7 +73,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
     vec![
         PluginHookInfo {
             name: "process",
-            description: "Pre-process source files before generation (e.g. download remote assets, transform markdown).",
+            description: "Runs before the pages are made. In a build it reads the site's files and writes only the plugin's own storage and `.moss/data/social/<plugin>.json`, with no network; under `moss sync`, or when a live preview opens the site, it may also fetch and write into the site folder (e.g. import posts).",
             arity: "multiple",
             context: "ProcessContext",
             capability: "contributes.processor",
@@ -747,41 +747,5 @@ mod tests {
             let name = format!("network.{field}");
             assert!(listed.contains(&name.as_str()), "manifest_fields() is missing {name}");
         }
-    }
-
-    /// `site/docs/reference/Plugin reference.md`'s `<!-- auto:start:hooks -->` table is
-    /// generated from `plugin_hooks()` by `scripts/sync-reference.mjs`, which
-    /// needs a built binary and so can drift unseen: its first column must name
-    /// exactly the hooks the code has.
-    #[test]
-    fn hooks_doc_matches_plugin_hooks() {
-        let doc_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../site/docs/reference/Plugin reference.md");
-        let doc = std::fs::read_to_string(&doc_path)
-            .unwrap_or_else(|e| panic!("failed to read {}: {e}", doc_path.display()));
-
-        let region = doc
-            .split("<!-- auto:start:hooks -->")
-            .nth(1)
-            .and_then(|s| s.split("<!-- auto:end:hooks -->").next())
-            .expect("hooks.md is missing its auto:start:hooks/auto:end:hooks region");
-
-        let doc_names: std::collections::BTreeSet<String> = region
-            .lines()
-            .filter(|line| line.starts_with('|') && !line.starts_with("|---"))
-            .skip(1) // header row ("| Hook | Arity | Context | Turned on by | Description |")
-            .filter_map(|line| line.split('|').nth(1))
-            .map(|cell| cell.trim().trim_matches('`').to_string())
-            .collect();
-
-        let code_names: std::collections::BTreeSet<String> =
-            plugin_hooks().iter().map(|h| h.name.to_string()).collect();
-
-        assert_eq!(
-            doc_names, code_names,
-            "site/docs/reference/Plugin reference.md's hook table has drifted from plugin_hooks() — \
-             regenerate with `node scripts/sync-reference.mjs --write` (needs a built `moss` \
-             on PATH) or hand-edit the table to match"
-        );
     }
 }

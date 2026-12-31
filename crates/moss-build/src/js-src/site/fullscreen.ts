@@ -93,6 +93,8 @@ const LIGHTBOX = `<button class="lightbox-close" aria-label="Close">&times;</but
     const link = img.closest<HTMLAnchorElement>(COLLAGE_LINK);
     const page = link && matchMedia("(hover: none)").matches ? link : null;
     if (img.closest(page ? ".moss-hero, .no-viewer" : SKIPPED)) return null;
+    // The hidden picture of a light/dark pair is not a second picture to open.
+    if (img.hasAttribute("data-hero-variant") && getComputedStyle(img).display === "none") return null;
     const para = img.closest("p");
     if (para && !img.closest("figure") && (para.textContent || "").trim() !== "") return null;
     const caption = img.closest("figure")?.querySelector("figcaption");
