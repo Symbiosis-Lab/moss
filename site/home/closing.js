@@ -97,21 +97,6 @@
       button.addEventListener('click', () => copy(button));
     });
 
-    // The host's bot check takes seconds, so it starts when the reader enters the field: a pass here lets
-    // the next send through. Unfinished or failed, it says nothing and the send asks as it always does.
-    const checkEarly = ({ target }) => {
-      const form = target?.closest('.signup');
-      if (!form || target.type !== 'email') return;
-      document.removeEventListener('focusin', checkEarly);
-      const frame = document.createElement('iframe');
-      frame.src = new URL('/captcha/watch/?quiet=1', form.action).href;
-      frame.tabIndex = -1;
-      frame.setAttribute('aria-hidden', 'true');
-      frame.style.cssText = 'position:fixed;inset:0 auto auto 0;width:340px;height:240px;border:0;visibility:hidden;pointer-events:none';
-      document.body.append(frame);
-    };
-    document.addEventListener('focusin', checkEarly);
-    checkEarly({ target: document.activeElement });   // entered before this file arrived
     // The visit counter counts a click on [data-track]; on success the button
     // only resets the form, so that click is not a sign-up.
     document.querySelectorAll('.signup button[type="submit"]').forEach((button) => {
