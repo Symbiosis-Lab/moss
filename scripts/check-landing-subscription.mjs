@@ -423,21 +423,22 @@ try {
           if (mock.calls.length !== 1 || mock.checks.length !== 0 || mock.early.length !== 1) fail(`${engine.name()}: early check: ${mock.calls.length} posts, ${mock.checks.length} checks at the press, ${mock.early.length} early`);
           await page.close();
         }
-        // Pressed while that check still runs: the press waits for it and starts none.
+        // Pressed while that check still runs: the press starts its own, silent here, and the early pass still ends the wait.
         {
           const { page, mock } = await openForm(browser, '');
           mock.strict = true;
           let release;
           mock.heldEarly = new Promise((r) => { release = r; });
+          mock.verdict = 'nothing yet';
           await page.evaluate((s) => document.querySelector(s).dispatchEvent(new FocusEvent('focusin', { bubbles: true })), place.email);
           await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
-          await waitState(page, 'loading');
+          for (let waited = 0; !mock.checks.length && waited < 10000; waited += 50) await page.waitForTimeout(50);
           release();
           await waitState(page, 'success');
-          if (mock.calls.length !== 2 || mock.checks.length || mock.early.length !== 1 || mock.reports.length) fail(`${engine.name()}: pressed during the early check: ${mock.calls.length} posts, ${mock.checks.length} checks of its own, ${mock.early.length} early, ${mock.reports.length} reports`);
+          if (mock.calls.length !== 2 || mock.checks.length !== 1 || mock.early.length !== 1 || mock.reports.length) fail(`${engine.name()}: pressed during the early check: ${mock.calls.length} posts, ${mock.checks.length} checks of its own, ${mock.early.length} early, ${mock.reports.length} reports`);
           await page.close();
         }
-        console.log(engine.name(), place.name, 'the bot check begins at the field, once a page, its pass saves the press its own, and a press during it waits for it: PASS');
+        console.log(engine.name(), place.name, 'the bot check begins at the field, once a page, its pass saves the press its own, and also ends the wait of a press during it: PASS');
 
         // motion on: the spinner turns, and the circle draws its check
         const { page, mock } = await openForm(browser, '', { reducedMotion: 'no-preference' });
