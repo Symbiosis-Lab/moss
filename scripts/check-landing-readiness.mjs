@@ -15,6 +15,21 @@ for (const engine of [chromium, webkit]) {
     }
     await page.goto(url);
     await page.waitForFunction(() => window.__state?.().ready);
+    await page.evaluate(() => {
+      const watch = window.__picture = { missing: 0, list: 0, card: 0, over: 0 };
+      const look = () => {
+        const doc = document.getElementById('ed')?.contentDocument, box = (sel) => doc?.querySelector(sel)?.getBoundingClientRect();
+        if (doc?.querySelector('[data-tile="missing"]')) watch.missing++;
+        const list = box('.cm-tooltip-autocomplete > ul'), card = box('.cm-completionInfo');
+        if (list?.width) watch.list++;
+        if (list?.width && card?.width && card.top > -1000) {
+          watch.card++;
+          if (card.left < list.right - 1 && card.right > list.left + 1 && card.top < list.bottom - 1 && card.bottom > list.top + 1) watch.over++;
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
     // The app's editor hides its path while someone types. In this picture the path stays.
     const editor = () => page.evaluate(() => {
       const { contentDocument: doc, contentWindow: win } = document.getElementById('ed');
@@ -25,6 +40,14 @@ for (const engine of [chromium, webkit]) {
     if (!typing.typing || !typing.faded || typing.path !== '1') throw Error(`${engine.name()}: the editor's path went while the page typed: ${JSON.stringify(typing)}`);
     await page.waitForFunction(() => !document.getElementById('ed').contentDocument.documentElement.classList.contains('landing-playback'), null, { timeout: 60000 });
     const resting = await editor();
+    // The thumbnail is drawn a moment after the name is in; the page then rests for 2.6 s.
+    await page.waitForFunction(() => document.getElementById('ed').contentDocument.querySelector('.cm-tile[data-tile="picture"][data-tile-img]'), null, { timeout: 2000 }).catch(() => {});
+    const picture = await page.evaluate(() => {
+      const { contentDocument: doc, contentWindow: win } = document.getElementById('ed');
+      return { ...window.__picture, text: win.__editor.text.trimEnd().split('\n').at(-1), tile: doc.querySelector('.cm-tile[data-tile="picture"]')?.hasAttribute('data-tile-img') ?? false };
+    });
+    if (picture.text !== '![[Newton.jpg]]' || !picture.tile || !picture.list || !picture.card || picture.missing || picture.over) throw Error(`${engine.name()}: the picture under the verse was not added as a reader would add it: ${JSON.stringify(picture)}`);
+    console.log(`${engine.name()}: a picture is picked from the list and shows in the margin, and no name is called missing on the way`);
     if (resting.path !== '1') throw Error(`${engine.name()}: the editor's path was gone after the page had typed: ${JSON.stringify(resting)}`);
     console.log(`${engine.name()}: the editor keeps its path while the page types and after`);
     await page.evaluate(() => scrollTo(0, __restY(2)));

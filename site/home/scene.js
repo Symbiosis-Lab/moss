@@ -9,7 +9,10 @@ const TYPED = landingDE ? germanVerse : window.__LANG === 'zh'
   ? '生在曹洞臨濟有，穿過臨濟曹洞有。\n洞曹臨濟兩俱非，羸羸然若喪家之狗。\n還識得此人麼？\n羅漢道底。'
   : `I must Create a System, or be enslav'd by another Man's.${'  '}
 I will not Reason & Compare: my business is to Create.`;
-const FINAL = SEED + TYPED;
+// The picture the writer adds under the verse: what is typed of its name, and the file it finds.
+const PICTURE = window.__LANG !== 'zh' ? { query: 'New', file: 'Newton.jpg' }
+  : window.__LANDING_LOCALE.toLowerCase() === 'zh-hans' ? { query: '个', file: '个山小像.jpg' } : { query: '個', file: '個山小像.jpg' };
+const FINAL = `${SEED}${TYPED}\n\n![[${PICTURE.file}]]`;
 const BASE_TEX_W = GEOM.cellW + 2 * GEOM.pad, BASE_TEX_H = GEOM.cellH + 2 * GEOM.pad;
 const MAX_PRINT_EDGE = 2048;
 let printRect = { x: -GEOM.pad, y: -GEOM.pad, w: BASE_TEX_W, h: BASE_TEX_H };
@@ -2555,6 +2558,7 @@ async function cueRing() {
   }
 })();
 async function writeLoop(afterWash) {
+  if (reduce) { ed.setDoc(FINAL); return; }
   const g = gen;
   if (afterWash) await new Promise((r) => setTimeout(r, 1800));   // the poem the wash returned stays to be read
   while (gen === g) {
@@ -2569,9 +2573,10 @@ async function writeLoop(afterWash) {
     }
     await new Promise((r) => setTimeout(r, 700));
     if (gen !== g) break;
-    const done = await ed.type(TYPED, { seed: 11, median: window.__LANG === 'zh' ? 95 : 18, slipAt: 47 });
+    const done = await ed.type(TYPED, { seed: 11, median: window.__LANG === 'zh' ? 95 : 18, slipAt: 47, pauses: 0.3 });
+    const placed = done && await ed.type('\n\n', { seed: 11, median: 60, pauses: 0.5 }) && await ed.embed(PICTURE.query, { seed: 11, median: 110 });
     editorPlayback(false);
-    if (!done) break;
+    if (!placed) break;
     await new Promise((r) => setTimeout(r, 2600));   // the poet reads it back
   }
 }
