@@ -19,7 +19,7 @@ In moss
 
 Bilder kannst du auch aus der Zwischenablage einfügen. Ziehe PDFs, 3D-Modelle, Notebooks und Webseiten in den Editor.
 
-- **Bilder** veröffentlicht moss in einem platzsparenden Format. Die Originale bleiben erhalten. Bilder mit Unterschrift oder Beschreibung lassen sich im Vollbild öffnen.
+- **Bilder** veröffentlicht moss in einem platzsparenden Format. Die Originale bleiben erhalten. Bilder mit Unterschrift oder Beschreibung lassen sich im Vollbild öffnen. Auch HEIC-Fotos vom iPhone funktionieren; moss wandelt sie auf einem Mac um.
 - **Videos** veröffentlicht moss in mehreren Größen für schnelle und langsame Verbindungen. Wähle **Download FFmpeg**, wenn moss es anbietet. Ohne FFmpeg erscheint das Video nur in Originalgröße. Für YouTube und Vimeo siehe [[Links und Einbettungen]].
 - **Audiodateien, PDFs und 3D-Modelle** lassen sich direkt abspielen oder ansehen.
 - **Jupyter-Notebooks** laufen im Browser des Lesers.

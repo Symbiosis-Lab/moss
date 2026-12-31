@@ -432,13 +432,39 @@ pub(crate) fn email_preview(folder_path: &str, article: &ParsedArticle) -> Strin
     article.description.clone().unwrap_or_else(|| crate::build::page::meta::extract_description(&article.body, site_math(folder_path)))
 }
 
+/// The article in its file, as everyone may read it. A letter goes to free
+/// readers too, so it never starts from the text below the members line.
+pub(crate) fn public_article(folder_path: &str, article_path: &str, content: &str) -> ParsedArticle {
+    parse_article_for_email(&crate::build::scan::public_page(std::path::Path::new(folder_path), article_path, content).source)
+}
+
+/// Whether a letter has text that only members may read in the article's file:
+/// one of its lines, or the default preview. A reworded line is not found.
+pub(crate) fn holds_members_text(folder_path: &str, article_path: &str, content: &str, letter: &crate::email::drafts::Draft) -> bool {
+    use moss_core::frontmatter::members::MARKER;
+    let page = crate::build::scan::public_page(std::path::Path::new(folder_path), article_path, content);
+    if !page.access.is_restricted() { return false; }
+    // The site's record of an article has its comments and suggested edits resolved.
+    let resolved = |text: &str| moss_core::resolve::source::prepare_markdown_source(&text.replace(MARKER, "\n"), 0).0;
+    let article = |source: &str| {
+        let article = parse_article_for_email(source);
+        ParsedArticle { body: resolved(&article.body), ..article }
+    };
+    let (whole, public, letter_body) = (article(content), article(&page.source), resolved(&letter.body));
+    let preview = email_preview(folder_path, &whole);
+    if !preview.is_empty() && letter.preview == preview && preview != email_preview(folder_path, &public) { return true; }
+    let lines = |text| str::lines(text).map(str::trim).filter(|line| line.contains(char::is_alphanumeric)).collect::<std::collections::HashSet<_>>();
+    let (public, letter) = (lines(&public.body), lines(&letter_body));
+    lines(&whole.body).difference(&public).any(|line| letter.contains(line))
+}
+
 /// Parse an article file, extracting the title and optional description from
 /// frontmatter and the markdown body.
 ///
 /// Fields come from `moss_core::frontmatter::frontmatter_map`, which reads both
 /// dialects off the one span; the body is [`strip_frontmatter`]'s, so the two
 /// halves cannot disagree about where the block ended.
-pub(crate) fn parse_article_for_email(content: &str) -> ParsedArticle {
+fn parse_article_for_email(content: &str) -> ParsedArticle {
     let Some(body) = strip_frontmatter(content) else {
         return ParsedArticle {
             title: String::new(),
@@ -548,11 +574,6 @@ fn article_email_defaults_from_source(
     )
     .map_err(|e| format!("Failed to read article source {}: {}", abs.display(), e))?;
 
-    let parsed = parse_article_for_email(&content);
-    let draft = says_draft(&content);
-    let preview = email_preview(folder_path, &parsed);
-    let title = parsed.title;
-
     // `article_path` is the project-relative source path — the stable identity
     // keyed on by the email send-record, the draft store, and scope derivation.
     // Normalize to forward slashes so the identity is platform-stable (the
@@ -568,6 +589,11 @@ fn article_email_defaults_from_source(
                 folder.display()
             )
         })?);
+
+    let parsed = public_article(folder_path, &article_path, &content);
+    let draft = says_draft(&content);
+    let preview = email_preview(folder_path, &parsed);
+    let title = parsed.title;
 
     // Derive the From-address local-part from the site id. Fall back to
     // "newsletter" when no deployment exists yet (site_id_for_folder errors

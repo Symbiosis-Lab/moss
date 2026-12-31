@@ -23,6 +23,8 @@ Wähle auf dem Mac **moss › Send Logs…** und gib die LOG-Nummer in deiner Me
 - [Einen Cloud-Speicher zum Testen](https://www.symbiosis-lab.org/services/help/)
 - [Eine Idee für moss](https://github.com/Symbiosis-Lab/moss/issues/new/choose)
 
+moss ist Open Source unter der MIT-Lizenz; [der Code liegt auf GitHub](https://github.com/Symbiosis-Lab/moss).
+
 ## Ohne GitHub
 
 [Schreib uns direkt](https://www.symbiosis-lab.org/services/help/).

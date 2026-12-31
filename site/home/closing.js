@@ -1,10 +1,4 @@
 (() => {
-  // The subscriber's newsletter is the language they signed up in: the root
-  // (English) is scope '', each language folder is its own scope.
-  const subscriptionScope = () => {
-    const locale = document.documentElement.lang;
-    return locale === 'zh-hans' || locale === 'zh-hant' ? locale : '';
-  };
   const ready = (fn) => document.readyState === 'loading'
     ? document.addEventListener('DOMContentLoaded', fn, { once: true })
     : fn();
@@ -103,25 +97,6 @@
       button.addEventListener('click', () => copy(button));
     });
 
-    // The sign-up itself is moss's subscribe form (home/subscribe.js); the
-    // landing only says which newsletter the reader joins.
-    document.querySelectorAll('.signup input[name="scope"]').forEach((scope) => { scope.value = subscriptionScope(); });
-    // subscribe.js exports nothing: its global is declared (and so present) once the script has run.
-    if ('mossSubscribe' in window) document.documentElement.dataset.signupWired = 'true';
-    // The host's bot check takes seconds, so it starts when the reader enters the field: a pass here lets
-    // the next send through. Unfinished or failed, it says nothing and the send asks as it always does.
-    const checkEarly = ({ target }) => {
-      const form = target.closest('.signup');
-      if (!form || target.type !== 'email') return;
-      document.removeEventListener('focusin', checkEarly);
-      const frame = document.createElement('iframe');
-      frame.src = new URL('/captcha/watch/?quiet=1', form.action).href;
-      frame.tabIndex = -1;
-      frame.setAttribute('aria-hidden', 'true');
-      frame.style.cssText = 'position:fixed;inset:0 auto auto 0;width:340px;height:240px;border:0;visibility:hidden;pointer-events:none';
-      document.body.append(frame);
-    };
-    document.addEventListener('focusin', checkEarly);
     // The visit counter counts a click on [data-track]; on success the button
     // only resets the form, so that click is not a sign-up.
     document.querySelectorAll('.signup button[type="submit"]').forEach((button) => {

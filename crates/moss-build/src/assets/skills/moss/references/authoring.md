@@ -679,6 +679,8 @@ moss warns and you lose enhancement (LQIP, WebP encode, thumbnails, dimensions) 
 
 A picture is published under its own name and as a `.webp` of the same name; a video as an `.mp4`, a `.hls/` folder and `.thumb.jpg` and `.poster.jpg` stills. So two pictures, or two videos, whose names differ only in the extension (`photo.jpg` and `photo.png`, `clip.mov` and `clip.mp4`) stop the build, which names both: rename one.
 
+A `.heic` or `.heif` photo (an iPhone's) is a picture like any other. A Mac makes its `.webp` copies; a computer that cannot read HEIC uses the copies kept in the folder, so build once on a Mac first. The smaller video sizes need FFmpeg (the app offers to download it; on Linux, install it with the package manager); without it a video is published at full size.
+
 A picture that is only decoration, with nothing a reader needs to be told (a texture, a band of ornament, a faded page behind a heading), belongs in the theme, not in a page: put the file in `.moss/theme/` and paint it with CSS (`background` or `mask` on a moss selector or pseudo-element). An image embedded in a page is content, so it needs alt text. An image without it builds with a note in the build log (`Accessibility: image … has no alt text`), which `--strict` does not fail on, so check the log yourself. A picture inside a link that has its own words, `[![](icon.svg) Opening hours](hours/)`, is named by them and gets no note; a picture that is a link's only content does. Giving decoration made-up alt text to quiet that report makes screen readers announce it.
 
 #### A looping background video
@@ -830,6 +832,8 @@ The home page's title is the site's name; moss adds it as a hidden heading for s
 To title the home page "Name - tagline" in the browser tab and in link previews, as WordPress's Tagline does, give the home page `tagline: A line about the site`. It follows the site name in the home page's `<title>`, `og:title` and `twitter:title` only; every other page's title, the nav, the feed and the structured data keep the plain site name, and the tagline is not drawn on the page (use `subtitle:` for a visible second line).
 
 A page's title is its visible heading, including a page in the navigation, whose nav label may differ from its title. A home page, and any page whose opening `:::hero` stands in for its masthead, gets its title as a visually hidden `<h1>` instead, so screen readers have a heading, unless the body already supplies one: a `# Heading` in the body, or in a `:::hero` block. A hero of only an image and a link does not supply one. To show a visible title on an article, write the title as a `# Heading` that opens the body: when its text equals the page's title, moss keeps it as written and adds no second copy above it. On an article outside the navigation, a different `# Heading` sits below the injected title. On a page in the navigation, any body `# Heading` (not only an opening one) replaces the injected title, so the title written in frontmatter no longer shows; the build prints a note naming the page. To keep the title as the page's heading there, open the body with it and make the others `##`.
+
+Equations are LaTeX: `$…$` inside a sentence, `$$…$$` on their own lines. Write `\$` for a dollar sign that must stay one, since two in a paragraph can make a formula of the text between them.
 
 A file named by a date stamp is a dated post. The stamp is `YYYY-MM-DD`, optionally followed by a time (` 1432`, ` 14.32`, ` 14-32` or `T1432`), or the compact `YYYYMMDDHHMM` that Obsidian's Unique note creator writes, and it must start the name. With no `date:` and no `start:` in the page, the stamp is its date, and a time is the local time of day, so several posts of one day list in order. Four digits after the date that make a time (HHMM) are read as one, so `2026-11-06 2024 Review.md` is 20:24 with the title "Review"; write `2026-11-06 - 2024 Review` for a title that starts with a year. A page whose name is nothing but the stamp (`2026-11-06.md`) and which has no `date:` or `start:` of its own is an untitled post, the shape of a short note or microblog entry: the page has no heading, and its title in the browser tab, the feed, listings and share cards is the opening words of its body, about 20 characters of Chinese, Japanese or Korean or 8 words of other text, cut with an ellipsis. Words after the stamp (`2026-11-06 Autumn hotpot.md`) are the title, with the stamp removed and still the date. `title:` and `date:` in the page win over the name, and the page's address is still made from the whole file name.
 
@@ -1234,7 +1238,7 @@ After a subscribe the form keeps its "Check your email." message until the reade
 
 ### Copies on other sites
 
-`syndicate:` names the networks a page's copies go to, by the ids of channels the site has set up (a channel plugin installed with `moss plugin install`, its settings under `[channels.<id>]` in `.moss/config.toml`, its keys stored with `moss plugin secret set`). It is usually written once, on a folder's home page, so every post in the folder is copied to the same networks:
+`syndicate:` names the networks a page's copies go to, by the ids of channels the site has set up (a channel plugin installed with `moss plugin install`, its settings under `[channels.<id>]` in `.moss/config.toml`, its keys stored with `moss plugin secret set`). It is usually written once, on a folder's home page, so every post in the folder is copied to the same networks (while a channel is in preview, installing its plugin needs **Preview features** on; see the plugins guide):
 
 ```yaml
 ---
@@ -1280,7 +1284,7 @@ A field's name is its label in lowercase with words joined by `_`, letters of ev
 
 #### Where entries go
 
-On a site published to mosspub.com the form needs no setting: entries go to the host, and `moss data pull` (and every publish) brings them into the folder: every entry is kept whole in `.moss/data/forms/entries.jsonl`, and each new one also arrives as a page (below). Elsewhere, the form posts to `<endpoint>/<form name>`, where the endpoint is set in `.moss/config.toml`, and an endpoint set on a mosspub.com site wins over the host's:
+On a site published to mosspub.com the form needs no setting: entries go to the host, and `moss data pull` (and every publish) brings them into the folder: every entry is kept whole in `.moss/data/forms/entries.jsonl`, and a person reads them in Settings › Forms. With `publish_fields` set, each new one also arrives as a page (below). Elsewhere, the form posts to `<endpoint>/<form name>`, where the endpoint is set in `.moss/config.toml`, and an endpoint set on a mosspub.com site wins over the host's:
 
 ```toml
 [services.forms]
@@ -1350,7 +1354,7 @@ The hours, `timezone`, `start_every`, `notice_hours`, `horizon_days` and `enable
 
 ### Newsletter service
 
-A site on mosspub.com whose subscribers should also reach a mailing-list service names it under the email channel. Each new subscriber, with their answers to the subscribe form's questions, is sent on to that service, and an unsubscribe there reaches the site too:
+A site on mosspub.com whose subscribers should also reach a mailing-list service names it under the email channel. Each new subscriber, with their answers to the subscribe form's questions, is sent on to that service, and an unsubscribe there reaches the site too (SendGrid support is in preview):
 
 ```toml
 [channels.email]
@@ -1818,6 +1822,8 @@ Split a long archive by folder instead — by year, by series, by section. Give 
 `date:` takes `YYYY-MM-DD`, `YYYY-MM`, or a bare year, so a work whose day or month is unknown can still sort and show what is known. A date shows in the page's language: English abbreviates the month ("Nov 13, 2026", "Feb 2026"), German and Chinese write it whole ("13. November 2026", "2026年2月"), and a bare year shows as the year. Quote a bare year — `date: "1695"` — because YAML reads an unquoted `1695` as an integer and the build rejects it. On a vertical CJK page every date, on the article and on its cards, renders in Chinese numerals (一六九五年·三月).
 
 A card or listing row shows a full date to the month ("Nov 2026"). `date_style = "written-day"` under `[site]` keeps the day there too, as the page's own date line writes it ("Nov 13, 2026"); a month or a year date shows as written either way. Use it rather than a theme script that rewrites card dates, which a reader without script never sees.
+
+Turn vertical typesetting on with `typesetting: vertical` in a page's frontmatter, or `typesetting = "vertical"` under `[site]` for the whole site.
 
 Under `typesetting = "vertical"` the column is a page, not a scroll: its height is capped at 38em or the viewport minus margins, body type scales with viewport *height* (the `--moss-vertical-font-size` token, override it in `.moss/theme/style.css` if a site wants larger or smaller type), and the free space above it is 38.2% of the total, the golden-section head margin of a printed page. Do not centre or re-margin the column in a theme: a `margin` or `align-items` rule on `body` under vertical mode fights the default and reads as a bug on the next moss release. Added 2026-09-11 after a tall-screen round on a vertical site where the placement was nearly patched site-side.
 

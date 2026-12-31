@@ -25,10 +25,8 @@ To accept entries only from invited readers, [[Members-only pages#A form for inv
 
 ## Read the answers
 
-**moss hosting** emails you each entry. Publish to download new entries to your private `Inbox`.[^tab] Moving an entry onto your site makes it public. Suspected spam goes to `On hold`. Entries in `Rejected` stay private.
+**moss hosting** emails you each entry. Publish to download new entries to your folder, and read them in Settings › **Forms**. To also get a page for each one in your private `Inbox`, [[Configuration#Forms|list the answers it may show]]. Moving such a page onto your site makes it public. Pages for suspected spam go to `On hold`, and pages you move to `Rejected` stay private.
 
 **Other hosts** need a [[Configuration#Forms|form endpoint]]. Until you set one, the form appears only in preview.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]
-
-[^tab]: Settings › **Forms** controls questions in the subscribe box.

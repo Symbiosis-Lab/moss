@@ -50,6 +50,8 @@ Aktiviere [[Plugins#Vorschaufunktionen|Preview features]], um Kanäle in der Vor
 
 Öffne den Beitrag in der Vorschau und klicke auf das Symbol des Kanals. Ein Punkt bedeutet, dass der Beitrag beim nächsten Klick auf **Publish** gesendet wird. Ein Häkchen zeigt an, dass der Beitrag aktuell ist.
 
+moss sendet, was das Netzwerk annimmt: einen kurzen Beitrag, einen Thread, den ganzen Artikel oder nur Titel, Beschreibung und Link. Kopien verlinken zurück auf deine Seite, und Änderungen werden übernommen, wo das Netzwerk es erlaubt.
+
 ## Ältere Beiträge
 
 Öffne einen älteren Beitrag und wähle das Netzwerk, um ihn dort zu teilen. Bei jeder Veröffentlichung sendet moss bis zu zehn neue Beiträge pro Netzwerk.

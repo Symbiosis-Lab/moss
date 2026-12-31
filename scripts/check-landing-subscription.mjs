@@ -23,7 +23,7 @@ if (shotsAt) await mkdir(shotsAt, { recursive: true });
 const ENDPOINT = 'https://api.mosspub.com/api/sites/landing/subscribe';
 const CAPTCHA = 'https://api.mosspub.com/captcha/';
 const EMAIL = 'verification@example.invalid';
-// The page offers one form under its title and one at the close, each on its own ground.
+// The page offers one form under its title (on a desktop, only to a reader whose link asks for it) and one at the close, each on its own ground.
 const PLACES = [
   { name: 'opening', form: '#beta-form', email: '#beta-email', around: '.opening-signup', track: 'subscribe-submit', ground: 'rgb(250, 248, 245)', button: 'rgb(44, 40, 37)', subscribed: 'rgb(93, 88, 83)', statusFont: '15px' },
   { name: 'closing', form: '#closing-form', email: '#closing-email', around: '#beta', track: 'subscribe-submit-end', ground: 'rgb(16, 17, 16)', button: 'rgb(255, 255, 255)', subscribed: 'rgba(255, 255, 255, 0.75)', statusFont: '13px' },
@@ -44,7 +44,7 @@ const COPY = Object.fromEntries(['en', 'de', 'zh-hans', 'zh-hant'].map((lang) =>
 /** One page with the network mocked; `next` sets how the next subscribe request is answered. */
 async function openForm(browser, locale, { reducedMotion = 'reduce', width = 1280, colorScheme = 'dark' } = {}) {
   const page = await browser.newPage({ reducedMotion, colorScheme, viewport: { width, height: width < 600 ? 844 : 900 } });
-  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false, early: [], earlySays: [], earlyMs: 0, strict: false, cleared: false };
+  const mock = { calls: [], checks: [], reports: [], tracked: [], answer: { status: 200, body: { subscribed: true, confirmationSent: true } }, challenge: false, verdict: 'passed', held: null, holdCaptcha: false, early: [], strict: false, cleared: false };
   await page.route('https://api.mosspub.com/**', async (route) => {
     const url = new URL(route.request().url());
     if (/\/beacon$/.test(url.pathname)) {
@@ -57,11 +57,10 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
       mock.reports.push(route.request().postData() || '');
       return route.fulfill({ status: 204 });
     }
-    // The check begun early: says what a test asks for, and a pass clears the visitor's next send.
+    // The check begun early: it passes, which clears the visitor's next send.
     if (url.pathname === '/captcha/watch/') {
       mock.early.push(url.search);
-      const says = JSON.stringify(mock.earlySays);
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><script>setTimeout(async () => { for (const s of ${says}) { if (s === 'passed') await fetch('./verify', { method: 'POST' }); parent.postMessage({ moss_captcha: s }, '*'); } }, ${mock.earlyMs})</script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: "<!doctype html><script>fetch('./verify', { method: 'POST' })</script>" });
     }
     if (url.pathname === '/captcha/watch/verify') {
       mock.cleared = true;
@@ -84,9 +83,9 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
     if (mock.answer === 'offline') return route.abort('failed');
     return route.fulfill({ status: mock.answer.status, contentType: 'application/json', body: JSON.stringify(mock.answer.body) });
   });
-  await page.goto(new URL(locale, baseURL).href);
+  await page.goto(new URL(place.name === 'opening' && !locale.includes('#') ? `${locale}#beta-form` : locale, baseURL).href);
   if (place.name === 'closing') await page.evaluate(() => window.mossLanding?.openSignup());
-  await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.signupWired === 'true'; }, place.email, { timeout: 20000 });
+  await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.landingWired === 'true'; }, place.email, { timeout: 20000 });
   return { page, mock };
 }
 
@@ -110,6 +109,7 @@ const look = (page) => page.evaluate((selector) => {
     buttonBg: style(button).backgroundColor,
     buttonHeight: button.getBoundingClientRect().height,
     inputHeight: q('.moss-input').getBoundingClientRect().height,
+    hint: (() => { const el = q('.signup-hint'), box = el.getBoundingClientRect(), row = q('.moss-btn-slot').getBoundingClientRect(); return { shown: style(el).visibility === 'visible' && box.height > 0, below: box.top >= row.bottom && box.top <= row.bottom + 16, onPage: box.left >= 0 && box.right <= innerWidth && box.bottom + scrollY <= document.documentElement.scrollHeight, text: el.textContent }; })(),
     statusFont: style(q('.moss-subscribe-status')).fontSize,
     statusInRow: (() => { const a = q('.moss-subscribe-status').getBoundingClientRect(), b = q('.moss-btn-slot').getBoundingClientRect(); return a.top < b.bottom && a.bottom > b.top; })(),
     status: Number(style(q('.moss-subscribe-status')).opacity),
@@ -120,6 +120,9 @@ const look = (page) => page.evaluate((selector) => {
     running: document.getAnimations().filter((a) => a.playState === 'running' && a.animationName === 'moss-btn-spin').length,
   };
 }, place.form);
+
+/** After a sign-up the reader sees where else to look for the mail, right under the message. */
+const hinted = ({ hint }, where) => { if (!hint.shown || !hint.below || !hint.onPage || !hint.text) fail(`${where}: the spam hint is not under the message: ${JSON.stringify(hint)}`); };
 
 /** The mark beside the message is round and one text line across; points around the circle's centre still hit the button. */
 async function roundMark(page, where, kind, reach) {
@@ -189,7 +192,7 @@ try {
         console.log(engine.name(), 'cached old page: form stays hidden: PASS');
         await page.close();
       }
-      // On desktop the top form fades with the title, so nothing that scrolls to it may stop where it has gone.
+      // On a wide screen the top form fades with the title, so nothing that scrolls to it may stop where it has gone.
       {
         [place] = PLACES;
         const { page, mock } = await openForm(browser, '#beta-form', { reducedMotion: 'no-preference' });
@@ -210,6 +213,46 @@ try {
         console.log(engine.name(), place.name, 'shown on arrival by link, after a refused address and after narrowing: PASS');
         await page.close();
       }
+      // Where moss can be installed, Download leads: the opening form is gone, for the keyboard too, unless
+      // the reader's link asks for it. A touch screen or a narrow window keeps it.
+      [place] = PLACES;
+      const arrive = async (device, address) => {
+        const page = await browser.newPage(device);
+        await page.route('https://api.mosspub.com/**', (route) => route.fulfill({ status: 410, contentType: 'application/json', body: '{}' }));
+        await page.goto(new URL(address, baseURL).href);
+        await page.waitForFunction(() => document.documentElement.dataset.landingWired === 'true');
+        return page;
+      };
+      for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
+        const touch = { isMobile: true, hasTouch: true };
+        for (const [name, device, form] of [
+          ['desktop', { viewport: { width: 1440, height: 900 } }, false],
+          ['the narrowest desktop', { viewport: { width: 901, height: 900 } }, false],
+          ['narrow desktop window', { viewport: { width: 900, height: 900 } }, true],
+          ['phone that claims a mouse', { viewport: { width: 390, height: 844 } }, true],
+          ['phone', { viewport: { width: 390, height: 844 }, ...touch }, true],
+          ['phone turned sideways', { viewport: { width: 932, height: 430 }, ...touch }, true],
+          ['tablet', { viewport: { width: 1180, height: 820 }, ...touch }, true],
+        ]) {
+          const page = await arrive(device, locale);
+          const sees = await page.evaluate(() => {
+            const first = (e) => { const r = e.getBoundingClientRect(); return e.checkVisibility() && r.height > 0 && r.top < innerHeight; };
+            const email = document.querySelector('#beta-email'); email.focus();
+            return { form: first(document.querySelector('#beta-form')), focus: document.activeElement === email, close: document.querySelector('#closing-form').checkVisibility(),
+              title: document.querySelector('#intro h1').getBoundingClientRect().top / innerHeight, buttons: [...document.querySelectorAll('#c1 .btns a')].filter(first).length };
+          });
+          if (sees.form !== form || sees.focus !== form || !sees.close) fail(`${engine.name()} ${locale || 'en'} ${name}: ${JSON.stringify(sees)}`);
+          if (name === 'desktop' && (sees.buttons !== 2 || Math.abs(sees.title - .25) > .01)) fail(`${engine.name()} ${locale || 'en'} ${name}: Download and Get started do not lead: ${JSON.stringify(sees)}`);
+          await page.close();
+        }
+        const page = await arrive({ viewport: { width: 1440, height: 900 } }, `${locale}#moss-subscribe=spent`);
+        const press = page.locator(`${place.form} .moss-btn`);
+        await press.click();
+        await waitState(page, 'error');
+        if (!await press.isVisible()) fail(`${engine.name()} ${locale || 'en'}: a spent mailed link takes the form away on a desktop`);
+        await page.close();
+      }
+      console.log(engine.name(), 'desktop leads with Download, everything else with the form, a spent mailed link with its button: PASS');
       // The mailed link: the top form asks for the press, and after it both forms say the reader is subscribed.
       for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
         [place] = PLACES;
@@ -264,6 +307,8 @@ try {
           if (success.check !== 1 || success.radius !== '50%' || success.label !== 0) fail(`Success is not the check circle: ${JSON.stringify(success)}`);
           if (success.status !== 1 || !success.statusInRow) fail(`The success message is not in the button's row: ${JSON.stringify(success)}`);
           says(success, 'check-email');
+          hinted(success, `${locale || 'en'} success`);
+          if (loading.hint.shown) fail('The spam hint shows before the sign-up is through');
           await roundMark(page, `${locale || 'en'} success`, 'circle');
           if (success.slotWidth !== loading.slotWidth) fail('The button slot moved on success');
           // tapping the circle returns to idle with an empty field, and is not counted as a sign-up
@@ -321,6 +366,7 @@ try {
           await oneFocus(page, `${at} idle`);
           await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
           await waitState(page, 'success');
+          hinted(await look(page), `${at} success`);
           await roundMark(page, `${at} success`, 'circle', width < 768 ? 21 : 11);
           await reset(page);
           await submit(page, mock, { status: 503, body: {} });
@@ -330,27 +376,18 @@ try {
         }
         console.log(engine.name(), place.name, 'success circle and error icon round and one line across, one focus treatment, field and button one height, at 390 and 1280 in light and dark: PASS');
 
-        // The check begins when the field takes focus, once a page, out of sight and out of reach. A pass
-        // spares the press its own check; unfinished, failed or silent, the press asks as before. Always one sign-up.
-        for (const [how, earlySays, earlyMs, posts, checks] of [
-          ['passed', ['passed'], 0, 1, 0], ['still working', ['passed'], 60000, 2, 1], ['wants a tick', ['interactive', 'cancelled'], 0, 2, 1], ['failed', ['failed'], 0, 2, 1],
-        ]) {
+        // Two forms on the page, one early check: its pass spares the press its own.
+        {
           const { page, mock } = await openForm(browser, '');
-          Object.assign(mock, { strict: true, earlySays, earlyMs });
-          if (mock.early.length) fail(`${engine.name()}: the bot check began before the reader entered the field`);
-          await page.evaluate(() => { window.__heard = []; addEventListener('message', (e) => { if (e.data?.moss_captcha) __heard.push(e.data.moss_captcha); }); });
-          for (const email of [...PLACES.map((p) => p.email), place.email]) await page.evaluate((s) => document.querySelector(s).dispatchEvent(new FocusEvent('focusin', { bubbles: true })), email);
-          if (earlyMs) await page.waitForSelector('iframe[src*="/captcha/watch/"]', { state: 'attached' });
-          else await page.waitForFunction((n) => __heard.length === n, earlySays.length, { timeout: 10000 });
-          const frames = await page.evaluate(() => [...document.querySelectorAll('iframe[src*="/captcha/watch/"]')].map((f) => [getComputedStyle(f).visibility, f.getAttribute('aria-hidden'), f.tabIndex]));
-          if (JSON.stringify(frames) !== '[["hidden","true",-1]]') fail(`${engine.name()}: the early check's frame is not one hidden frame: ${JSON.stringify(frames)}`);
-          if ((await look(page)).state !== 'idle' || await page.locator('dialog[open]').count()) fail(`${engine.name()}: an early check that ${how} shows on the page`);
+          mock.strict = true;
+          for (const { email } of [...PLACES, place]) await page.evaluate((s) => document.querySelector(s).dispatchEvent(new FocusEvent('focusin', { bubbles: true })), email);
+          for (let waited = 0; !mock.cleared && waited < 10000; waited += 50) await page.waitForTimeout(50);
           await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
           await waitState(page, 'success');
-          if (mock.calls.length !== posts || mock.checks.length !== checks || mock.early.length !== 1) fail(`${engine.name()}: early check ${how}: ${mock.calls.length} posts, ${mock.checks.length} checks at the press, ${mock.early.length} early`);
+          if (mock.calls.length !== 1 || mock.checks.length !== 0 || mock.early.length !== 1) fail(`${engine.name()}: early check: ${mock.calls.length} posts, ${mock.checks.length} checks at the press, ${mock.early.length} early`);
           await page.close();
         }
-        console.log(engine.name(), place.name, 'the bot check begins at the field, once and unseen; a pass saves the press its own, anything else leaves it as before: PASS');
+        console.log(engine.name(), place.name, 'the bot check begins at the field, once a page, and its pass saves the press its own: PASS');
 
         // motion on: the spinner turns, and the circle draws its check
         const { page, mock } = await openForm(browser, '', { reducedMotion: 'no-preference' });

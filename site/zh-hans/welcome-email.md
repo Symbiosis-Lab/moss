@@ -16,4 +16,5 @@ from: Guo Liu <guo@symbiosis-lab.org>
 
 欢迎你回信告诉我你在做什么，没做完的也行。青苔还在测试阶段，如有遇到问题、或者想要新的功能，也请告诉我。
 
-刘果，Symbiosis Lab
+刘果  
+Symbiosis Lab

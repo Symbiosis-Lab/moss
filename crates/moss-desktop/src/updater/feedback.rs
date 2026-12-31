@@ -261,6 +261,18 @@ pub fn install_failed(lang: AppLanguage) -> ToastPayload {
     }
 }
 
+/// An update is out, but moss runs where it cannot be replaced
+/// ([`super::place`]). Stands in for the offer and answers the install button:
+/// nothing is downloaded.
+pub fn move_to_applications(lang: AppLanguage) -> ToastPayload {
+    ToastPayload {
+        dismissible: Some(true),
+        ..ToastPayload::advisory(app_t(lang, "update_move_to_applications"), Severity::NeedsAction)
+            .with_id(TOAST_ID)
+            .persistent()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,6 +329,7 @@ mod tests {
             installing(lang),
             restart_deferred(lang),
             install_failed(lang),
+            move_to_applications(lang),
         ] {
             assert_eq!(toast.id.as_deref(), Some(TOAST_ID));
         }
@@ -370,7 +383,7 @@ mod tests {
                 "update_line_version", "update_line_ready", "update_line_available", "update_line_ready_status",
                 "update_line_available_status", "update_line_restart", "update_line_update",
                 "update_line_check_failing", "update_site_needs", "update_site_needs_newer",
-                "update_downloading", "update_installing", "update_restart_deferred", "update_failed",
+                "update_downloading", "update_installing", "update_restart_deferred", "update_failed", "update_move_to_applications",
             ] {
                 assert_ne!(app_t(lang, key), key, "{lang:?} {key}");
             }

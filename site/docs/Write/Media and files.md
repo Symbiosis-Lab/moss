@@ -18,7 +18,7 @@ In moss
 
 You can also paste a picture. For PDFs, 3D models, notebooks and web pages, drag the file in.
 
-- **Pictures** are published in a lighter format, and your originals stay as they are. Readers can open one with a caption or a description full screen.
+- **Pictures** are published in a lighter format, and your originals stay as they are. Readers can open one with a caption or a description full screen. iPhone (HEIC) photos work too; moss converts them on a Mac.
 - **Video** is published in several sizes, for fast and slow connections. If moss offers **Download FFmpeg**, accept it: without it, a video is published at full size. For YouTube and Vimeo, see [[Links and embeds]].
 - **Audio, PDFs and 3D models** get a player or a viewer.
 - **Notebooks** (Jupyter) run in the reader's browser.

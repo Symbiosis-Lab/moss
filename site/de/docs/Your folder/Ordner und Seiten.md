@@ -53,6 +53,10 @@ Derselbe Ordner mit **grid**
 - **lead** zeigt die erste Seite groß und die anderen klein darunter.
 - **stream** zeigt alle Seiten in voller Länge untereinander.
 
+## Orte auf der Karte
+
+moss kann deine Seiten auf einer Karte zeigen. Nenne unter **Location** den Ort einer Seite und gib jedem Ort einmal seine Koordinaten ([[Konfiguration#Orte auf der Karte|Einrichtung]]). Jeder Ort bekommt dann eine eigene Seite mit Karte.
+
 ## Das Menü
 
 Seiten der obersten Ebene erscheinen im Menü. Solange kein Unterordner eine Seite enthält, steht dort standardmäßig nur **About**.

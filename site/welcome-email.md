@@ -16,4 +16,5 @@ moss is free and open source, for Mac, Windows and Linux. You can write everythi
 
 Write back and tell me what you're making, finished or not. moss is still in beta, so if you run into a problem or want a new feature, tell me that too.
 
-Guo Liu, Symbiosis Lab
+Guo Liu  
+Symbiosis Lab

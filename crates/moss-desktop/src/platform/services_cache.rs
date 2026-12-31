@@ -213,9 +213,9 @@ pub fn bundle_root_of(exe: &Path) -> Option<PathBuf> {
     Some(bundle.to_path_buf())
 }
 
-/// Is this bundle running from Gatekeeper's app-translocation mount?
-fn is_translocated(bundle: &Path) -> bool {
-    bundle
+/// Is this bundle, or a path inside it, on Gatekeeper's app-translocation mount?
+pub(crate) fn is_translocated(path: &Path) -> bool {
+    path
         .components()
         .any(|c| c.as_os_str() == "AppTranslocation")
 }

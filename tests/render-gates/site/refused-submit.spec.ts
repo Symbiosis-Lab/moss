@@ -20,6 +20,8 @@ const FORMS = [
 async function holdPosts(page: Page): Promise<() => number> {
   let sent = 0;
   await page.route('**/*', (route) => {
+    // Entering the email field begins the bot check, which posts from its own frame. Never load the service's.
+    if (new URL(route.request().url()).pathname.endsWith('/captcha/watch/')) return route.abort();
     if (route.request().method() === 'GET') return route.continue();
     if (!new URL(route.request().url()).pathname.endsWith('/beacon')) sent++;
     return route.abort();

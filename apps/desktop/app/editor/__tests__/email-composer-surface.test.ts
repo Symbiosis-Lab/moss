@@ -78,6 +78,7 @@ function baseCtx(overrides: Partial<ComposerContext> = {}): ComposerContext {
     preview: "A nice preview",
     body: "# Heading\n\nParagraph.",
     leftOut: [],
+    mayHoldMembersText: false,
     siteBaseUrl: "https://example.com",
     siteName: "Example",
     subscribers: [],
@@ -932,6 +933,14 @@ describe("send guards", () => {
     const reason = document.querySelector('[data-role="send-disabled-reason"]');
     expect(reason).not.toBeNull();
     expect(reason?.textContent).toMatch(/subscriber/i);
+  });
+
+  test("a draft that may hold members' text says so, and can still be sent", () => {
+    mount(baseCtx({ audienceCount: 5, mayHoldMembersText: true }));
+    const strip = document.querySelector<HTMLElement>('[data-role="send-disabled-reason"]')!;
+    expect(strip.hidden).toBe(false);
+    expect(strip.textContent).toMatch(/members only/);
+    expect(document.querySelector<HTMLButtonElement>('[data-action="send-now"]')!.disabled).toBe(false);
   });
 
   // The disabled reason must be a strip below the header (before .moss-composer__body),
