@@ -1039,7 +1039,6 @@ function still(scene) {
   // otherwise the live Publish control flashes in its shell corner.
   releasePigmentCover();
   if (mobileLayout() && scene === SHIPS) { sketchVisible(true); videoActive(true); }
-  if (mobileLayout()) mobileWatchKey = '';
 }
 
 // The signup link is navigation: it skips the scene performance.
@@ -1056,7 +1055,12 @@ function mobileInkProgress(text) {
   return clamp01((band.bottom - rect.top) / (band.height + rect.height));
 }
 const copyEls = scenesEl.map((sec) => sec.querySelector('.scene-text')).filter(Boolean);
-const copyOverPicture = () => copyEls.some((text) => { const q = mobileInkProgress(text); return q > 0 && q < 1; });
+// Whether any line or button of a copy lies over the picture as `scene` draws it: scene 1's scattered
+// plates reach the top of the pinned box, the later scenes start at the stage.
+function copyOverPicture(scene) {
+  const band = mobileVisualBand(), top = scene === 0 ? band.top : stage.getBoundingClientRect().top;
+  return copyEls.some((text) => text.getBoundingClientRect().top < band.bottom && text.lastElementChild.getBoundingClientRect().bottom > top);
+}
 function mobileVisualBand() {
   const visual = document.getElementById('vis');
   const top = parseFloat(getComputedStyle(visual).top);
@@ -1988,6 +1992,10 @@ function onScroll(dir = 0) {
 // long frame, and a comparison per frame costs nothing.
 let lastScrollY = null;
 let lastWatchT = performance.now();
+// Another width is another layout: read the scene afresh from where the page stands, not from the
+// direction the browser's own scroll correction took.
+let readWidth = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== readWidth) { readWidth = innerWidth; lastScrollY = null; asked = null; } });
 // restY: the scroll position that rests on a scene, at the centre of its text (textTop() to
 // textBottom()) on the reading line. rests() collects these, and restProgress reads positions back
 // against them, so a rest and the judgement of where the page landed share one definition.
@@ -2136,7 +2144,6 @@ const usable = (win) => {
 addEventListener('wheel', onPagingWheel, { passive: false, capture: true });
 for (const frame of document.querySelectorAll('iframe')) hearWheel(frame);
 
-let mobileWatchKey = '';
 // The close has let go of its composition: its print no longer describes
 // targets that move again, and the next close takes a fresh one. Back in scene
 // 4 the targets resume, and any not yet out follow in the same cascade.
@@ -2450,7 +2457,8 @@ function chaseFrame(now, dt) {
   if (!back && !(leg.y.side && sim.sideRecorded(leg.y.side))) goal = Math.min(goal, PLAY_OUT);
   // on a phone the copy crosses the picture, and while any of it is over the picture the picture holds in
   // the wash: the scene it heads for gathers only once the copy has left (the close fades in under its copy)
-  if (mobileLayout() && (back ? leg.x.scene : leg.y.scene) !== SHARE && copyOverPicture()) goal = back ? Math.max(goal, PLAY_OUT) : Math.min(goal, PLAY_IN);
+  const heading = back ? leg.x.scene : leg.y.scene;
+  if (mobileLayout() && heading !== SHARE && copyOverPicture(heading)) goal = back ? Math.max(goal, PLAY_OUT) : Math.min(goal, PLAY_IN);
   if (bridging) {
     // The wash can wait for a print or phone text. The button follows its own clock.
     const elapsed = now - (bridging.last ?? now);

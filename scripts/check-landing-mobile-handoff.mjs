@@ -3,7 +3,10 @@
 // first tenth of the leg and falls over the last, the live stage switches scene only while the cover
 // is up, and a leg can turn round or wait for a missing print without the reader seeing the stage move.
 // The wash thins out before the canvas's edges, and scene 4's window-less stage shows no window frame.
+// The picture re-forms once no line or button of the copy lies over it, so a page stopped just short of
+// a rest, or a phone turned over, is not left in the wash.
 import { pathToFileURL } from 'node:url';
+import { CHROMIUM_GPU } from './landing-harness.mjs';
 const modulePath = process.env.PLAYWRIGHT_MODULE || 'playwright';
 const { chromium, webkit } = await import(modulePath.startsWith('/') ? pathToFileURL(modulePath).href : modulePath);
 const url = process.argv[2];
@@ -90,7 +93,7 @@ function check(name, from, to, { frames, start, end, mix }, turned) {
 }
 
 for (const engine of [chromium, webkit]) {
-  const browser = await engine.launch();
+  const browser = await engine.launch(engine === chromium ? CHROMIUM_GPU : {});
   try {
     const page = await open(browser);
     await page.evaluate(() => scrollTo({ top: __restY(1), behavior: 'instant' }));
@@ -117,6 +120,35 @@ for (const engine of [chromium, webkit]) {
     await settle(page, 1);
     check('missing print', 1, 2, await trace(page, { to: 2, drop: 2 }));
     assert(await page.evaluate(() => !!__onHand[2]), 'the missing print was not taken');
+
+    // A stop just short of a rest, the last of the copy above the picture, still arrives. One with the
+    // copy across the picture holds in the wash.
+    const stop = (scene, short) => page.evaluate(({ scene, short }) => scrollTo({ top: __restY(scene) - short, behavior: 'instant' }), { scene, short });
+    const stands = (scene, what) => settle(page, scene).catch(async () => { throw Error(`${what}: the picture never re-formed on scene ${scene + 1}: ${JSON.stringify(await page.evaluate(() => __state()))}`); });
+    for (const scene of [1, 2, 3]) for (const short of [10, 30, 50]) {
+      await stop(scene - 1, 0);
+      await stands(scene - 1, `before stopping ${short}px short`);
+      await stop(scene, short);
+      await stands(scene, `${short}px short of the rest`);
+    }
+    await stop(1, 0);
+    await stands(1, 'before stopping mid-copy');
+    await stop(2, 300);
+    await page.waitForFunction((held) => __state().leg?.p >= held, await page.evaluate(() => MossWatercolor.DEFAULT_PRESET.playIn - .001), { timeout: 40000 });
+    await page.waitForTimeout(1500);
+    assert(await page.evaluate(() => !!__state().leg), 'the picture re-formed with copy across it');
+
+    // Turning the phone moves the copy without the reader scrolling: the picture stays with the copy.
+    for (const scene of [1, 2, 3]) {
+      await page.setViewportSize(VIEWPORT);
+      await stop(scene, 0);
+      await stands(scene, 'before turning the phone');
+      for (const [width, height] of [[VIEWPORT.height, VIEWPORT.width], [VIEWPORT.width, VIEWPORT.height]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(500);
+        await stands(scene, `turned to ${width}x${height}`);
+      }
+    }
     await page.close();
 
     // Taking a neighbour's print switches the live stage under a held canvas: the scene on screen keeps its size.
@@ -154,6 +186,6 @@ for (const engine of [chromium, webkit]) {
     assert(cut.legs === 0 && cut.cover === 0 && cut.shown === 2, `reduced motion did not cut: ${JSON.stringify(cut)}`);
     await calm.close();
 
-    console.log(`${engine.name()}: cover follows the leg, stage switches under it, no wash at the canvas edge, no window over scene 4, turn plays back, missing print taken under cover, retake leaves the scene alone, reduced motion cuts`);
+    console.log(`${engine.name()}: cover follows the leg, stage switches under it, no wash at the canvas edge, no window over scene 4, turn plays back, missing print taken under cover, stops short and turns of the phone arrive, retake leaves the scene alone, reduced motion cuts`);
   } finally { await browser.close(); }
 }
