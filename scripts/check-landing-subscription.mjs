@@ -254,6 +254,36 @@ try {
         await page.close();
       }
       console.log(engine.name(), 'desktop leads with Download, everything else with the form, a spent mailed link with its button: PASS');
+      // The paper is light on every device, so the writing in the framed editor stays dark: on arrival, right
+      // after a sign-up, and when the device changes over while the page is open.
+      for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) for (const colorScheme of ['dark', 'light']) {
+        [place] = PLACES;
+        const at = `${engine.name()} ${locale || 'en'} ${colorScheme}`;
+        const { page, mock } = await openForm(browser, locale, { width: 390, colorScheme });
+        const readable = async (when) => {
+          await page.waitForFunction(() => document.querySelector('#ed')?.contentWindow?.__editor?.text?.length > 6, null, { timeout: 40000 });
+          const seen = await page.evaluate(() => {
+            const doc = document.querySelector('#ed').contentDocument;
+            const light = (css) => { const [r, g, b] = css.match(/[\d.]+/g).map((v) => { const c = v / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+            const ink = getComputedStyle(doc.querySelector('.cm-line')).color, paper = getComputedStyle(doc.body).backgroundColor;
+            const [a, b] = [light(ink), light(paper)];
+            return { ink, paper, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+          });
+          if (!(seen.contrast >= 4.5)) fail(`${at}, ${when}: the editor's writing does not show on its paper: ${JSON.stringify(seen)}`);
+        };
+        await readable('on arrival');
+        await submit(page, mock, { status: 200, body: { subscribed: true, confirmationSent: true } });
+        await waitState(page, 'success');
+        await readable('after a sign-up');
+        await page.emulateMedia({ colorScheme: colorScheme === 'dark' ? 'light' : 'dark' });
+        await page.waitForTimeout(300);
+        await readable('after the device changed over');
+        await page.evaluate(() => localStorage.setItem('preview-theme', 'dark'));
+        await page.reload();
+        await readable('with dark saved as the theme');
+        await page.close();
+      }
+      console.log(engine.name(), 'the editor is readable in dark and light: PASS');
       // The mailed link: the top form asks for the press, and after it both forms say the reader is subscribed.
       for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
         [place] = PLACES;

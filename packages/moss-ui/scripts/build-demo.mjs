@@ -16,6 +16,11 @@ export const DEMO_FILE = 'site/home/ui/app-editor.html';
 export const MANIFEST = 'site/home/ui/capture-manifest.json';
 const DEMO_DIR = 'packages/moss-ui/src/demo/';
 const PAGE = 'packages/moss-ui/src/browser/editor.html';
+const THEME = resolve(REPO, DEMO_DIR, 'theme.ts');
+const demoTheme = {
+  name: 'demo-theme',
+  setup: ({ onResolve }) => onResolve({ filter: /\/shared\/theme$/ }, ({ importer }) => (importer === THEME ? undefined : { path: THEME })),
+};
 
 /** The demo's HTML, and the repository's files it is made from, the demo's own left out. */
 export async function buildDemo() {
@@ -34,6 +39,7 @@ export async function buildDemo() {
     loader: { '.md': 'text' },
     define: { 'import.meta.env.DEV': 'false' },
     logLevel: 'warning',
+    plugins: [demoTheme],
   });
   const text = (ext) => outputFiles.find((f) => f.path.endsWith(ext)).text.trim();
   const page = readFileSync(resolve(REPO, PAGE), 'utf8');
