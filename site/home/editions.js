@@ -14,27 +14,31 @@
   if (!langs[current] || !links.size || [...links.keys()].some(lang => !langs[lang])) return;
 
   const [name, label] = langs[current];
-  const trigger = document.createElement('button');
-  trigger.type = 'button';
-  trigger.className = 'edition-button';
-  trigger.setAttribute('aria-label', label + ' · ' + name);
-  trigger.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h13M8.5 2v3M13 5C12 10 8 14 3 16M5 8c1.5 3 3.5 5 6 6M12 22l5-12 5 12M14 18h6"/></svg><span></span>';
-  trigger.lastElementChild.textContent = name;
-  const panel = document.createElement('div');
-  panel.id = 'editions';
-  panel.popover = 'auto';
-  trigger.popoverTargetElement = panel;
-  for (const [lang, [title]] of Object.entries(langs)) {
-    const row = lang === current ? document.createElement('span') : links.get(lang);
-    if (!row) continue;
-    if (lang === current) row.setAttribute('aria-current', 'page');
-    row.lang = lang;
-    row.textContent = title;
-    row.removeAttribute('aria-label');
-    panel.append(row);
+  // The homepage writes its own button and panel; moss's generated list of links is turned into them.
+  let trigger = group.querySelector('.edition-button'), panel = group.querySelector('#editions');
+  if (!trigger) {
+    trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'edition-button';
+    trigger.setAttribute('aria-label', label + ' · ' + name);
+    trigger.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h13M8.5 2v3M13 5C12 10 8 14 3 16M5 8c1.5 3 3.5 5 6 6M12 22l5-12 5 12M14 18h6"/></svg><span></span>';
+    trigger.lastElementChild.textContent = name;
+    panel = document.createElement('div');
+    panel.id = 'editions';
+    panel.popover = 'auto';
+    trigger.popoverTargetElement = panel;
+    for (const [lang, [title]] of Object.entries(langs)) {
+      const row = lang === current ? document.createElement('span') : links.get(lang);
+      if (!row) continue;
+      if (lang === current) row.setAttribute('aria-current', 'page');
+      row.lang = lang;
+      row.textContent = title;
+      row.removeAttribute('aria-label');
+      panel.append(row);
+    }
+    group.setAttribute('aria-label', label);
+    group.replaceChildren(trigger, panel);
   }
-  group.setAttribute('aria-label', label);
-  group.replaceChildren(trigger, panel);
 
   function position() {
     const box = trigger.getBoundingClientRect();

@@ -30,6 +30,11 @@ async function htmlOnly(browser, locale) {
   await page.waitForFunction(() => document.querySelector('#c1 h2').getBoundingClientRect().width > 0, null, { timeout: 5000 });
   if (fault) await installFault(page);
   await visibleCopy(page, `${locale || 'en'} html-only`);
+  // No script and no stylesheet have arrived: the browser alone opens the language menu.
+  await page.locator('.language-picker button').tap({ timeout: 5000 });
+  const menu = await page.evaluate(() => [...document.querySelectorAll('#editions:popover-open a')].map((a) => a.getAttribute('href')));
+  assert(menu.length === 3 && menu.every((href) => href !== `/${locale}`), `${locale || 'en'} html-only: the language button does not open the other editions: ${JSON.stringify(menu)}`);
+  await page.keyboard.press('Escape');
   const state = await page.evaluate(() => {
     const footer = document.querySelector('#footer').getBoundingClientRect();
     const close = document.querySelector('#five-headline').getBoundingClientRect();
@@ -118,10 +123,57 @@ async function earlyDownload(browser, viewport) {
   await page.close();
 }
 
+/** The language button has its final look before editions.js, which changes neither its box nor where its menu opens. */
+async function languageButton(browser, locale) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route('**/home/editions.js', async (route) => { await held; await route.continue(); });
+  await page.goto(new URL(locale, baseURL).href, { waitUntil: 'commit' });
+  const boxes = async () => {
+    const button = page.locator('.language-picker .edition-button');
+    await button.tap({ timeout: 5000 });
+    const box = await page.evaluate(() => ['.language-picker .edition-button', '#editions:popover-open'].map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height].map(Math.round); }));
+    await button.tap();
+    return box;
+  };
+  await page.waitForFunction(() => document.querySelector('.language-picker') && [...document.styleSheets].some((sheet) => sheet.href?.endsWith('/editions.css')));
+  const before = await boxes();
+  release();
+  await page.waitForLoadState('load');
+  const after = await boxes();
+  assert(before[0][2] === 36 && JSON.stringify(before[0]) === JSON.stringify(after[0]), `${locale || 'en'}: the language button changes shape when its script arrives: ${JSON.stringify({ before, after })}`);
+  assert(before[1].every((n, i) => Math.abs(n - after[1][i]) <= 2), `${locale || 'en'}: the menu opens elsewhere before its script: ${JSON.stringify({ before, after })}`);
+  await page.close();
+}
+
+/** A browser without popover (older Android web views): the plain links, no dead button. Both engines here have it, so it is taken away. */
+async function noPopover(browser, locale, width) {
+  const label = `${locale || 'en'} at ${width}px without popover`;
+  const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => { delete HTMLElement.prototype.popover; });
+  const rewrite = (from, to) => async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(from, to) });
+  };
+  await page.route(new URL(locale, baseURL).href, rewrite(/ popover(target)?="[^"]*"/g, ''));
+  await page.route('**/home/editions.css', rewrite('selector(:popover-open)', 'selector(:unsupported-here)'));
+  await page.goto(new URL(locale, baseURL).href);
+  const seen = await page.evaluate(() => {
+    const brand = document.querySelector('.brand').getBoundingClientRect();
+    return {
+      button: document.querySelector('.edition-button').getBoundingClientRect().width,
+      links: [...document.querySelectorAll('#editions a')].map((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.left >= brand.right && r.right <= innerWidth && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === a; }),
+    };
+  });
+  assert(!seen.button && seen.links.length === 3 && seen.links.every(Boolean), `${label}: the languages are not plain usable links: ${JSON.stringify(seen)}`);
+  await page.close();
+}
+
 for (const [name, type] of [['chromium', engines.chromium], ['webkit', engines.webkit]]) {
   const browser = await type.launch();
   try {
-    for (const locale of locales) { await htmlOnly(browser, locale); await noScript(browser, locale); }
+    for (const locale of locales) { await htmlOnly(browser, locale); await noScript(browser, locale); await languageButton(browser, locale); await noPopover(browser, locale, 390); await noPopover(browser, locale, 320); }
     await Promise.all([...['tap', 'enter', 'autofill'].map((press) => earlyPress(browser, '', press)), earlyPress(browser, 'zh-hant/', 'tap'), earlyPress(browser, '', 'tap', false), earlyDownload(browser, { width: 390, height: 844 }), earlyDownload(browser, { width: 1280, height: 800 })]);
     console.log(`${name}: slow-network checks passed for ${locales.length} locales, with scripts off on a desktop, and for a sign-up or Download press before its script`);
   } finally { await browser.close(); }
