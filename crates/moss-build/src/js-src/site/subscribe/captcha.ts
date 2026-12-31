@@ -112,7 +112,12 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
     let timer = window.setTimeout(failOpen, joins ? STALL_MS : QUIET_MS);
     if (early) early.heard = (news) => {
       if (news === "passed") finish(() => resolve(true));
-      else if (news === "wants the visitor") open();
+      else if (news === "wants the visitor") {
+        // The check that asked had its time; the one that shows the box needs its own.
+        window.clearTimeout(timer);
+        timer = window.setTimeout(failOpen, QUIET_MS);
+        open();
+      }
       // The last one stalled, and its report lets the post through; a check of the press's own is still to answer.
       else if (!early.pending() && !dialog) finish(() => resolve(true));
     };
@@ -193,13 +198,9 @@ export function checkEarly(pageUrl: string): void {
     if (state === "passed" && !check.stalled && isStall(check.began)) {
       check.stalled = true;
       self.heard?.("stalled");
-    } else if (state === "passed") {
-      end();
-      self.heard?.("passed");
     } else {
-      check.frame.remove();
-      window.clearTimeout(retry);
-      self.heard?.("wants the visitor");
+      end();
+      self.heard?.(state === "passed" ? "passed" : "wants the visitor");
     }
   });
   running = self;
