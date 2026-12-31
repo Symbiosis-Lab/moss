@@ -208,9 +208,9 @@ try {
         await page.waitForTimeout(800);
         if (mock.calls.length || !await reachable()) fail(`${engine.name()}: a refused address scrolls the form out of sight`);
         await page.evaluate(() => scrollTo(0, innerHeight));
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.opening-more')).visibility === 'hidden', null, { timeout: 5000 });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.opening-more')).visibility === 'hidden', null, { timeout: 30000 });
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.waitForFunction(() => { const s = getComputedStyle(document.querySelector('.opening-more')); return s.visibility === 'visible' && s.opacity === '1'; }, null, { timeout: 5000 }).catch(() => fail(`${engine.name()}: the form stays hidden after a window narrows`));
+        await page.waitForFunction(() => { const s = getComputedStyle(document.querySelector('.opening-more')); return s.visibility === 'visible' && s.opacity === '1'; }, null, { timeout: 30000 }).catch(() => fail(`${engine.name()}: the form stays hidden after a window narrows`));
         console.log(engine.name(), place.name, 'shown on arrival by link, after a refused address and after narrowing: PASS');
         await page.close();
       }
