@@ -2877,8 +2877,9 @@ window.__state = () => ({ shown, target, leg: leg && { x: leg.x.scene, y: leg.y.
 // the most that ever drew at once, and how old the print on hand is.
 window.__prints = () => ({ captures, inFlight, peakInFlight, shownSeq, shownAge: shownAt ? Math.round(performance.now() - shownAt) : null, captureMs, maxPrintImgBytes });
 
+// The limit is for a demo that never comes: on a slow phone line one can take half a minute.
 const when = (frame, key) => new Promise((resolve, reject) => {
-  const deadline = setTimeout(() => { clearInterval(poll); reject(new Error(`Demo ${frame.id} did not initialize`)); }, 10000);
+  const deadline = setTimeout(() => { clearInterval(poll); reject(new Error(`Demo ${frame.id} did not initialize`)); }, 60000);
   const poll = setInterval(() => {
     const api = frame.contentWindow?.[key];
     if (api) { clearInterval(poll); clearTimeout(deadline); resolve(api); }
