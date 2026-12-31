@@ -68,8 +68,12 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
       if (ev.target === dialog) cancel();
     };
     const onMessage = (ev: MessageEvent): void => {
-      if (ev.source !== frame.contentWindow) return;
       const state = (ev.data as { moss_captcha?: string } | null)?.moss_captcha;
+      if (ev.source !== frame.contentWindow) {
+        // Begun first, the early check may pass first; its other answers are not this one's.
+        if (state === "passed" && ev.source === earlyFrame(pageUrl)?.contentWindow) finish(() => resolve(true));
+        return;
+      }
       if (state === "interactive") {
         // A puzzle the visitor is solving gets the long wait.
         window.clearTimeout(timer);
@@ -87,4 +91,26 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
     dialog.addEventListener("close", cancel);
     let timer = window.setTimeout(failOpen, QUIET_MS);
   });
+}
+
+const earlySrc = (pageUrl: string): string => pageUrl + "?quiet=1";
+
+/** The early check of this page, if one began. Another page's does not count: the service may take less from it. */
+const earlyFrame = (pageUrl: string): HTMLIFrameElement | null =>
+  document.querySelector(`iframe[src="${earlySrc(pageUrl)}"]`);
+
+/**
+ * Runs the check before anything asks for it, once a page: it takes seconds, and a pass clears the
+ * visitor's next post. A check that fails, stalls or needs the visitor changes nothing: the post is
+ * refused and `solveCaptcha` asks. `pageUrl` ends in a slash.
+ */
+export function checkEarly(pageUrl: string): void {
+  if (earlyFrame(pageUrl)) return;
+  const frame = document.createElement("iframe");
+  frame.src = earlySrc(pageUrl);
+  frame.tabIndex = -1;
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText =
+    "position:fixed;inset:0 auto auto 0;width:340px;height:240px;border:0;visibility:hidden;pointer-events:none";
+  document.body.append(frame);
 }

@@ -8,6 +8,10 @@ All notable changes to moss will be documented here.
 
 - `moss guide` now says that paying readers can come over from Ghost and how: moss writes their addresses to a list in `.moss/lists/`. It said that paid access was not available yet. It also covers iPhone photos, equations and vertical type.
 
+### Changed
+
+- On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press.
+
 ## [0.15.38] - 2026-12-30
 
 ### Fixed
