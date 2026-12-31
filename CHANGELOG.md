@@ -10,7 +10,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
-- On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press.
+- On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press. If it gets no answer for eight seconds a second one starts beside it, and the press takes whichever passes.
 
 ## [0.15.38] - 2026-12-30
 

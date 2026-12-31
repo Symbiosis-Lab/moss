@@ -92,7 +92,7 @@ async function earlyPress(browser, locale, press, arrives = true) {
     const { email: sent, scope } = JSON.parse(posts[0].body);
     assert(posts.length === 1 && page.url() === url && sent === 'reader@example.com' && scope === (locale.startsWith('zh') ? locale.slice(0, -1) : ''), `${label}: sent ${JSON.stringify(posts)}`);
     // Enter leaves the reader in the field, which the script never sees them enter.
-    if (press === 'enter') await page.waitForFunction(() => document.querySelector('iframe[src*="/captcha/watch/"]'), null, { timeout: 10000 }).catch(() => { throw new Error(`${label}: the bot check did not start for a field already entered`); });
+    if (press === 'enter') await page.waitForFunction(() => document.querySelector('iframe[src*="/captcha/?quiet=1&early="]'), null, { timeout: 10000 }).catch(() => { throw new Error(`${label}: the bot check did not start for a field already entered`); });
   } else {
     await page.waitForSelector('#sent', { timeout: 10000 });
     assert(posts.length === 1 && new URLSearchParams(posts[0].body).get('email') === 'reader@example.com', `${label}: the browser did not post it: ${JSON.stringify(posts)}`);
