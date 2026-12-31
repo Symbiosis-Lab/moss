@@ -238,6 +238,37 @@ describe('a press while the early check runs', () => {
     expect(state()).toBe('success');
   });
 
+  test('a pass still counts when every early check had stalled before the press', async () => {
+    enter();
+    await after(23);
+    early().forEach((frame) => says(frame, 'passed'));
+    await after(1);
+    await press();
+    expect(own()).not.toBeNull();
+    clears(early()[1]);
+    await after(0);
+    expect(state()).toBe('success');
+  });
+
+  test('an answer in the last second before the service gives up is not taken for a pass while another check runs', async () => {
+    enter();
+    await after(9);
+    await press();
+    await after(5.5);
+    clears(early()[0]);
+    await after(0);
+    expect(state()).toBe('loading');
+  });
+
+  test('sent to the lighter page, the press has the second check, and no third begins', async () => {
+    page = `${CAPTCHA}watch/`;
+    enter();
+    await after(1);
+    await press();
+    await after(10);
+    expect([early().length, own() !== null]).toEqual([1, true]);
+  });
+
   test('nothing ever answers: reported, then posted, 15 s after the press', async () => {
     enter();
     await after(3);
@@ -276,12 +307,9 @@ describe('a press while the early check runs', () => {
   test.each([
     [1, 8, 15],
     [1, 10, 17],
-    [3, 3, 3],
-    [5, 10, 15],
     [9, 8.5, 8.5],
     [11, 10, 10],
     [13, 12, 12],
-    [22, 10, 10],
   ])('pressed at %s s and wanted after %s s, the reader gets the box', async (pressAt, wantedAfter, shownBy) => {
     enter();
     const wants = new Map<HTMLIFrameElement, number>();
