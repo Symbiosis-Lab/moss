@@ -7,6 +7,7 @@ All notable changes to moss will be documented here.
 ### Fixed
 
 - In the preview, a looping clip in the text plays on while you edit the page around it. Before, an edit could blank the clip and start it again from its first frame.
+- On a Mac, Copy with a file focused in the file list leaves the clipboard as it was.
 
 ## [0.15.39] - 2026-12-31
 

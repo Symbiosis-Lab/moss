@@ -21,11 +21,13 @@ export function ownsEditCommands(list: HTMLElement | null): boolean {
 export function guardNativeEditCommands(list: HTMLElement, signal: AbortSignal): void {
   // On the document: WebKit aims these at the text selection, not the focused row.
   document.addEventListener('selectstart', e => { if (ownsEditCommands(list)) e.preventDefault(); }, { signal });
-  // Dropping the selection, not cancelling, leaves the clipboard as it was.
+  // With the selection dropped, WebKit's Cut leaves the clipboard as it was but its Copy
+  // empties it, so Copy is cancelled instead.
   // Capture and stop: CodeMirror copies, and cuts, from its own remembered selection.
   const dropText = (e: Event) => {
     if (!ownsEditCommands(list)) return;
-    window.getSelection()?.removeAllRanges();
+    if (e.type === 'copy') e.preventDefault();
+    else window.getSelection()?.removeAllRanges();
     e.stopPropagation();
   };
   document.addEventListener('copy', dropText, { signal, capture: true });
