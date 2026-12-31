@@ -25,10 +25,9 @@ export const VERIFYING: Record<Lang, string> = {
  * resolves true. Resolves false only when the visitor closes the modal
  * (backdrop click, or Escape in this page or in the frame).
  *
- * Early checks still running (`checkEarly`) are waited for first, silent ones
- * `STALL_MS` at most. The press loads a check of its own when none runs, when
- * the only one has been silent for `RETRY_MS`, or when one wants the visitor,
- * which starts the wait again.
+ * Early checks still running (`checkEarly`) count too, so what they had done
+ * before the press is not lost: a pass from one ends the wait, and so does the
+ * last of them giving up, whose report lets the next request through.
  */
 export const QUIET_MS = 20000;
 export const OPEN_MS = 60000;
@@ -41,22 +40,32 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
   const label = VERIFYING[langBucket(document.documentElement.lang)];
   return new Promise<boolean>((resolve) => {
     // A pass on the service's main page also clears a post sent to its lighter one, never the other way.
-    const early = running?.listening() && pageUrl.startsWith(running.pageUrl) ? running : null;
-    let dialog: HTMLDialogElement | null = null;
-    let frame: HTMLIFrameElement | null = null;
+    const early = running && pageUrl.startsWith(running.pageUrl) ? running : null;
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", label);
+    // Laid out while still closed, which the browser would hide, so the frame has its size from the start.
+    dialog.style.cssText =
+      "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;" +
+      "display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);visibility:hidden";
+    const frame = document.createElement("iframe");
+    frame.title = label;
+    frame.src = pageUrl + "?quiet=1&t=" + Date.now();
+    frame.style.cssText =
+      "width:340px;max-width:92vw;height:240px;border:0;border-radius:12px;" +
+      "background:var(--moss-color-surface,#fff);box-shadow:var(--moss-elevation-3)";
+    dialog.appendChild(frame);
+    document.body.appendChild(dialog);
 
-    // Removes every listener and timer, so it runs at most once.
+    // Removes every listener and the timer, so it runs at most once.
     const finish = (act: () => void): void => {
       window.clearTimeout(timer);
       window.removeEventListener("message", onMessage);
       early?.end();
-      if (dialog) {
-        dialog.removeEventListener("click", onClick);
-        dialog.removeEventListener("close", cancel);
-        // Closing, not removing, is what gives focus back.
-        if (dialog.open) dialog.close();
-        dialog.remove();
-      }
+      dialog.removeEventListener("click", onClick);
+      dialog.removeEventListener("close", cancel);
+      // Closing, not removing, is what gives focus back.
+      if (dialog.open) dialog.close();
+      dialog.remove();
       act();
     };
     const cancel = (): void => finish(() => resolve(false));
@@ -70,7 +79,7 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
       if (ev.target === dialog) cancel();
     };
     const onMessage = (ev: MessageEvent): void => {
-      if (!dialog || !frame || ev.source !== frame.contentWindow) return;
+      if (ev.source !== frame.contentWindow) return;
       const state = said(ev);
       if (state === "interactive") {
         // A puzzle the visitor is solving gets the long wait, and only its own check ends it.
@@ -85,43 +94,11 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
       // Escape pressed inside the frame, where this window cannot hear it.
       else if (state === "cancelled") cancel();
     };
-    const open = (): void => {
-      if (dialog) return;
-      dialog = document.createElement("dialog");
-      dialog.setAttribute("aria-label", label);
-      // Laid out while still closed, which the browser would hide, so the frame has its size from the start.
-      dialog.style.cssText =
-        "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;" +
-        "display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);visibility:hidden";
-      frame = document.createElement("iframe");
-      frame.title = label;
-      frame.src = pageUrl + "?quiet=1&t=" + Date.now();
-      frame.style.cssText =
-        "width:340px;max-width:92vw;height:240px;border:0;border-radius:12px;" +
-        "background:var(--moss-color-surface,#fff);box-shadow:var(--moss-elevation-3)";
-      dialog.appendChild(frame);
-      document.body.appendChild(dialog);
-      dialog.addEventListener("click", onClick);
-      dialog.addEventListener("close", cancel);
-    };
-
     window.addEventListener("message", onMessage);
-    // The lighter page gives up sooner than an early check does, so there the press asks at once as well.
-    const joins = early?.pending() && pageUrl === early.pageUrl;
-    let timer = window.setTimeout(failOpen, joins ? STALL_MS : QUIET_MS);
-    if (early) early.heard = (news) => {
-      if (news === "passed") finish(() => resolve(true));
-      else if (news === "silent") open();
-      else if (news === "wants the visitor") {
-        // The check that asked had its time; the one that shows the box needs its own.
-        window.clearTimeout(timer);
-        timer = window.setTimeout(failOpen, QUIET_MS);
-        open();
-      }
-      // The last one stalled, and its report lets the post through; a check of the press's own is still to answer.
-      else if (!early.pending() && !dialog) finish(() => resolve(true));
-    };
-    if (!joins) open();
+    dialog.addEventListener("click", onClick);
+    dialog.addEventListener("close", cancel);
+    let timer = window.setTimeout(failOpen, QUIET_MS);
+    if (early) early.heard = () => finish(() => resolve(true));
   });
 }
 
@@ -134,19 +111,13 @@ const said = (ev: MessageEvent): string | undefined => (ev.data as { moss_captch
  */
 const isStall = (began: number): boolean => performance.now() - began >= STALL_MS - 1000;
 
-type News = "passed" | "silent" | "stalled" | "wants the visitor";
-
 interface Early {
   pageUrl: string;
   holder: HTMLElement;
-  /** Whether a check here may still pass within its time. */
-  pending(): boolean;
-  /** Whether one may pass at all, as a check that stalled still can. */
-  listening(): boolean;
   /** Stops them: a report they made now would take an ask that has been answered. */
   end(): void;
-  /** What the press waiting on these checks is told. */
-  heard: ((news: News) => void) | null;
+  /** Ends the wait of a press, once one passed or the last gave up. */
+  heard: (() => void) | null;
 }
 let running: Early | null = null;
 
@@ -174,14 +145,7 @@ export function checkEarly(pageUrl: string): void {
     for (const check of checks) check.frame.remove();
   };
 
-  const self: Early = {
-    pageUrl,
-    holder,
-    pending: () => checks.some((c) => c.frame.isConnected && !c.stalled),
-    listening: () => checks.some((c) => c.frame.isConnected),
-    end,
-    heard: null,
-  };
+  const self: Early = { pageUrl, holder, end, heard: null };
   window.addEventListener("message", function onMessage(ev: MessageEvent): void {
     if (running !== self) return window.removeEventListener("message", onMessage);
     const check = checks.find((c) => c.frame.isConnected && c.frame.contentWindow === ev.source);
@@ -189,15 +153,15 @@ export function checkEarly(pageUrl: string): void {
     if (!check || !state) return;
     if (state === "passed" && !check.stalled && isStall(check.began)) {
       check.stalled = true;
-      self.heard?.("stalled");
+      if (checks.every((c) => c.stalled)) self.heard?.();
     } else {
       end();
-      self.heard?.(state === "passed" ? "passed" : "wants the visitor");
+      if (state === "passed") self.heard?.();
     }
   });
   running = self;
   document.body.append(holder);
   begin();
-  // A press waiting here has a check of its own to begin, the only kind that can show itself.
-  const retry = window.setTimeout(() => (self.heard ? self.heard("silent") : begin()), RETRY_MS);
+  // Not beside the check of a press, which is the second then.
+  const retry = window.setTimeout(() => self.heard || begin(), RETRY_MS);
 }

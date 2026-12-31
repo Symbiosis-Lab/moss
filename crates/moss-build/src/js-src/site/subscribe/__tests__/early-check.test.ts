@@ -133,7 +133,6 @@ describe('a press while the early check runs', () => {
     says(early()[0], 'passed'); // the first check's stall, which nothing had asked for
     await after(7);
     await press();
-    expect(own()).toBeNull();
     await after(1);
     clears(early()[1]);
     await after(0);
@@ -159,7 +158,7 @@ describe('a press while the early check runs', () => {
     expect(early()).toHaveLength(0);
   });
 
-  test('a pass ends the wait, with no check of its own and one more post', async () => {
+  test('a pass of the early check ends the wait, with one more post', async () => {
     enter();
     await after(1);
     await press();
@@ -172,29 +171,41 @@ describe('a press while the early check runs', () => {
     expect(reports).toBe(0);
   });
 
-  test("a press before the 8 s makes the second check its own, and either's pass counts", async () => {
-    for (const passes of [() => early()[0], () => own()!]) {
-      [posts, cleared] = [[], false];
-      enter();
-      await after(3);
-      await press();
-      await after(4.9);
-      expect(own()).toBeNull();
-      await after(0.2);
-      expect(own()).not.toBeNull();
-      expect(early()).toHaveLength(1);
-      clears(passes());
-      await after(0);
-      expect(state()).toBe('success');
-      expect(document.querySelector('dialog')).toBeNull();
-      expect(posts).toEqual([403, 200]);
-    }
+  test.each([[2, 'the first check'], [9, 'both checks']])('pressed at %s s with %s silent, it asks anew at once', async (pressAt) => {
+    enter();
+    await after(pressAt);
+    await press();
+    expect(own()).not.toBeNull();
+    await after(1);
+    clears(own()!);
+    await after(0);
+    expect(state()).toBe('success');
+    expect(posts).toEqual([403, 200]);
+  });
+
+  test('pressed before the 8 s, no second early check begins', async () => {
+    enter();
+    await after(2);
+    await press();
+    await after(10);
+    expect(early()).toHaveLength(1);
+  });
+
+  test("pressed before the 8 s, the wait is over when the early check gives up, before the press's own does", async () => {
+    enter();
+    await after(3);
+    await press();
+    await after(12);
+    clears(early()[0]);
+    await after(0);
+    expect([state(), reports]).toEqual(['success', 0]);
+    expect(own()).toBeNull();
   });
 
   test('sent to the lighter page, which gives up sooner, the press asks there at once and an early pass still counts', async () => {
     page = `${CAPTCHA}watch/`;
     enter();
-    await after(1);
+    await after(9);
     await press();
     expect(own()!.src).toContain('/captcha/watch/?quiet=1');
     clears(early()[0]);
@@ -216,9 +227,9 @@ describe('a press while the early check runs', () => {
 
   test("the first check's stall does not end the wait while another runs", async () => {
     enter();
-    await after(3);
+    await after(9);
     await press();
-    await after(12);
+    await after(6);
     clears(early()[0]);
     await after(0);
     expect(state()).toBe('loading');
@@ -260,20 +271,11 @@ describe('a press while the early check runs', () => {
     expect(state()).toBe('loading');
   });
 
-  test('sent to the lighter page, the press has the second check, and no third begins', async () => {
-    page = `${CAPTCHA}watch/`;
+  test('nothing ever answers: reported, then posted, 20 s after the press', async () => {
     enter();
-    await after(1);
+    await after(9);
     await press();
-    await after(10);
-    expect([early().length, own() !== null]).toEqual([1, true]);
-  });
-
-  test('nothing ever answers: reported, then posted, 15 s after the press', async () => {
-    enter();
-    await after(3);
-    await press();
-    await after(14.9);
+    await after(19.9);
     expect([state(), reports]).toEqual(['loading', 0]);
     await after(0.2);
     expect([state(), reports]).toEqual(['success', 1]);
@@ -303,33 +305,16 @@ describe('a press while the early check runs', () => {
     expect(posts).toEqual([403, 200]);
   });
 
-  // Seconds: the press after entering, the wait before any check wants the reader, and the latest its box may show after the press.
-  test.each([
-    [1, 8, 15],
-    [1, 10, 17],
-    [9, 8.5, 8.5],
-    [11, 10, 10],
-    [13, 12, 12],
-  ])('pressed at %s s and wanted after %s s, the reader gets the box', async (pressAt, wantedAfter, shownBy) => {
+  test.each(['interactive', 'failed'])('an early check that says %s after the press does not lengthen the wait', async (word) => {
     enter();
-    const wants = new Map<HTMLIFrameElement, number>();
-    const pass = async (seconds: number) => {
-      for (let t = 0; t < seconds * 2; t++) {
-        for (const frame of [...early(), own()]) {
-          if (!frame) continue;
-          const age = (wants.get(frame) ?? 0) + 0.5;
-          wants.set(frame, age);
-          if (age === wantedAfter + 0.5) says(frame, 'interactive');
-        }
-        await after(0.5);
-      }
-    };
-    await pass(pressAt);
+    await after(1);
     await press();
-    await pass(shownBy + 1);
-    expect(document.querySelector('dialog')?.open).toBe(true);
-    await after(44);
-    expect([state(), reports]).toEqual(['loading', 0]);
+    await after(12);
+    says(early()[0], word);
+    await after(7.9);
+    expect(state()).toBe('loading');
+    await after(0.2);
+    expect([state(), reports]).toEqual(['success', 1]);
   });
 
   test('a second address after a pass gets a check of its own', async () => {

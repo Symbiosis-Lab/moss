@@ -4,10 +4,6 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
-### Changed
-
-- On a site hosted by moss, a reader's Subscribe is answered sooner. The check that keeps bots out takes seconds, and it now begins when the reader enters the email field instead of after the press. If it gets no answer for eight seconds a second one starts beside it, and the press takes whichever passes.
-
 ## [0.15.40] - 2026-12-31
 
 ### Fixed
@@ -21,6 +17,7 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - A PDF or another data file is for members only when it is in a members folder, whichever page links to it.
+- On a site hosted by moss, a reader waits less after Subscribe when the bot check gets no answer. A second check starts after eight seconds, the press starts one of its own, and whichever passes first counts.
 
 ## [0.15.39] - 2026-12-31
 
