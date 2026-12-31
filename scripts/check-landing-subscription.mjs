@@ -255,7 +255,8 @@ try {
       }
       console.log(engine.name(), 'desktop leads with Download, everything else with the form, a spent mailed link with its button: PASS');
       // The paper is light on every device, so the writing in the framed editor stays dark: on arrival, right
-      // after a sign-up, and when the device changes over while the page is open.
+      // after a sign-up, and when the device changes over while the page is open. Someone who signed up
+      // before gets the form like everyone else.
       for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) for (const colorScheme of ['dark', 'light']) {
         [place] = PLACES;
         const at = `${engine.name()} ${locale || 'en'} ${colorScheme}`;
@@ -278,12 +279,16 @@ try {
         await page.emulateMedia({ colorScheme: colorScheme === 'dark' ? 'light' : 'dark' });
         await page.waitForTimeout(300);
         await readable('after the device changed over');
+        await page.addInitScript(() => Object.defineProperty(document, 'cookie', { get: () => '__Host-moss_subscribed=1', set() {} }));
+        await page.route('**/_moss/account/session', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
         await page.evaluate(() => localStorage.setItem('preview-theme', 'dark'));
         await page.reload();
         await readable('with dark saved as the theme');
+        await page.waitForFunction(() => document.documentElement.dataset.landingWired === 'true');
+        for (const { email } of PLACES) if (!await page.evaluate((e) => document.querySelector(e).getBoundingClientRect().height > 0, email)) fail(`${at}: coming back after a sign-up, ${email} is gone`);
         await page.close();
       }
-      console.log(engine.name(), 'the editor is readable in dark and light: PASS');
+      console.log(engine.name(), 'the editor is readable in dark and light, and a subscriber who comes back gets the form: PASS');
       // The mailed link: the top form asks for the press, and after it both forms say the reader is subscribed.
       for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
         [place] = PLACES;
