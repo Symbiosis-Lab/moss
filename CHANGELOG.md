@@ -4,6 +4,8 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.40] - 2026-12-31
+
 ### Fixed
 
 - In the preview, a looping clip in the text plays on while you edit the page around it. Before, an edit could blank the clip and start it again from its first frame.
@@ -12,13 +14,17 @@ All notable changes to moss will be documented here.
 - Cut and Copy in the editor do nothing when nothing is selected. They took the whole line.
 - Cut after clicking a page's name above the file list leaves the page's text alone.
 
+### Changed
+
+- A PDF or another data file is for members only when it is in a members folder, whichever page links to it.
+
 ## [0.15.39] - 2026-12-31
 
 ### Fixed
 
 - `moss guide` now says that paying readers can come over from Ghost and how: moss writes their addresses to a list in `.moss/lists/`. It said that paid access was not available yet. It also covers iPhone photos, equations and vertical type.
 - A newsletter of a members-only post starts from the part everyone may read. If a draft may still have members' text, the newsletter window says so when you open it.
-- On a Mac, a moss that can't update where it was opened, such as from Downloads or a disk image, says to drag it to Applications in the Finder instead of downloading an update that fails.
+- On a Mac, a moss that can't update where it was opened, such as from a disk image, says to drag it to Applications in the Finder instead of downloading an update that fails.
 
 ### Changed
 
