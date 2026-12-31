@@ -23,7 +23,7 @@ if (shotsAt) await mkdir(shotsAt, { recursive: true });
 const ENDPOINT = 'https://api.mosspub.com/api/sites/landing/subscribe';
 const CAPTCHA = 'https://api.mosspub.com/captcha/';
 const EMAIL = 'verification@example.invalid';
-// The page offers one form under its title and one at the close, each on its own ground.
+// The page offers one form under its title (on a desktop, only to a reader whose link asks for it) and one at the close, each on its own ground.
 const PLACES = [
   { name: 'opening', form: '#beta-form', email: '#beta-email', around: '.opening-signup', track: 'subscribe-submit', ground: 'rgb(250, 248, 245)', button: 'rgb(44, 40, 37)', subscribed: 'rgb(93, 88, 83)', statusFont: '15px' },
   { name: 'closing', form: '#closing-form', email: '#closing-email', around: '#beta', track: 'subscribe-submit-end', ground: 'rgb(16, 17, 16)', button: 'rgb(255, 255, 255)', subscribed: 'rgba(255, 255, 255, 0.75)', statusFont: '13px' },
@@ -84,7 +84,7 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
     if (mock.answer === 'offline') return route.abort('failed');
     return route.fulfill({ status: mock.answer.status, contentType: 'application/json', body: JSON.stringify(mock.answer.body) });
   });
-  await page.goto(new URL(locale, baseURL).href);
+  await page.goto(new URL(place.name === 'opening' && !locale.includes('#') ? `${locale}#beta-form` : locale, baseURL).href);
   if (place.name === 'closing') await page.evaluate(() => window.mossLanding?.openSignup());
   await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.landingWired === 'true'; }, place.email, { timeout: 20000 });
   return { page, mock };
@@ -193,7 +193,7 @@ try {
         console.log(engine.name(), 'cached old page: form stays hidden: PASS');
         await page.close();
       }
-      // On desktop the top form fades with the title, so nothing that scrolls to it may stop where it has gone.
+      // On a wide screen the top form fades with the title, so nothing that scrolls to it may stop where it has gone.
       {
         [place] = PLACES;
         const { page, mock } = await openForm(browser, '#beta-form', { reducedMotion: 'no-preference' });
@@ -214,6 +214,46 @@ try {
         console.log(engine.name(), place.name, 'shown on arrival by link, after a refused address and after narrowing: PASS');
         await page.close();
       }
+      // Where moss can be installed, Download leads: the opening form is gone, for the keyboard too, unless
+      // the reader's link asks for it. A touch screen or a narrow window keeps it.
+      [place] = PLACES;
+      const arrive = async (device, address) => {
+        const page = await browser.newPage(device);
+        await page.route('https://api.mosspub.com/**', (route) => route.fulfill({ status: 410, contentType: 'application/json', body: '{}' }));
+        await page.goto(new URL(address, baseURL).href);
+        await page.waitForFunction(() => document.documentElement.dataset.landingWired === 'true');
+        return page;
+      };
+      for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
+        const touch = { isMobile: true, hasTouch: true };
+        for (const [name, device, form] of [
+          ['desktop', { viewport: { width: 1440, height: 900 } }, false],
+          ['the narrowest desktop', { viewport: { width: 901, height: 900 } }, false],
+          ['narrow desktop window', { viewport: { width: 900, height: 900 } }, true],
+          ['phone that claims a mouse', { viewport: { width: 390, height: 844 } }, true],
+          ['phone', { viewport: { width: 390, height: 844 }, ...touch }, true],
+          ['phone turned sideways', { viewport: { width: 932, height: 430 }, ...touch }, true],
+          ['tablet', { viewport: { width: 1180, height: 820 }, ...touch }, true],
+        ]) {
+          const page = await arrive(device, locale);
+          const sees = await page.evaluate(() => {
+            const first = (e) => { const r = e.getBoundingClientRect(); return e.checkVisibility() && r.height > 0 && r.top < innerHeight; };
+            const email = document.querySelector('#beta-email'); email.focus();
+            return { form: first(document.querySelector('#beta-form')), focus: document.activeElement === email, close: document.querySelector('#closing-form').checkVisibility(),
+              title: document.querySelector('#intro h1').getBoundingClientRect().top / innerHeight, buttons: [...document.querySelectorAll('#c1 .btns a')].filter(first).length };
+          });
+          if (sees.form !== form || sees.focus !== form || !sees.close) fail(`${engine.name()} ${locale || 'en'} ${name}: ${JSON.stringify(sees)}`);
+          if (name === 'desktop' && (sees.buttons !== 2 || Math.abs(sees.title - .25) > .01)) fail(`${engine.name()} ${locale || 'en'} ${name}: Download and Get started do not lead: ${JSON.stringify(sees)}`);
+          await page.close();
+        }
+        const page = await arrive({ viewport: { width: 1440, height: 900 } }, `${locale}#moss-subscribe=spent`);
+        const press = page.locator(`${place.form} .moss-btn`);
+        await press.click();
+        await waitState(page, 'error');
+        if (!await press.isVisible()) fail(`${engine.name()} ${locale || 'en'}: a spent mailed link takes the form away on a desktop`);
+        await page.close();
+      }
+      console.log(engine.name(), 'desktop leads with Download, everything else with the form, a spent mailed link with its button: PASS');
       // The mailed link: the top form asks for the press, and after it both forms say the reader is subscribed.
       for (const locale of ['', 'de/', 'zh-hans/', 'zh-hant/']) {
         [place] = PLACES;

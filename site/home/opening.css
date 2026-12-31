@@ -25,3 +25,9 @@
 @media (max-width: 360px) { .opening-lede { display: none; } }
 /* With no script driving the scroll, nothing fades. */
 html:is(:not(.js), [data-static]) .opening-more { opacity: 1; visibility: visible; }
+/* On a desktop moss can be installed, so Download leads and the sign-up waits at the close. The width
+   counts too: some phones claim a fine pointer. */
+@media (min-width: 901px) and (pointer: fine) {
+  html:not(.asked-signup) .opening-more { display: none; }
+  html:not(.asked-signup) #intro .intro-in { top: 25svh; }
+}

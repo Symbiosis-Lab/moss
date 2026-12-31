@@ -497,7 +497,9 @@
   }
 </style>
 
-<script>document.documentElement.classList.add('js'); history.scrollRestoration = 'manual';</script>
+<script>document.documentElement.classList.add('js'); history.scrollRestoration = 'manual';
+// A mailed link confirms in the opening form, and a link can name that form: then a desktop shows it too (home/opening.css).
+if (/^#(moss-subscribe=|beta-form$)/.test(location.hash)) document.documentElement.classList.add('asked-signup');</script>
 <script>
 // The form shows before home/subscribe.js arrives. A press in between spins and waits for it;
 // if the file fails, the browser posts the form itself.

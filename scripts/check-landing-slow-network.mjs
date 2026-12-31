@@ -54,7 +54,7 @@ async function noScript(browser, locale) {
   const overlap = await page.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll('.scene')].map((s) => s.getBoundingClientRect().bottom)) - document.querySelector('#five').getBoundingClientRect().top));
   assert(overlap <= 1, `${locale || 'en'} with scripts off at 1440px: the close rides ${overlap}px up over the copy`);
   const signup = await page.evaluate(() => ({ forms: [...document.querySelectorAll('.signup')].filter((f) => f.getBoundingClientRect().height > 0).length, says: [...document.querySelectorAll('.opening-signup noscript p, #five-in > noscript p')].filter((p) => p.getBoundingClientRect().height > 0).length }));
-  assert(signup.forms === 0 && signup.says === 2, `${locale || 'en'} with scripts off: the sign-up does not say it needs JavaScript: ${JSON.stringify(signup)}`);
+  assert(signup.forms === 0 && signup.says === 1, `${locale || 'en'} with scripts off: the sign-up does not say it needs JavaScript: ${JSON.stringify(signup)}`);
   await context.close();
 }
 
