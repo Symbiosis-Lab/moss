@@ -6,6 +6,7 @@ import { Facet, StateEffect, type EditorState, type Extension } from '@codemirro
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { t } from '../../../i18n/index';
 import { blockEmbedOnLine, type ResolveImageFn, type ResolveEmbedFn } from './embed-lines';
+import { pendingOf } from '../pending-insert';
 import { refsResolvedEffect } from '../../cm-reference-resolver';
 
 export type TileKind = 'picture' | 'video' | 'audio' | 'pdf' | 'page' | 'folder' | 'app' | 'model' | 'external' | 'missing' | 'unreadable';
@@ -54,6 +55,8 @@ export const tilesChanged = (effects: readonly StateEffect<unknown>[]): boolean 
 
 /** The attributes of the `!` hang of an embed alone on its line: a named button that is also the line's grip. */
 export function tileAttributes(state: EditorState, pos: number): Record<string, string> {
+  const pending = pendingOf(state);
+  if (pending && pos >= pending.from && pos < pending.to) return {}; // a half-typed name is not a missing file
   const embed = blockEmbedOnLine(state, pos);
   const tile = embed && state.facet(tileOfFacet)?.(embed.parts.target, embed.parts.syntax === 'wikilink-embed');
   if (!embed || !tile) return {};

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { folderOf, openProject, seedFrom } from './fixtures';
 
@@ -54,4 +56,23 @@ test.each([
 test('a framing page on another origin leaves the editor on its own project', () => {
   const crossOrigin = new Proxy({}, { get() { throw new DOMException('Blocked a frame', 'SecurityError'); } });
   expect(seedFrom(crossOrigin)).toBeUndefined();
+});
+
+/** Width and height from a JPEG's frame header. */
+function jpegSize(file: Buffer): [number, number] {
+  for (let at = 2; ; at += 2 + file.readUInt16BE(at + 2)) if (file[at + 1] >= 0xc0 && file[at + 1] <= 0xc2) return [file.readUInt16BE(at + 7), file.readUInt16BE(at + 5)];
+}
+
+test.each([['en', 'blake'], ['de', 'blake'], ['zh-hant', 'zhuda'], ['zh-hans', 'zhuda']])('%s offers pictures that the homepage serves, at their real size', (lang, folder) => {
+  const dir = join(import.meta.dirname, '../../../../site/home', folder, 'pictures');
+  const { vault, pictureBase } = openProject(lang);
+  expect(pictureBase).toBe(`/home/${folder}/pictures`);
+  const names = vault.pictureTargets('').map((row) => row.insert);
+  expect(names).toHaveLength(4);
+  for (const name of names) {
+    expect(existsSync(join(dir, name)), name).toBe(true);
+    const file = readFileSync(join(dir, name)), asset = vault.resolveAsset(name)!;
+    expect([name, asset.width, asset.height, asset.size_bytes]).toEqual([name, ...jpegSize(file), file.length]);
+  }
+  expect(readdirSync(dir).map((name) => name.normalize('NFC'))).toEqual(expect.arrayContaining(names));
 });

@@ -10,7 +10,7 @@ import { isHttpUrl } from '../ui/shared/url-scheme';
 import { folderHomeTakeover } from '../ui/editor/session/node-class';
 import type {
   DirEntry, EditorFileInfo, EditorReferenceResolution, EngineResult, HeadingState, JsonValue, PagePosition, PageSource, ParsedFrontmatter,
-  PickedRef, RenameRefsSummary, RestoreReport, SaveResult, TemplateMeta, TreeNode, UndoResult,
+  PickedRef, RenameRefsSummary, ResolvedAsset, RestoreReport, SaveResult, TemplateMeta, TreeNode, UndoResult,
   VersionContent, VersionList, VersionRow, VersionScope, WikilinkCompletion,
 } from '@symbiosis-lab/moss-ui';
 
@@ -129,10 +129,14 @@ interface TemplateRecord {
   body: string;
 }
 
+/** A picture in the folder: its file name at the root, and what the engine would measure. */
+export interface Picture { name: string; width: number; height: number; size: number }
+
 type Moved = RenameRefsSummary["moved"][number];
 
 export class Vault {
   private files = new Map<string, FileRecord>();
+  private pictures: Picture[] = [];
   private dirs = new Map<string, number>(); // abs path -> mtime, root included
   private templates = new Map<string, TemplateRecord>();
   private mtimeCounter = 1_790_000_000;
@@ -162,6 +166,10 @@ export class Vault {
     const abs = join(this.root, relPath);
     this.ensureDir(parentOf(abs));
     this.files.set(abs, { frontmatter, body, mtime: this.touch() });
+  }
+
+  seedPictures(pictures: Picture[]): void {
+    this.pictures = pictures;
   }
 
   private directChildren(dirAbs: string): { dirs: string[]; files: string[] } {
@@ -349,9 +357,28 @@ export class Vault {
     return [...pages, ...folders].filter((row) => row.label.toLowerCase().includes(q));
   }
 
+  /** The pictures whose name holds `prefix`, as `![[` offers them. */
+  pictureTargets(prefix: string): WikilinkCompletion[] {
+    const q = prefix.toLowerCase();
+    return this.pictures.filter((p) => p.name.toLowerCase().includes(q)).map((p) => ({ insert: p.name, label: p.name, detail: null, kind: "asset" }));
+  }
+
+  resolveAsset(name: string): ResolvedAsset | null {
+    const picture = this.pictures.find((p) => p.name === name);
+    if (!picture) return null;
+    return {
+      absolute_path: join(this.root, name), request_url: `/${name}`, mime_type: "image/jpeg", width: picture.width, height: picture.height,
+      size_bytes: picture.size, provenance: "literal", rung_widths: [], offers_original: false,
+    };
+  }
+
   resolveReference(text: string, isEmbed: boolean): EditorReferenceResolution {
     if (isHttpUrl(text)) {
       return { target: text, is_embed: isEmbed, kind: { kind: "external", data: { url: text } }, resolved: null, url: null, anchor: null, resolved_path: null, message: null, candidates: [] };
+    }
+    const picture = this.resolveAsset(text);
+    if (picture) {
+      return { target: text, is_embed: isEmbed, kind: { kind: "image" }, resolved: picture, url: null, anchor: null, resolved_path: text, message: null, candidates: [] };
     }
     const name = text.split("#")[0];
     const page = [...this.files.keys()].find((f) => stem(baseName(f)) === baseName(name)) ?? null;

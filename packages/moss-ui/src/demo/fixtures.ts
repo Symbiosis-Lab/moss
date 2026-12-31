@@ -1,5 +1,5 @@
 /** The sample projects the demo opens, one per language. Sources: fixtures/README.md. */
-import { parseFlatFrontmatter, Vault } from './vault';
+import { parseFlatFrontmatter, Vault, type Picture } from './vault';
 
 import blakeHomeMd from "./fixtures/blake/William Blake.md";
 import blakeHomeDeMd from "./fixtures/blake-de/William Blake.md";
@@ -27,6 +27,9 @@ import yushiHansMd from "./fixtures/zhuda-hans/画/鱼石图.md";
 interface Project {
   name: string;
   pages: Record<string, string>;
+  /** Its pictures, and where the homepage serves them. */
+  pictures: Picture[];
+  pictureBase: string;
   /** The page that opens, which is also the one with versions. */
   open: string;
   label: string;
@@ -45,7 +48,25 @@ const earlier = (body: string): [string, string] => {
   return [newer, withoutFirstBlock(newer)];
 };
 
+/** The files of site/home/blake/pictures. */
+const BLAKE_PICTURES: Picture[] = [
+  { name: "Newton.jpg", width: 640, height: 490, size: 101284 },
+  { name: "The Tyger.jpg", width: 475, height: 640, size: 64128 },
+  { name: "The Ghost of a Flea.jpg", width: 468, height: 640, size: 72186 },
+  { name: "Canterbury Pilgrims.jpg", width: 640, height: 237, size: 45033 },
+];
+
+/** The files of site/home/zhuda/pictures, named as the reader's script writes them. */
+const zhudaPictures = (portrait: string, bird: string, lotus: string, fish: string): Picture[] => [
+  { name: `${portrait}.jpg`, width: 426, height: 640, size: 74698 },
+  { name: `${bird}.jpg`, width: 337, height: 640, size: 14217 },
+  { name: `${lotus}.jpg`, width: 318, height: 640, size: 45906 },
+  { name: `${fish}.jpg`, width: 280, height: 640, size: 23883 },
+];
+
 const BLAKE: Project = {
+  pictures: BLAKE_PICTURES,
+  pictureBase: '/home/blake/pictures',
   name: "William Blake",
   pages: {
     "William Blake.md": blakeHomeMd,
@@ -64,6 +85,8 @@ const BLAKE: Project = {
 const BLAKE_DE: Project = { ...BLAKE, pages: { ...BLAKE.pages, "William Blake.md": blakeHomeDeMd } };
 
 const ZHUDA: Project = {
+  pictures: zhudaPictures("個山小像", "孤禽圖", "荷花翠鳥圖", "魚"),
+  pictureBase: '/home/zhuda/pictures',
   name: "八大山人",
   pages: {
     "八大山人.md": zhudaHomeMd,
@@ -79,6 +102,8 @@ const ZHUDA: Project = {
 };
 
 const ZHUDA_HANS: Project = {
+  pictures: zhudaPictures("个山小像", "孤禽图", "荷花翠鸟图", "鱼"),
+  pictureBase: '/home/zhuda/pictures',
   name: "八大山人",
   pages: {
     "八大山人.md": zhudaHansHomeMd,
@@ -96,15 +121,16 @@ const ZHUDA_HANS: Project = {
 const PROJECTS: Record<string, Project> = { de: BLAKE_DE, "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
 
 /** The project a page in `lang` opens, and the page that opens first, relative to its root. */
-export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
-  const { name, pages, open, label, older } = PROJECTS[lang] ?? BLAKE;
+export function openProject(lang: string): { vault: Vault; defaultOpenRel: string; pictureBase?: string } {
+  const { name, pages, pictures, pictureBase, open, label, older } = PROJECTS[lang] ?? BLAKE;
   const vault = folderOf(name, pages, lang);
+  vault.seedPictures(pictures);
   const [newer, oldest] = older(parseFlatFrontmatter(pages[open]).body);
   vault.seedVersions(open, [
     { publishedAt: "2026-09-15T09:30:00Z", trigger: "manual", label, body: newer },
     { publishedAt: "2026-09-10T14:00:00Z", trigger: "publish", label: null, body: oldest },
   ]);
-  return { vault, defaultOpenRel: open };
+  return { vault, defaultOpenRel: open, pictureBase };
 }
 
 /** A row the framing page adds to the folder's own menu. */

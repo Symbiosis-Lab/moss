@@ -7,6 +7,8 @@ All notable changes to moss will be documented here.
 ### Fixed
 
 - `moss guide` now says that paying readers can come over from Ghost and how: moss writes their addresses to a list in `.moss/lists/`. It said that paid access was not available yet. It also covers iPhone photos, equations and vertical type.
+- In a narrow editor, the preview of a suggested picture no longer covers the list of suggestions. It stands beside the list where there is room, and under it where there is not.
+- While you type a picture's name after `![[`, the margin no longer marks the half-typed name as a missing file.
 
 ### Changed
 

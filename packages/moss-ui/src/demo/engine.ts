@@ -43,9 +43,13 @@ export function demoCommands(v: Vault, comments?: DemoComments, builtUrl: (relPa
     resolveUrlForFile: async (path) => ok(builtUrl(path.slice(v.root.length + 1))),
     resolveExpectedUrlForFile: async (path) => ok(builtUrl(path.slice(v.root.length + 1))),
     resolveUrlForFolder: async (path) => ok(v.urlOf(path)),
-    wikilinkCompletions: async (prefix, _from, _syntax, page, kinds) => ok(page === null && !kinds?.length ? v.linkTargets(prefix) : []),
+    wikilinkCompletions: async (prefix, _from, syntax, page, kinds) => {
+      if (page !== null) return ok([]);
+      const pictures = syntax === 'embed' || kinds?.includes('Image') ? v.pictureTargets(prefix) : [];
+      return ok(pictures.length || kinds?.length ? pictures : v.linkTargets(prefix));
+    },
     editorResolveReferences: async (targets) => ok(targets.map((t) => v.resolveReference(t.text, t.is_embed))),
-    editorResolveAsset: async () => ok(null),
+    editorResolveAsset: async (name) => ok(v.resolveAsset(name)),
     assetRefForPath: async (path, fromPage) => v.assetRefForPath(path, fromPage),
 
     createFiles: async (files) => v.createFiles(files),

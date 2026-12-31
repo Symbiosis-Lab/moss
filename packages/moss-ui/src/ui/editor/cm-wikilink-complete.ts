@@ -15,7 +15,7 @@ import { completionSource } from './cm-completion.js';
 import { beginPending, pendingInsertExtension } from './cm/pending-insert.js';
 import { syntaxTree } from '@codemirror/language';
 import type { Extension, EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Direction, EditorView, type Rect } from '@codemirror/view';
 
 export type { WikilinkCompleteOptions, WikilinkCompletionItem } from '@symbiosis-lab/moss-syntax';
 import type { WikilinkCompleteOptions } from '@symbiosis-lab/moss-syntax';
@@ -124,6 +124,29 @@ function silentInCode(
 }
 
 /**
+ * The preview card beside the list where it fits, else under it: CodeMirror's own placement lays the card over the
+ * other rows in a narrow editor. With no room under the list it goes above, and with none there either, over the
+ * rows below the highlighted one, or above it.
+ */
+export function placePreview(view: EditorView, list: Rect, option: Rect, info: Rect, space: Rect): { style: string; class: string } {
+  const GAP = 4, MAX = 400;
+  const width = info.right - info.left, height = info.bottom - info.top;
+  const room = { left: list.left - space.left, right: space.right - list.right };
+  const [first, second] = view.textDirection === Direction.RTL ? ['left', 'right'] as const : ['right', 'left'] as const;
+  const side = width <= room[first] ? first : width <= room[second] ? second : null;
+  if (side) {
+    const top = Math.max(space.top, Math.min(option.top, space.bottom - height)) - list.top;
+    return { style: `top: ${top}px; max-width: ${Math.min(MAX, room[side])}px`, class: `cm-completionInfo-${side}` };
+  }
+  const top = (list.bottom + GAP + height <= space.bottom ? list.bottom + GAP
+    : list.top - GAP - height >= space.top ? list.top - GAP - height
+      : option.bottom + height <= space.bottom ? option.bottom : option.top - height) - list.top;
+  const edge = first === 'left' ? 'right' : 'left';
+  const across = first === 'left' ? list.right - space.left : space.right - list.left;
+  return { style: `top: ${top}px; ${edge}: 0; max-width: ${Math.min(MAX, across)}px`, class: 'cm-completionInfo-under' };
+}
+
+/**
  * Build the full CM6 completion extension: autocomplete dropdown (Rust-backed
  * targets) + bracket auto-close on typing.
  */
@@ -131,7 +154,7 @@ export function wikilinkCompleteExtension(
   opts: WikilinkCompleteOptions,
 ): Extension {
   return [
-    autocompletion({ override: [silentInCode(completionSource(opts))], tooltipClass: () => 'moss-menu', optionClass: () => 'moss-menu-row' }),
+    autocompletion({ override: [silentInCode(completionSource(opts))], tooltipClass: () => 'moss-menu', optionClass: () => 'moss-menu-row', positionInfo: placePreview }),
     wikilinkBracketCloseHandler(),
     pendingInsertExtension,
   ];

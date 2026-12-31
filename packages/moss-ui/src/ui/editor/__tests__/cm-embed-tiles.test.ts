@@ -8,6 +8,7 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { MARKDOWN_EXTENSIONS } from '../cm-editor';
 import { markdownStyleExtension } from '../cm-markdown-style';
 import { embedTilesExtension, tileFor } from '../cm/embed/embed-tiles';
+import { beginPending, commitPending, pendingInsertExtension } from '../cm/pending-insert';
 import type { ResolveEmbedFn, ResolveImageFn } from '../cm/embed/embed-lines';
 
 beforeAll(() => {
@@ -65,7 +66,7 @@ describe('the tile on the line', () => {
     document.body.appendChild(parent);
     view = new EditorView({
       parent,
-      state: EditorState.create({ doc: src, extensions: [markdown({ extensions: [...MARKDOWN_EXTENSIONS, wikilinkConfig] }), markdownStyleExtension(), embedTilesExtension({ resolveImage, resolveEmbed })] }),
+      state: EditorState.create({ doc: src, extensions: [markdown({ extensions: [...MARKDOWN_EXTENSIONS, wikilinkConfig] }), markdownStyleExtension(), pendingInsertExtension, embedTilesExtension({ resolveImage, resolveEmbed })] }),
     });
     forceParsing(view, src.length, 1e9);
   }
@@ -105,6 +106,18 @@ describe('the tile on the line', () => {
         ['unreadable', false, ''],
       ]);
     })();
+  });
+
+  test('a name still being typed has no missing mark; the finished one has its tile', () => {
+    mount('', undefined, () => ({ kind: 'not-found' }));
+    beginPending(view, 0, 0, '![[', ']]');
+    view.dispatch({ changes: { from: 3, insert: 'New' }, selection: { anchor: 6 }, userEvent: 'input.type' });
+    forceParsing(view, view.state.doc.length, 1e9);
+    expect(view.state.doc.toString()).toBe('![[New]]');
+    expect(tiles()).toEqual([]);
+    commitPending(view, '![[Newton.jpg]]');
+    forceParsing(view, view.state.doc.length, 1e9);
+    expect(tiles().map((t) => t.dataset.tile)).toEqual(['missing']);
   });
 
   test('the tile distinguishes wiki from Markdown for identical targets', () => {

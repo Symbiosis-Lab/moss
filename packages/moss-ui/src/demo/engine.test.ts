@@ -75,3 +75,27 @@ describe('a new page or folder for a page lands where the app puts it', () => {
     expect(await create(send, 'index.md', 'folder', name)).toMatchObject({ path: `${name}/${name}.md`, reference: `![[${name}/]]` });
   });
 });
+
+describe("the folder's pictures", () => {
+  const v = new Vault('/site', 'site', 'en');
+  v.seedFile('index.md', {}, 'x');
+  v.seedPictures([{ name: 'Newton.jpg', width: 640, height: 490, size: 9 }, { name: 'The Tyger.jpg', width: 475, height: 640, size: 9 }]);
+  const send = demoTransport(v);
+  const offered = async (syntax: string, kinds: string[] | null, prefix = '') =>
+    (await send('wikilink_completions', { prefix, fromFile: '/site/index.md', syntax, page: null, allowedKinds: kinds }) as { insert: string }[]).map((row) => row.insert);
+
+  test('`![[` offers them, narrowed by what is typed, and a link does not', async () => {
+    expect(await offered('embed', null)).toEqual(['Newton.jpg', 'The Tyger.jpg']);
+    expect(await offered('embed', null, 'new')).toEqual(['Newton.jpg']);
+    expect(await offered('embed', null, 'ind')).toEqual(['index']); // a page can be shown inside another
+    expect(await offered('wikilink', null)).not.toContain('Newton.jpg');
+    expect(await offered('inline', ['Image'])).toEqual(['Newton.jpg', 'The Tyger.jpg']);
+  });
+
+  test('one that is there resolves to its file and size, and another name does not', async () => {
+    expect(await send('editor_resolve_asset', { target: 'Newton.jpg', fromFile: '/site/index.md' })).toMatchObject({ request_url: '/Newton.jpg', width: 640, height: 490 });
+    expect(await send('editor_resolve_asset', { target: 'Absent.jpg', fromFile: '/site/index.md' })).toBeNull();
+    const [found, absent] = await send('editor_resolve_references', { targets: [{ text: 'Newton.jpg', is_embed: true }, { text: 'Absent.jpg', is_embed: true }] }) as { kind: { kind: string } }[];
+    expect([found.kind.kind, absent.kind.kind === 'image']).toEqual(['image', false]);
+  });
+});

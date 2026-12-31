@@ -15,8 +15,8 @@ const lang = params.get('lang') ?? 'en';
 const seed = params.get('seed') === 'parent' ? seedFrom(window.parent) : undefined;
 // Without this, a broken seed opens the built-in project and looks like it worked.
 if (params.get('seed') === 'parent' && !seed) console.warn('moss demo: ?seed=parent, but the framing page has no usable __mossSeed (missing, malformed, or on another origin); opening the built-in project');
-const { vault, defaultOpenRel } = seed
-  ? { vault: folderOf(seed.name, seed.pages, lang), defaultOpenRel: seed.open }
+const { vault, defaultOpenRel, pictureBase } = seed
+  ? { vault: folderOf(seed.name, seed.pages, lang), defaultOpenRel: seed.open, pictureBase: undefined }
   : openProject(lang);
 
 (window as unknown as { __MOSS_LOCALE__: string }).__MOSS_LOCALE__ = lang;
@@ -100,7 +100,7 @@ fillHost({
   },
   bus,
   comments: comments.moderation,
-  sourceAssetBase: '/__moss/source',
+  sourceAssetBase: pictureBase ?? '/__moss/source',
   openExternal: async (url) => framing?.openExternal ? framing.openExternal(url) : refuse('open_external', 'open-external'),
   pickFiles: async () => {
     refuse('pick_files', 'dialog');

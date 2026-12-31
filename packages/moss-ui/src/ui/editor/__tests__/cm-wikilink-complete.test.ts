@@ -7,6 +7,7 @@ import {
   wikilinkBracketCloseHandler,
   wikilinkCompleteExtension,
   isInCode,
+  placePreview,
   type WikilinkCompleteOptions,
   type WikilinkCompletionItem,
 } from '../cm-wikilink-complete';
@@ -506,5 +507,37 @@ describe('wikilinkCompleteExtension — the source stays silent inside code', ()
   it('does NOT fire for a shortcode fence inside a code block', async () => {
     const doc = 'Docs:\n\n```markdown\n:::hero {image=pho\n```\n';
     expect(await completionsAt(doc, doc.indexOf('=pho') + 4)).toEqual([]);
+  });
+});
+
+describe('placePreview: the preview card never covers the list it explains', () => {
+  const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+  const place = (space: ReturnType<typeof box>, list: ReturnType<typeof box>, dir = 'ltr', row = 10) => {
+    const view = new EditorView({ parent: document.body });
+    Object.defineProperty(view, 'textDirection', { value: dir === 'rtl' ? 1 : 0 });
+    const option = box(list.left, list.top + row, list.right, list.top + row + 30);
+    try { return placePreview(view, list, option, box(0, 0, 200, 150), space); } finally { view.destroy(); }
+  };
+  it('stands beside the list, level with the highlighted row, where it fits', () => {
+    expect(place(box(0, 0, 800, 600), box(50, 100, 300, 260))).toEqual({ style: 'top: 10px; max-width: 400px', class: 'cm-completionInfo-right' });
+  });
+  it('takes the other side when only that one has room, and starts there in right-to-left text', () => {
+    expect(place(box(0, 0, 800, 600), box(500, 100, 750, 260)).class).toBe('cm-completionInfo-left');
+    expect(place(box(0, 0, 800, 600), box(280, 100, 530, 260), 'rtl').class).toBe('cm-completionInfo-left');
+  });
+  it('stays on screen when the highlighted row is near the bottom', () => {
+    expect(place(box(0, 0, 800, 200), box(50, 100, 300, 190)).style).toContain('top: -50px');
+  });
+  it('goes under the list in a narrow editor', () => {
+    expect(place(box(0, 0, 390, 600), box(50, 100, 300, 260))).toEqual({ style: 'top: 164px; left: 0; max-width: 340px', class: 'cm-completionInfo-under' });
+  });
+  it('goes above the list when only that side has room', () => {
+    expect(place(box(0, 0, 390, 450), box(50, 200, 300, 440)).style).toContain('top: -154px');
+  });
+  it('covers the rows before the highlighted one when the card does not fit after it', () => {
+    expect(place(box(0, 0, 390, 300), box(50, 100, 300, 260), 'ltr', 130).style).toContain('top: -20px');
+  });
+  it('covers only the rows after the highlighted one when there is no room around the list', () => {
+    expect(place(box(0, 0, 390, 300), box(50, 100, 300, 260)).style).toContain('top: 40px');
   });
 });
