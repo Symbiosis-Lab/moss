@@ -536,199 +536,57 @@ fn a_data_file_under_a_members_cascade_is_published_only_under_the_gated_prefix(
     assert_absent(&site, ROW);
 }
 
-/// A page that names its own readers, in a folder that names none: the files
-/// it links only below the marker are for the same readers.
+/// Where a file sits decides who can open it. A page for subscribers closes no
+/// file outside their folder, and a public page opens none inside it.
 #[test]
-fn a_file_linked_only_below_the_marker_is_published_only_under_the_gated_prefix() {
+fn a_file_takes_its_readers_from_its_folder_whichever_page_links_it() {
+    let site = site::Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "---\ntitle: Harbour watch\n---\n[Inside](club/plan.pdf)\n"),
+        ("posts/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-05\nmembers: subscribers\n---\nOpen part.\n\n<!--members-only-->\n\n[The plan](plan.pdf)\n\n![The harbour](harbour.jpg)\n"),
+        ("posts/plan.pdf", "%PDF-1.4 outside"),
+        ("posts/harbour.jpg", "jpg"),
+        ("club/index.md", "---\ntitle: Club\ncascade: { members: subscribers }\n---\nClub.\n"),
+        ("club/plan.pdf", "%PDF-1.4 harbour-row-sentinel-552901"),
+    ]);
+    assert!(site.output("posts/plan.pdf").exists(), "a file outside the folder is closed");
+    assert!(!site.output("_gated/posts/plan.pdf").exists());
+    assert!(!site.output("club/plan.pdf").exists(), "a file in the folder has a public copy");
+    assert!(site.html("_gated/club/plan.pdf").contains(ROW));
+    assert_absent(&site, ROW);
+    let gates = gates_of(&site);
+    assert_eq!(gates["_gated/club/plan.pdf"], "subscribers");
+    assert!(!gates.contains_key("_gated/posts/plan.pdf"), "{gates:?}");
+
+    site.write("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n");
+    let notes = site.rebuild_logged().notes;
+    assert!(!notes.iter().any(|line| line.contains("posts/")), "{notes:?}");
+}
+
+/// A closed file is served at its own address to its readers, so a link to it
+/// is not dead.
+#[test]
+fn a_link_to_a_closed_file_is_not_called_dead() {
     let site = site::Site::new(&[
         (".moss/config.toml", CONFIG),
         ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n"),
-        ("posts/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-05\nmembers: subscribers\n---\nOpen part.\n\n<!--members-only-->\n\n[The plan](secret-plan.pdf) and [the table](secret-table.csv).\n"),
-        ("posts/secret-plan.pdf", "%PDF-1.4 harbour-row-sentinel-552901"),
-        ("posts/secret-table.csv", "place,what\nNorth quay,harbour-row-sentinel-552901\n"),
+        ("club/index.md", "---\ntitle: Club\ncascade: { members: subscribers }\n---\nClub.\n"),
+        ("club/report.md", "---\ntitle: Report\n---\n[The plan](plan.pdf)\n"),
+        ("club/plan.pdf", "%PDF-1.4"),
     ]);
-    for name in ["secret-plan.pdf", "secret-table.csv"] {
-        assert!(!site.output(&format!("posts/{name}")).exists(), "{name} has a public copy");
-        assert!(site.html(&format!("_gated/posts/{name}")).contains(ROW), "the gated copy holds {name} whole");
-        assert_absent(&site, name);
-    }
-    assert_absent(&site, ROW);
-    let gated = moss_build::build::emit::members::gated_entries(&manifest_of(&site), &gates_of(&site)).unwrap();
-    let gated = serde_json::to_value(&gated).unwrap();
-    for name in ["secret-plan.pdf", "secret-table.csv"] {
-        assert_eq!(gated[format!("_gated/posts/{name}")], serde_json::json!({ "access": "subscribers", "fallback": "unauthorized" }));
-    }
-}
-
-/// A site of one public page and one page for `readers`, whose part below the
-/// marker is `below`; every file in `data` sits in `posts/` beside them.
-fn page_rule_site(readers: &str, below: &str, extra: &[(&str, &str)], data: &[&str]) -> site::Site {
-    let alpha = format!("---\ntitle: Alpha\ndate: 2026-01-05\nmembers: {readers}\n---\nOpen part.\n\n<!--members-only-->\n\n{below}\n");
-    let paths: Vec<String> = data.iter().map(|name| format!("posts/{name}")).collect();
-    let mut files = vec![(".moss/config.toml", CONFIG), ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n"), ("posts/alpha.md", &alpha)];
-    files.extend(paths.iter().map(|path| (path.as_str(), "place,what\nNorth quay,harbour-row-sentinel-552901\n")));
-    files.extend(extra);
-    site::Site::new(&files)
-}
-
-fn is_closed(site: &site::Site, name: &str) -> bool {
-    let (open, gated) = (site.output(&format!("posts/{name}")).exists(), site.output(&format!("_gated/posts/{name}")).exists());
-    assert!(!(open && gated), "{name} is both public and gated");
-    !open
-}
-
-#[test]
-fn a_file_below_the_marker_is_private_however_the_page_names_it() {
-    let site = page_rule_site("subscribers", "[[wiki.pdf]]\n\n<a href=\"raw.pdf\">Raw</a>\n\n![[shown.pdf]]\n\n![[table.csv]]", &[], &["wiki.pdf", "raw.pdf", "shown.pdf", "table.csv", "unlinked.pdf"]);
-    for name in ["wiki.pdf", "raw.pdf", "shown.pdf", "table.csv"] { assert!(is_closed(&site, name), "{name} is public"); }
-    assert!(!is_closed(&site, "unlinked.pdf"), "a file no page names is public, as before");
-}
-
-#[test]
-fn a_file_below_the_marker_is_private_when_raw_html_a_script_or_a_full_address_names_it() {
-    let below = "<p><a href=unquoted.pdf>Plan</a></p>\n\n<object data=\"object.pdf\"></object>\n\n<script>fetch('script.csv')</script>\n\n<template><a href=\"template.pdf\">Later</a></template>\n\n[Full](https://journal.example/posts/full.pdf) [Www](https://www.journal.example/posts/www.pdf) [Theirs](https://other.example/posts/theirs.pdf)";
-    let data = ["unquoted.pdf", "object.pdf", "script.csv", "template.pdf", "full.pdf", "www.pdf", "theirs.pdf"];
-    let site = page_rule_site("subscribers", below, &[], &data);
-    let open: Vec<&str> = data.into_iter().filter(|name| !is_closed(&site, name)).collect();
-    assert_eq!(open, ["theirs.pdf"], "only another site's file of the same name is left alone");
-}
-
-#[test]
-fn a_file_a_public_page_names_in_any_attribute_stays_public() {
-    let beta = "---\ntitle: Beta\n---\n<object data=\"object.pdf\"></object>\n\n<p><a href=unquoted.pdf>Plan</a></p>\n\n<div data-src=\"table.csv\"></div>\n";
-    let data = ["object.pdf", "unquoted.pdf", "table.csv"];
-    let site = page_rule_site("subscribers", "[a](object.pdf) [b](unquoted.pdf) [c](table.csv)", &[("posts/beta.md", beta)], &data);
-    let closed: Vec<&str> = data.into_iter().filter(|name| is_closed(&site, name)).collect();
-    assert!(closed.is_empty(), "the public page would show a refusal for {closed:?}");
-}
-
-#[test]
-fn an_html_page_below_the_marker_is_named_and_still_served() {
-    let old = "<!doctype html><title>Old</title>Old";
-    let site = page_rule_site("subscribers", "[a](old.html) [b](/walk/) [c](shared.html)", &[
-        ("posts/old.html", old), ("walk/index.html", old), ("posts/shared.html", old),
-        ("posts/beta.md", "---\ntitle: Beta\n---\n[The same](shared.html)\n"),
-    ], &[]);
+    assert!(site.html("_gated/club/report/index.html").contains("/club/plan.pdf"));
+    site.write("index.md", "---\ntitle: Harbour watch\n---\nHello.\n");
     let notes = site.rebuild_logged().notes;
-    assert_eq!(lines_about(&notes, "posts/alpha.md"), ["posts/alpha.md is for members, but anyone can open these files: posts/old.html, walk/index.html. An HTML page is public unless its folder is for members."], "{notes:?}");
-    for page in ["posts/old.html", "walk/index.html", "posts/shared.html"] { assert!(site.output(page).exists(), "{page} is not served"); }
-}
-
-#[test]
-fn a_file_anything_public_uses_too_stays_public() {
-    let site = page_rule_site(
-        "subscribers",
-        "[a](linked.pdf) [b](matter.pdf) [c](themed.pdf) [d](static.pdf) [e](plan.pdf) [f](drafted.pdf) ![[drawn.csv]]",
-        &[
-            ("posts/beta.md", "---\ntitle: Beta\nhandout: matter.pdf\n---\n[The same](linked.pdf)\n\n![[drawn.csv]]\n"),
-            ("posts/gamma.md", "---\ntitle: Gamma\ndraft: true\n---\n[Soon](drafted.pdf)\n"),
-            (".moss/theme/extra.js", "fetch('/posts/themed.pdf'); fetch('/posts/floorplan.pdf');"),
-            ("static/page.html", "<!doctype html><title>Old</title><a href='../posts/static.pdf'>Old</a>"),
-        ],
-        &["linked.pdf", "matter.pdf", "themed.pdf", "static.pdf", "plan.pdf", "drafted.pdf", "drawn.csv"],
-    );
-    for name in ["linked.pdf", "matter.pdf", "themed.pdf", "static.pdf", "drawn.csv"] { assert!(!is_closed(&site, name), "{name} is closed"); }
-    assert!(is_closed(&site, "plan.pdf"), "`floorplan.pdf` does not name `plan.pdf`");
-    assert!(is_closed(&site, "drafted.pdf"), "a draft is not published, so it opens nothing");
-}
-
-#[test]
-fn a_file_two_pages_with_different_readers_use_is_not_published() {
-    let paid = ("posts/paid.md", "---\ntitle: Paid\nmembers: paid\n---\nOpen.\n\n<!--members-only-->\n\n[It](both.pdf)\n");
-    let same = ("posts/same.md", "---\ntitle: Same\nmembers: subscribers\n---\nOpen.\n\n<!--members-only-->\n\n[It](shared.pdf)\n");
-    let site = page_rule_site("subscribers", "[a](both.pdf) [b](shared.pdf)", &[paid, same], &["both.pdf", "shared.pdf"]);
-    assert!(is_closed(&site, "both.pdf") && !site.output("_gated/posts/both.pdf").exists(), "no reader of one page gets the other's file");
-    assert!(site.output("_gated/posts/shared.pdf").exists(), "two pages for the same readers share a file");
-}
-
-/// A paid page is replayed from the page cache, so what it uses is kept there.
-#[test]
-fn a_file_of_a_paid_page_stays_unpublished_on_an_unread_page() {
-    let site = page_rule_site("paid", "[a](paid.pdf)", &[], &["paid.pdf"]);
-    for _ in 0..2 {
-        assert!(is_closed(&site, "paid.pdf"));
-        assert!(!site.output("_gated/posts/paid.pdf").exists());
-        site.write("index.md", &format!("---\ntitle: Harbour watch\n---\nWelcome {}.\n", uuid::Uuid::new_v4()));
-        site.rebuild();
-    }
-    assert_absent(&site, ROW);
-}
-
-#[test]
-fn a_file_moves_both_ways_as_a_public_link_to_it_comes_and_goes() {
-    let site = page_rule_site("subscribers", "[a](moving.pdf)", &[], &["moving.pdf"]);
-    assert!(is_closed(&site, "moving.pdf"));
-    site.write("index.md", "---\ntitle: Harbour watch\n---\n[It](posts/moving.pdf)\n");
-    site.rebuild();
-    assert!(!is_closed(&site, "moving.pdf"), "a public link opens it");
-    site.write("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n");
-    site.rebuild();
-    assert!(is_closed(&site, "moving.pdf"), "no public copy outlives the link");
+    assert!(!notes.iter().any(|line| line.starts_with("Dead links")), "{notes:?}");
 }
 
 #[test]
 fn the_published_source_neither_copies_nor_lists_a_closed_file() {
-    let site = page_rule_site("subscribers", "[a](hidden.csv) [b](shown.csv)", &[("posts/beta.md", "---\ntitle: Beta\n---\n[It](shown.csv)\n")], &["hidden.csv", "shown.csv"]);
+    let site = site::Site::new(MAP_SITE);
     let readme = site.html("_moss/source/README.md");
-    assert!(site.output("_moss/source/posts/shown.csv").exists() && readme.contains("shown.csv"), "a public file is in the source: {readme}");
-    assert!(!site.output("_moss/source/posts/hidden.csv").exists(), "a closed file is copied");
-    assert!(!readme.contains("hidden.csv"), "a closed file is listed: {readme}");
-}
-
-fn lines_about<'a>(notes: &'a [String], name: &str) -> Vec<&'a str> {
-    notes.iter().map(String::as_str).filter(|line| line.contains(name)).collect()
-}
-
-/// Mark the current build as the one the live site serves.
-fn publish(site: &site::Site) {
-    let current = MossPaths::new(&site.root).current_generation_id().unwrap();
-    site.write(".moss/state.toml", &format!("schema_version = 1\n[deployment]\nsite_id = \"harbour\"\n[deployment.targets.\"moss:harbour\"]\nlast_deployed_generation_id = \"{current}\"\n"));
-}
-
-#[test]
-fn a_build_names_the_files_of_a_members_page_that_stay_open_and_says_why() {
-    let beta = ("posts/beta.md", "---\ntitle: Beta\n---\n[The same](linked.pdf)\n");
-    let site = page_rule_site("subscribers", "[a](linked.pdf) [b](plan.pdf) ![The harbour](harbour.jpg) [c](talk.mp4) [d](talk.mp3)", &[beta], &["linked.pdf", "plan.pdf", "harbour.jpg", "talk.mp4", "talk.mp3"]);
-    let line = "posts/alpha.md is for members, but anyone can open these files: posts/harbour.jpg, posts/linked.pdf (also used by posts/beta.md), posts/talk.mp3, posts/talk.mp4. Pictures, video and audio are always public.";
-    let notes = site.rebuild_logged().notes;
-    assert_eq!(lines_about(&notes, "posts/alpha.md"), [line], "{notes:?}");
-    assert!(is_closed(&site, "plan.pdf"));
-}
-
-#[test]
-fn a_file_left_out_for_its_different_readers_is_named_with_both_pages() {
-    let paid = ("posts/paid.md", "---\ntitle: Paid\nmembers: paid\n---\nOpen.\n\n<!--members-only-->\n\n[It](both.pdf)\n");
-    let site = page_rule_site("subscribers", "[a](both.pdf)", &[paid], &["both.pdf"]);
-    site.write("index.md", "---\ntitle: Harbour watch\n---\nHello.\n");
-    let notes = site.rebuild_logged().notes;
-    assert_eq!(lines_about(&notes, "both.pdf"), ["posts/both.pdf is used by two pages with different readers, posts/alpha.md and posts/paid.md, so it is not published. Keep one copy for each page.", "Dead links: 1 root-relative reference(s) this build wrote no page or asset for ('/posts/both.pdf' in '_gated/posts/alpha/index.html')"]);
-}
-
-#[test]
-fn a_file_that_closes_is_named_until_a_publish_has_closed_it() {
-    let site = page_rule_site("subscribers", "[a](plan.pdf)", &[("posts/beta.md", "---\ntitle: Beta\n---\n[It](plan.pdf)\n")], &["plan.pdf"]);
-    publish(&site);
-    site.write("posts/beta.md", "---\ntitle: Beta\n---\nGone.\n");
-    let line = ["posts/plan.pdf was open to everyone. Now only the readers of posts/alpha.md can open it."];
-    assert_eq!(lines_about(&site.rebuild_logged().notes, "plan.pdf"), line);
-    site.write("index.md", "---\ntitle: Harbour watch\n---\nHello.\n");
-    assert_eq!(lines_about(&site.rebuild_logged().notes, "plan.pdf"), line, "a build in between does not hide it");
-    publish(&site);
-    assert_eq!(lines_about(&site.rebuild_logged().notes, "plan.pdf"), [""; 0], "the live copy is closed by now");
-}
-
-/// What a page in the cloud uses is not known, so its files are not decided.
-/// Only a Mac leaves a `.name.icloud` file in a page's place.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_members_page_still_in_the_cloud_stops_the_publish() {
-    let site = page_rule_site("subscribers", "[a](plan.pdf)", &[], &["plan.pdf"]);
-    let folder = site.root.to_string_lossy().to_string();
-    assert!(moss_build::deploy::refuse_publish(&folder).is_ok());
-    fs::remove_file(site.root.join("posts/alpha.md")).unwrap();
-    site.write("posts/.alpha.md.icloud", "");
-    let _ = site::build_sync(&folder, BuildTrigger::Full);
-    assert!(moss_build::deploy::refuse_publish(&folder).is_err(), "published while the page that closes plan.pdf is unread");
+    assert!(site.output("_moss/source/maps/regions.csv").exists() && readme.contains("regions.csv"), "a public file is in the source: {readme}");
+    assert!(!site.output("_moss/source/maps/incidents/incidents.csv").exists(), "a closed file is copied");
+    assert!(!readme.contains("incidents.csv"), "a closed file is listed: {readme}");
 }
 
 #[test]
@@ -1070,17 +928,6 @@ fn passthrough_markdown_takes_the_access_of_its_folder() {
     assert!(!site.output("club/raw.md").exists(), "a public copy");
     assert_eq!(gates_of(&site)["_gated/club/raw.md"], "subscribers");
     assert_absent(&site, ROW);
-}
-
-#[test]
-fn raw_markdown_closed_by_its_folder_is_not_called_open() {
-    let site = new_site(&raw_markdown_site(&[
-        ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n"),
-        ("posts/alpha.md", "---\ntitle: Alpha\nmembers: subscribers\n---\nOpen part.\n\n<!--members-only-->\n\n[Rows](/club/raw.md)\n"),
-    ]));
-    let notes = site.rebuild_logged().notes;
-    assert!(lines_about(&notes, "club/raw.md").is_empty(), "{notes:?}");
-    assert_eq!(gates_of(&site)["_gated/club/raw.md"], "subscribers");
 }
 
 #[test]
