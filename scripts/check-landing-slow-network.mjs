@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Slow-network contract: with nothing but the HTML document, the page is
 // readable end to end and shows its sign-up; a press before the form's script
-// arrives is held and sent once, and only with scripts off is JavaScript asked for.
+// arrives is held and sent once, the opening does not move when the scene arrives,
+// and only with scripts off is JavaScript asked for.
 import { loadPlaywright, resolveBaseURL } from './landing-harness.mjs';
 
 const { baseURL, close } = await resolveBaseURL(process.argv[2]);
@@ -118,12 +119,36 @@ async function earlyDownload(browser, viewport) {
   await page.close();
 }
 
+/** On a phone the opening has its height before the scene script, which then measures the pictures, and keeps it. */
+async function steadyOpening(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route('**/home/scene.js', async (route) => { await held; await route.continue(); });
+  await page.goto(baseURL, { waitUntil: 'commit' });
+  // Not fonts.ready, which waits for the whole document and so for the script held back here.
+  await page.waitForFunction(() => document.documentElement.dataset.landingWired === 'true' && document.fonts.status === 'loaded' && [...document.styleSheets].some((sheet) => sheet.href?.includes('/home/opening')));
+  const opening = () => page.evaluate(() => {
+    const intro = document.querySelector('#intro');
+    return { height: intro.getBoundingClientRect().height, least: parseFloat(getComputedStyle(intro).minHeight), form: document.querySelector('.opening-signup').getBoundingClientRect().top + scrollY };
+  });
+  const before = await opening();
+  release();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--mobile-vis-h'), null, { timeout: 15000 });
+  const after = await opening();
+  // Taller than its least height, the opening would not show a difference between the two sums.
+  assert(Math.abs(before.height - before.least) < 1, `${width}px wide: the opening's content sets its height, not the pictures': ${JSON.stringify(before)}`);
+  assert(Math.abs(after.height - before.height) < 1 && Math.abs(after.form - before.form) < 1, `${width}px wide: the opening moves when the scene script arrives: ${JSON.stringify({ before, after })}`);
+  await page.close();
+}
+
 for (const [name, type] of [['chromium', engines.chromium], ['webkit', engines.webkit]]) {
   const browser = await type.launch();
   try {
     for (const locale of locales) { await htmlOnly(browser, locale); await noScript(browser, locale); }
     await Promise.all([...['tap', 'enter', 'autofill'].map((press) => earlyPress(browser, '', press)), earlyPress(browser, 'zh-hant/', 'tap'), earlyPress(browser, '', 'tap', false), earlyDownload(browser, { width: 390, height: 844 }), earlyDownload(browser, { width: 1280, height: 800 })]);
-    console.log(`${name}: slow-network checks passed for ${locales.length} locales, with scripts off on a desktop, and for a sign-up or Download press before its script`);
+    await Promise.all([320, 390, 600].map((width) => steadyOpening(browser, width)));
+    console.log(`${name}: slow-network checks passed for ${locales.length} locales, with scripts off on a desktop, for a sign-up or Download press before its script, and for an opening that stays put`);
   } finally { await browser.close(); }
 }
 await close();

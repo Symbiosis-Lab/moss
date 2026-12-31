@@ -31,3 +31,9 @@ html:is(:not(.js), [data-static]) .opening-more { opacity: 1; visibility: visibl
   html:not(.asked-signup) .opening-more { display: none; }
   html:not(.asked-signup) #intro .intro-in { top: 25svh; }
 }
+/* On a phone the first screen holds the title, the sign-up and the pictures, and the next text starts
+   below it: the opening takes what the pictures leave, less 4px that keeps their edge on screen. The clamp() is fit()'s sum in scene.js, and changes
+   with it: it stands in until that script runs, so the sign-up does not move. */
+@media (max-width: 900px) {
+  html.js:not([data-static]) #intro { align-content: center; min-height: calc(100svh - var(--mobile-vis-h, clamp(260px, (100vw - 32px) * 750 / 820 + 24px, 390px)) - 4px); padding-bottom: clamp(40px, 7.5svh, 72px); }
+}
