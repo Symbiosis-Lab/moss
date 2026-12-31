@@ -126,6 +126,17 @@
   #stage.morphing .plate { cursor: default; }
   .plate img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: var(--pos, 50% 50%); opacity: 0; transition: opacity .6s ease; }
   .plate img.in { opacity: 1; }
+  /* A phone shows a picture of its plates (home/stills, in composition pixels) until theirs have arrived.
+     Here, not in a stylesheet file, which can be cached apart from the page. So can scene.js: an older
+     one puts its plates before the still and never removes it. */
+  #still img { position: absolute; left: -120px; top: -100px; width: 640px; height: 820px; }
+  #still ~ .plate { visibility: hidden; }
+  #still ~ .plate img { transition: none; }
+  .plate ~ #still, #stage.live #still, #stage.morphing #still { display: none; }
+  @media (min-width: 901px) {
+    #still { display: none; }
+    #still ~ .plate { visibility: visible; }
+  }
 
   /* The editor sits on the cell's right edge, where the preview's edge will be,
      so the morph grows leftward over the sheets and one gap serves both scenes. */
@@ -500,6 +511,22 @@
 // A mailed link confirms in the opening form, and a link can name that form: then a desktop shows it too (home/opening.css).
 if (/^#(moss-subscribe=|beta-form$)/.test(location.hash)) document.documentElement.classList.add('asked-signup');</script>
 <script>
+// A phone's picture is sized from its width alone (its address bar changes the height as the reader
+// scrolls), here before the first paint, so scene.js finds it in place and moves nothing.
+const fitPhone = () => {
+  if (innerWidth > 900) return;
+  const s = Math.min((innerWidth - 32) / 820, 366 / 750), height = Math.min(390, Math.max(260, s * 750 + 24));
+  const root = document.documentElement.style;
+  root.setProperty('--s', s);
+  root.setProperty('--mobile-vis-h', height + 'px');
+  // The scattered plates rise about 70 composition pixels above the stage.
+  root.setProperty('--mobile-stage-overhang', 70 * s + 'px');
+  root.setProperty('--mobile-dwell', Math.min(340, Math.max(220, height * .9)) + 'px');
+  return s;
+};
+fitPhone();
+</script>
+<script>
 // The form shows before home/subscribe.js arrives. A press in between spins and waits for it;
 // if the file fails, the browser posts the form itself.
 let heldSignup = null;
@@ -540,6 +567,7 @@ const releaseSignup = (arrived) => {
 </div></header>
 <div class="page">
   <div id="col"><div id="vis"><div id="stage"><div id="cell">
+    <picture id="still"><source media="(max-width: 900px)" srcset="home/stills/zhuda.webp"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></picture>
     <!-- Scene 1's plates: built by JS (buildPlates(), in this page's script,
          near GEOM), one per image the active language's home page itself
          uses — the count differs (9 English, 2 Chinese) so there is no

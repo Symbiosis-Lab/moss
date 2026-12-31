@@ -99,6 +99,7 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const smooth = (a, b, t) => { const x = clamp01((t - a) / (b - a)); return x * x * (3 - 2 * x); };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mobileLayout = () => innerWidth <= 900;
 
 // Scene 1's plates: every image the real home
 // page uses — blakesnotebook.com's own 9, zhudasnotebook.com's own 7 (two of
@@ -118,7 +119,7 @@ function plateScatterBounds() {
   const edW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ed-w')) || 520;
   const margin = 14;
   const r = cell.getBoundingClientRect(), scale = r.width / GEOM.cellW || 1;
-  return { xMin: Math.max(-360, (margin - r.left) / scale), xMax: GEOM.cellW - edW + 60, yMin: -GEOM.pad + margin, yMax: GEOM.cellH + GEOM.pad - margin };
+  return { xMin: mobileLayout() ? -84 : Math.max(-360, (margin - r.left) / scale), xMax: GEOM.cellW - edW + 60, yMin: -GEOM.pad + margin, yMax: GEOM.cellH + GEOM.pad - margin };
 }
 function plateBounds() {
   const r = cell.getBoundingClientRect(), s = Math.max(SCALE, 0.5), margin = 80, limit = 1800;
@@ -140,7 +141,7 @@ function currentPrintRect() {
   xMax = Math.min(MAX_PRINT_EDGE, xMax); yMax = Math.min(MAX_PRINT_EDGE, yMax);
   return { x: xMin, y: yMin, w: xMax - xMin, h: yMax - yMin };
 }
-// Random per load; the only requirement is that it reads
+// Random per load on a desktop; the only requirement is that it reads
 // as a scatter and not a grid, and that nothing clips off-viewport (the
 // initial scatter uses its own resting bounds, while dragged plates use the
 // viewport-aware bounds above, and the print domain follows them).
@@ -150,7 +151,10 @@ function currentPrintRect() {
 // overlaps existing plates least, rather than a single blind draw.
 function scatterPlates(plates) {
   const b = plateScatterBounds();
-  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  // A phone's scatter is the same on every load: home/stills holds a picture of it.
+  let seed = 7;
+  const random = mobileLayout() ? () => (seed = seed * 16807 % 2147483647) / 2147483647 : Math.random;
+  const rand = (lo, hi) => lo + random() * (hi - lo);
   const rects = [];
   for (const pl of plates) {
     const aspect = PLATE_SET.images[pl.dataset.lqip] || 1;
@@ -180,7 +184,8 @@ function buildPlates() {
     pl.appendChild(im);
     return pl;
   });
-  cell.prepend(...els);
+  // A page cached from before the still can be served this script.
+  if ($('still')) $('still').after(...els); else cell.prepend(...els);
   scatterPlates(els);
   return els;
 }
@@ -188,10 +193,11 @@ const plateEls = buildPlates();
 
 // Each local homepage image fades in after decoding.
 plateEls.forEach((pl) => { const im = pl.querySelector('img'); im.addEventListener('load', () => im.classList.add('in')); im.src = im.dataset.src; });
+// The phone's still gives way once every sheet has its picture, or has failed to.
+Promise.allSettled(plateEls.map((pl) => pl.querySelector('img').decode())).then(() => requestAnimationFrame(() => $('still')?.remove()));
 
 // Fit: the cell is a fixed composition; smaller windows scale it as one.
 let SCALE = 1, baseScale = 1;
-const mobileLayout = () => innerWidth <= 900;
 const opening = document.getElementById('intro');
 const openingTitle = opening.querySelector('h1');
 // The title is ink too. On desktop the reader's first scroll lets its ink go into water, in a small
@@ -325,22 +331,13 @@ function setRootVar(name, value) {
 }
 function fit() {
   const sw = (Math.min(innerWidth, PAGE_MAX) - 56 - 96 - COPY_MIN) / VIS_W;
-  const mobileScale = Math.min((innerWidth - 32) / 820, 366 / 750);
-  // Mobile browser chrome changes innerHeight while the reader scrolls. Size
-  // the visual from width so that an address-bar resize cannot move the band.
-  const visualHeight = mobileLayout() ? Math.min(390, Math.max(260, mobileScale * 750 + 24)) : Math.min(innerHeight * .48, 390);
-  baseScale = mobileLayout() ? mobileScale : Math.max(.5, Math.min(1, sw, (innerHeight - 96) / GEOM.cellH));
+  // Such a page has no fitPhone either.
+  const phone = typeof fitPhone === 'function' ? fitPhone() : mobileLayout() ? Math.min((innerWidth - 32) / 820, .488) : undefined;
+  baseScale = phone ?? Math.max(.5, Math.min(1, sw, (innerHeight - 96) / GEOM.cellH));
   const root = document.documentElement.style;
   root.setProperty('--layout-s', String(baseScale));
   root.setProperty('--page-start', (document.querySelector('.page').getBoundingClientRect().top + scrollY) + 'px');
-  if (mobileLayout()) { SCALE = baseScale; root.setProperty('--s', String(SCALE)); }
-  root.setProperty('--mobile-vis-h', visualHeight + 'px');
-  if (mobileLayout()) {
-    // Scene 1's scattered plates extend about 70 composition pixels above #stage.
-    // Keep that paint inside #vis so its sticky top is the visible top.
-    root.setProperty('--mobile-stage-overhang', (70 * baseScale) + 'px');
-    root.setProperty('--mobile-dwell', Math.min(340, Math.max(220, visualHeight * .9)) + 'px');
-  }
+  if (phone) { SCALE = phone; root.setProperty('--s', String(phone)); }
   document.getElementById('vis').inert = mobileLayout();
   updateOpening();
   if (printExpanded) setPrintRect(currentPrintRect());
@@ -1592,7 +1589,7 @@ async function takePrint(scene) {
   // the shadow — they are drawn after the sheet has dried, and the sheet the
   // wash dissolves and cures is the control at the size it was left.
   stageC.classList.remove('morphing', 'fanned'); stageC.querySelector('#cell').style.transform = '';
-  stageC.querySelector('#gl')?.remove(); stageC.querySelector('#fan')?.remove(); stageC.querySelectorAll('.ground').forEach((n) => n.remove());
+  stageC.querySelector('#gl')?.remove(); stageC.querySelector('#fan')?.remove(); stageC.querySelector('#still')?.remove(); stageC.querySelectorAll('.ground').forEach((n) => n.remove());
   const styles = [...document.querySelectorAll('style')].map((st) => st.cloneNode(true));
   // The plates are drawn straight onto the print from their loaded images,
   // not through the SVG raster: Safari tiles an <img> inside a foreignObject
@@ -1761,6 +1758,8 @@ function withholdOffscreen(scene) {
 // Which scenes is the caller's: a wash refreshes the neighbours it might run to
 // next, and a jump or the idle tick asks for one the prints on hand are missing.
 async function takeOthers(list = neighbours(shown)) {
+  // Holding the canvas would cover a phone's still with sheets that have no picture yet.
+  if (mobileLayout() && shown < 1 && target < 1 && $('still')) return;
   // Neighbour prints are immutable handoff state once warmed. Re-entering a
   // live scene to refresh an already-held print changes its measured shell
   // width and data-scene for several frames; that mutation is visible even
