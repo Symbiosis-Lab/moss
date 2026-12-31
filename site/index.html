@@ -421,11 +421,6 @@
   .command button { min-height: 40px; padding: 8px 12px; color: #fff; background: transparent; border: 1px solid rgba(255,255,255,.52); border-radius: 4px; cursor: pointer; }
   #beta, #footer { width: min(1000px, 100%); margin: 56px auto 0; padding-top: 32px; text-align: left; }
   #beta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr); gap: 48px; align-items: end; }
-  /* Until home/subscribe.js has loaded the form cannot submit (its endpoint answers JSON only): say so instead of offering it. */
-  #beta { position: relative; }
-  .static-signup-note { display: none; position: absolute; inset-block-start: 100%; margin-block-start: 26px; }
-  html:not([data-signup-wired]) .signup { visibility: hidden; }
-  html:not([data-signup-wired]) .static-signup-note { display: block; }
   #beta h3 { margin: 0 0 8px; font: 400 28px/1.15 var(--heading); }
   #beta p, #footer { color: rgba(255,255,255,.75); }
   /* The sign-up is moss's own subscribe form: its states (loading, success,
@@ -503,10 +498,31 @@
 </style>
 
 <script>document.documentElement.classList.add('js'); history.scrollRestoration = 'manual';</script>
+<script>
+// The form shows before home/subscribe.js arrives. A press in between spins and waits for it;
+// if the file fails, the browser posts the form itself.
+let heldSignup = null;
+const holdSignup = (event) => {
+  if (!event.target.matches('.signup')) return;
+  event.preventDefault();
+  if (heldSignup) return;
+  heldSignup = event.target;
+  heldSignup.dataset.state = 'loading';
+};
+document.addEventListener('submit', holdSignup);
+const releaseSignup = (arrived) => {
+  document.removeEventListener('submit', holdSignup);
+  if (!heldSignup) return;
+  heldSignup.dataset.state = 'idle';
+  if (!arrived) heldSignup.submit();
+  else heldSignup.requestSubmit();
+};
+</script>
 <!-- Mirrors the beacon moss injects into rendered pages; these pages are copied verbatim, so it is repeated here. -->
 <script src="/_moss/js/beacon.js" defer></script>
 <link rel="stylesheet" href="/home/editions.css">
 <script defer src="/home/editions.js"></script>
+<noscript><style>.signup, .signup + .opening-note, [data-copy] { display: none !important; }</style></noscript>
 </head>
 <body>
 
@@ -518,7 +534,7 @@
 <header id="intro"><div class="intro-in"><h1>You create,<br>moss delivers</h1>
   <div class="opening-more">
     <p class="opening-lede">Write in a folder. One click sends it to your site, your subscribers' inboxes and the networks you're on.</p>
-    <div class="opening-signup"><p class="static-signup-note">Enable JavaScript to subscribe.</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">Your email</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="Your email" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">Subscribe</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span><span class="signup-hint" role="status">No email? Check your spam folder.</span></form><p class="opening-note">Occasional news about moss.</p></div>
+    <div class="opening-signup"><noscript><p>Enable JavaScript to subscribe.</p></noscript><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">Your email</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="Your email" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">Subscribe</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span><span class="signup-hint" role="status">No email? Check your spam folder.</span></form><p class="opening-note">Occasional news about moss.</p></div>
   </div>
 </div></header>
 <div class="page">
@@ -615,7 +631,7 @@
 <section id="five" aria-labelledby="five-headline">
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
-    <noscript><style>.signup, [data-copy] { display: none; }</style><p>To subscribe for updates, enable JavaScript. Downloads and installation commands work without it.</p></noscript>
+    <noscript><p>To subscribe for updates, enable JavaScript. Downloads and installation commands work without it.</p></noscript>
     <h2 id="five-headline">Meet your internet publisher.</h2>
     <p class="first-steps"><a href="/docs/your-folder/how-moss-works/#open-a-folder">Start with a folder</a><span aria-hidden="true">·</span><a href="/docs/your-folder/import/">Import a site</a></p>
     <div id="install">
@@ -632,7 +648,7 @@
     </div>
     <section id="beta" aria-labelledby="beta-title" tabindex="-1">
       <div><h3 id="beta-title">Get updates.</h3><p>Occasional news about moss, from the people who build it.</p></div>
-      <p class="static-signup-note">Enable JavaScript to subscribe.</p><form id="closing-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="closing-email">Your email</label><input type="hidden" name="scope" value=""><input id="closing-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="Your email" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit-end"><span class="moss-btn__label">Subscribe</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span><span class="signup-hint" role="status">No email? Check your spam folder.</span></form>
+      <form id="closing-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="closing-email">Your email</label><input type="hidden" name="scope" value=""><input id="closing-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="Your email" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit-end"><span class="moss-btn__label">Subscribe</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div><span class="moss-subscribe-subscribed"></span><span class="signup-hint" role="status">No email? Check your spam folder.</span></form>
     </section>
     <footer id="footer">
       <nav aria-label="Footer"><a href="/docs/on-the-web/search/#ai-and-search-engines">AI training</a><span aria-hidden="true">·</span><a href="/privacy/">Privacy</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="moss on GitHub" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
@@ -640,13 +656,14 @@
   </div>
 </section>
 
+<!-- The sign-up's small files come first, so the form never waits for the pictures. -->
+<script src="home/subscribe.js" defer onload="releaseSignup(true)" onerror="releaseSignup(false)"></script>
+<script src="home/closing.js" defer></script>
 <!-- A checked-in build of packages/moss-watercolor (this repo); rebuilt by
      scripts/build-site-watercolor.mjs, checked by check-site-watercolor-freshness.mjs.
-     Loaded as a plain classic script, synchronously, immediately before the
+     Loaded as a plain classic script, deferred, immediately before the
      page's own script that uses it -- this page has no module bundler. -->
-<script src="home/vendor/moss-watercolor/moss-watercolor.js"></script>
-<script src="home/scene.js"></script>
-<script src="home/subscribe.js" defer></script>
-<script src="home/closing.js" defer></script>
+<script src="home/vendor/moss-watercolor/moss-watercolor.js" defer></script>
+<script src="home/scene.js" defer></script>
 </body>
 </html>

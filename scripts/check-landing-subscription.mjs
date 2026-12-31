@@ -86,7 +86,7 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
   });
   await page.goto(new URL(locale, baseURL).href);
   if (place.name === 'closing') await page.evaluate(() => window.mossLanding?.openSignup());
-  await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.signupWired === 'true'; }, place.email, { timeout: 20000 });
+  await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.landingWired === 'true'; }, place.email, { timeout: 20000 });
   return { page, mock };
 }
 

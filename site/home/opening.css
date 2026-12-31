@@ -3,8 +3,7 @@
 .opening-lede { max-width: 32em; margin: 0 auto 26px; color: var(--text2); font-size: 18px; line-height: 1.5; text-wrap: balance; }
 .opening-signup { position: relative; max-width: 400px; margin: 0 auto; text-align: left; pointer-events: auto; }
 .opening-note { margin: 8px 0 0; color: var(--text2); font-size: 13px; line-height: 1.4; }
-.opening-signup:has([data-state="error"], [data-state="success"], [data-confirm]) .opening-note, html:is(:not([data-signup-wired]), [data-moss-subscribed]) .opening-note { visibility: hidden; }
-.opening-signup .static-signup-note { inset-block-start: 0; margin: 0; }
+.opening-signup:has([data-state="error"], [data-state="success"], [data-confirm]) .opening-note, html[data-moss-subscribed] .opening-note { visibility: hidden; }
 /* Whatever scrolls to the form, a link or moss's own focus on a refused address (an inline margin),
    must stop at the top of the page: further down the form has faded with the title. */
 #beta-form, #beta-email { scroll-margin-block-start: 200vh !important; }
