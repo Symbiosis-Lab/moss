@@ -1,8 +1,8 @@
-import { string } from './strings.js?v=steps4';
-import './moss-demo-marker.js?v=steps4';
+import { string } from './strings.js?v=steps5';
+import './moss-demo-marker.js?v=steps5';
 import { setTheme } from './surfaces/editor.js';
-import { demoHint, pageTheme, pointerMarkup, reportFailure, resolveChain } from './demo-frame.js?v=steps4';
-import { waitForWindow, runScene } from './window-player.js?v=steps4';
+import { demoHint, pageTheme, pointerMarkup, reportFailure, resolveChain } from './demo-frame.js?v=steps5';
+import { waitForWindow, runScene } from './window-player.js?v=steps5';
 
 const labels = {
   de: {
@@ -191,12 +191,14 @@ export function mountWindow(marker) {
     else start(false);
   });
   phone.addEventListener('change', () => layout());
-  new ResizeObserver(() => {
+  // Only the window's width changes the figure's. A ResizeObserver here, beside the one on the article
+  // that holds the figure, makes WebKit report undelivered notifications while the page loads.
+  addEventListener('resize', () => {
     const next = tooNarrow();
     if (next === narrow) return;
     narrow = next;
     layout();
-  }).observe(figure);
+  });
   const saved = sessionStorage.getItem(resume);
   sessionStorage.removeItem(resume);
   layout(saved);
