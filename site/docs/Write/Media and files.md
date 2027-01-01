@@ -26,12 +26,12 @@ You can also paste a picture. For PDFs, 3D models, notebooks and web pages, drag
 
 ## Size and crop
 
-Drag the bottom right corner of a picture in the editor to resize it. Double-click the corner to reset it.
+In the editor, click the small picture in the margin. In the window that opens, drag the bottom right corner to resize the picture. Double-click the corner to reset it.
 
 In moss
-: Right-click the picture in the preview › Set focus point
+: Right-click the picture in the preview › Frame picture
 
-A grid or hero may crop a picture. Drag the dot in the editor to the part you want to keep in view.
+A grid or hero may crop a picture. In the window that opens, drag across the part you want to keep in view.
 
 ## Captions and descriptions
 

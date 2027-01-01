@@ -27,12 +27,12 @@ Bilder kannst du auch aus der Zwischenablage einfügen. Ziehe PDFs, 3D-Modelle, 
 
 ## Größe und Ausschnitt
 
-Ziehe im Editor an der rechten unteren Bildecke, um die Größe zu ändern. Ein Doppelklick auf die Ecke stellt die ursprüngliche Größe wieder her.
+Klicke im Editor auf das kleine Bild am Rand. Ziehe im Fenster, das sich öffnet, an der rechten unteren Bildecke, um die Größe zu ändern. Ein Doppelklick auf die Ecke stellt die ursprüngliche Größe wieder her.
 
 In moss
-: Rechtsklick auf das Bild in der Vorschau › Set focus point
+: Rechtsklick auf das Bild in der Vorschau › Bild einrahmen
 
-In einem Raster oder Titelbild ist manchmal nur ein Ausschnitt zu sehen. Ziehe den Punkt im Editor auf den Teil, der sichtbar bleiben soll.
+In einem Raster oder Titelbild ist manchmal nur ein Ausschnitt zu sehen. Ziehe im Fenster, das sich öffnet, einen Rahmen um den Teil, der sichtbar bleiben soll.
 
 ## Bildunterschrift und Beschreibung
 
