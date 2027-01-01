@@ -3,7 +3,7 @@ schema_version = 1
 site_id = "landing"
 
 [deployment.observed]
-checked_at = "2026-12-31T10:16:26+00:00"
+checked_at = "2027-01-01T14:43:27+00:00"
 dns_configured = true
 
 [deployment.observed.dns_target]
@@ -21,7 +21,7 @@ ttl = 3600
 value = "45.76.13.224"
 
 [deployment.targets."moss:landing"]
-last_deployed_generation_id = "cf3dea88aba3347e"
-last_deployment_at = "2026-12-31T10:16:26+00:00"
+last_deployed_generation_id = "4858e34ab9c036a2"
+last_deployment_at = "2027-01-01T14:43:27+00:00"
 last_deployment_url = "https://landing.mosspub.page"
 site_url = "https://landing.mosspub.page"
