@@ -257,6 +257,8 @@ test('a frontmatter change to this page never reloads, shifts or restyles the pr
   // outside, as the cases below do for other pages. The editor has saved its text by now.
   const index = join(serve.site, 'index.md');
   writeFileSync(index, readFileSync(index, 'utf8').replace('title: Garden\n', 'title: Garden Notes\n'));
+  // macOS can take many seconds to report the write; this case judges the preview once it has heard.
+  await expect(preview.locator('header').first(), 'the new title never reached the preview: a late or lost file event from macOS, or a change moss dropped').toContainText('Garden Notes', { timeout: 40_000 });
   await settle(preview, null);
   await verdict(preview, 'a frontmatter change to this page, written to the file');
   // The page really took the new title where it shows it: the document's title and the site header.
