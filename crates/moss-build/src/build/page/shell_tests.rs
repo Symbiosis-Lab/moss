@@ -3533,6 +3533,19 @@ fn test_shell_html_runtime_js_tags_var() {
     );
 }
 
+/// The first paint is held until `<main>` opens, and only on a page whose
+/// masthead carries the inline script.
+#[test]
+fn test_shell_holds_the_first_paint_for_the_masthead_script() {
+    const HOLD: &str = r##"<link rel="expect" href="#main-content" blocking="render">"##;
+    let script = "<script>/*owned*/</script>".to_string();
+    let page = |vars| ShellProcessor::new().process(ShellType::Page, vars);
+    let held = page(ShellVars { inline_js: script.clone(), ..test_vars() });
+    assert!(held.split("</head>").next().unwrap().contains(HOLD), "{held}");
+    assert!(!page(test_vars()).contains(HOLD));
+    assert!(!page(ShellVars { inline_js: script, has_header: false, ..test_vars() }).contains(HOLD));
+}
+
 /// The inline scripts run before the first paint only if nothing below the
 /// masthead comes before them, and sit inside `<header>` so that whatever
 /// follows it stays its next sibling.
