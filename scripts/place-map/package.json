@@ -12,7 +12,7 @@
     "test": "python3 -B -m unittest discover -s . -p 'test_*.py' && node --test test_generate.mjs"
   },
   "devDependencies": {
-    "d3-contour": "4.0.2",
-    "shpjs": "6.1.0"
+    "d3-contour": "4.0.3",
+    "shpjs": "6.2.0"
   }
 }
