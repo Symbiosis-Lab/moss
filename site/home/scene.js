@@ -2541,7 +2541,7 @@ async function cueRing() {
   cueCanvas.hidden = false;
   const t0 = performance.now();
   await new Promise((done) => requestAnimationFrame(function step(now) {
-    const p = Math.min(1, (now - t0) / CUE_MS);
+    const p = clamp01((now - t0) / CUE_MS);   // a frame's time can lie before t0
     cueDraw.clearRect(0, 0, w, h);
     // a resized window has moved the button and stretched the canvas: the next ring is measured afresh
     if (p >= 1 || innerWidth !== w || innerHeight !== h || (devicePixelRatio || 1) !== dpr) return done();

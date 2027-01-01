@@ -222,6 +222,18 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(500);
   assert(resized.hidden || resized.width === resized.want, `a ring kept its old window's canvas after a resize: ${JSON.stringify(resized)}`);
+  // A ring whose first frame is stamped before the ring left still runs its course, and the next one follows.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame, last = cueRings.at(-1);
+    window.requestAnimationFrame = (step) => {
+      const ring = cueRings.at(-1);
+      if (ring === last) return frame(step);
+      window.requestAnimationFrame = frame; window.__earlyRing = ring.t;
+      return frame(() => step(ring.t - 50));
+    };
+  });
+  await page.waitForFunction(() => window.__earlyRing && cueRings.at(-1).t > __earlyRing, null, { timeout: 15000 })
+    .catch(async () => { throw new Error(`no ring followed one whose first frame came early: ${JSON.stringify(await page.evaluate(() => ({ early: window.__earlyRing ?? null, last: cueRings.at(-1)?.t })))}`); });
   // Clicking the demo's Publish (through the page, the way a reader does)
   // opens the app's publish receipt for the example site: checking first, the
   // pending changes as rows naming the site's real pages, then the verdict.
