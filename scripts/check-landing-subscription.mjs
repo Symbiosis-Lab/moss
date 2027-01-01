@@ -85,7 +85,11 @@ async function openForm(browser, locale, { reducedMotion = 'reduce', width = 128
     return route.fulfill({ status: mock.answer.status, contentType: 'application/json', body: JSON.stringify(mock.answer.body) });
   });
   await page.goto(new URL(place.name === 'opening' && !locale.includes('#') ? `${locale}#beta-form` : locale, baseURL).href);
-  if (place.name === 'closing') await page.evaluate(() => window.mossLanding?.openSignup());
+  if (place.name === 'closing') {
+    await page.evaluate(() => window.mossLanding?.openSignup());
+    // Until the page is ready, its scroll position can lock the closing section again, and a locked field takes no text.
+    await page.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 60000 });
+  }
   await page.waitForFunction((email) => { const e = document.querySelector(email); return !!e && !e.closest('[inert]') && document.documentElement.dataset.landingWired === 'true'; }, place.email, { timeout: 20000 });
   return { page, mock };
 }
