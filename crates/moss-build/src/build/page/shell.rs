@@ -364,6 +364,9 @@ impl ShellProcessor {
             vars.latest_sidebar.map(|s| format!("{}\n        ", s)).unwrap_or_default();
 
         let masthead_scripted = vars.has_header && !vars.inline_js.is_empty();
+        let masthead_script = if masthead_scripted {
+            format!("{}<script id=\"{MASTHEAD_END}\"></script>", vars.inline_js)
+        } else { String::new() };
         // `[site].header = "none"` has no `<header>` at all rather than an
         // empty band.
         let header = if !vars.has_header {
@@ -374,7 +377,7 @@ impl ShellProcessor {
                 vars.header_attrs,
                 if vars.nav_themed { " data-nav-themed" } else { "" },
                 vars.navigation,
-                vars.inline_js,
+                masthead_script,
             )
         };
 
@@ -435,10 +438,11 @@ impl ShellProcessor {
             // The link bypasses the blocks every page repeats; a page with
             // none of them has nothing to skip.
             // Holds the first paint until the masthead's inline script has run.
-            // The target stands below `<header>`: Chromium lifts the hold where
-            // the target opens, so `<header>` or the script itself is too early.
+            // Chromium lifts the hold where the target opens, so the target is
+            // an empty element after the script: the script itself is too early,
+            // and anything below `<header>` waits for what a hero loads.
             ("masthead_hold", if masthead_scripted {
-                "\n    <link rel=\"expect\" href=\"#main-content\" blocking=\"render\">".to_string()
+                format!("\n    <link rel=\"expect\" href=\"#{MASTHEAD_END}\" blocking=\"render\">")
             } else { String::new() }),
             ("skip_link", if vars.bare { String::new() } else {
                 format!(r##"<a class="moss-skip-link" data-pagefind-ignore href="#main-content">{}</a>"##, crate::i18n::t(vars.ui_lang, "skip_to_content"))
@@ -684,6 +688,10 @@ pub const SHELL_TEMPLATE: &str = include_str!("../../assets/templates/shell.html
 /// moss's colophon, substituted for the shell's `{colophon}` (empty under
 /// `[site].colophon = false`). Its bounds comment lets the footer take it in.
 pub const COLOPHON_TEMPLATE: &str = include_str!("../../assets/templates/colophon.html");
+
+/// The id of the empty element that ends the masthead's inline script, where
+/// the hold on the first paint is lifted.
+const MASTHEAD_END: &str = "moss-masthead-end";
 
 /// The credit, inside the colophon's `<div>` before the mark's link.
 fn credit_markup(credit: &crate::build::render::credits::ColophonCredit) -> String {
