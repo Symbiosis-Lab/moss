@@ -281,8 +281,9 @@ pub struct ShellVars {
     /// identical on every page of a build.
     pub runtime_js_tags: String,
     /// The inline scripts placed at the end of `<header>`, after the masthead
-    /// (`emit::scripts::ScriptAssets::inline_tags`), so they run before the
-    /// first paint. Inside it, not after it: `header:has(+ .moss-hero)` and a
+    /// (`emit::scripts::ScriptAssets::inline_tags`). They run before the first
+    /// paint where the browser honours the shell's `rel="expect"` link, and
+    /// elsewhere unless it paints mid-parse. Inside it, not after it: `header:has(+ .moss-hero)` and a
     /// theme's own `header + …` need the next sibling. Site-level, like
     /// `runtime_js_tags`.
     pub inline_js: String,
@@ -362,6 +363,7 @@ impl ShellProcessor {
         let latest_sidebar =
             vars.latest_sidebar.map(|s| format!("{}\n        ", s)).unwrap_or_default();
 
+        let masthead_scripted = vars.has_header && !vars.inline_js.is_empty();
         // `[site].header = "none"` has no `<header>` at all rather than an
         // empty band.
         let header = if !vars.has_header {
@@ -432,6 +434,12 @@ impl ShellProcessor {
             ("colophon", colophon),
             // The link bypasses the blocks every page repeats; a page with
             // none of them has nothing to skip.
+            // Holds the first paint until the masthead's inline script has run.
+            // The target stands below `<header>`: Chromium lifts the hold where
+            // the target opens, so `<header>` or the script itself is too early.
+            ("masthead_hold", if masthead_scripted {
+                "\n    <link rel=\"expect\" href=\"#main-content\" blocking=\"render\">".to_string()
+            } else { String::new() }),
             ("skip_link", if vars.bare { String::new() } else {
                 format!(r##"<a class="moss-skip-link" data-pagefind-ignore href="#main-content">{}</a>"##, crate::i18n::t(vars.ui_lang, "skip_to_content"))
             }),

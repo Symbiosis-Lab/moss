@@ -1,10 +1,12 @@
 /**
  * The masthead's `data-nav-*` state: its modes, their one writer, and the read
  * of whether the theme lays the masthead out itself. The build inlines this
- * file right after the masthead (emit/scripts.rs), so the read below runs
- * before the first paint, once the stylesheets in `<head>` have arrived, and a
- * theme that owns its masthead never paints under the float. nav-split.ts
- * imports it for the rest, so theme.js repeats the read on load, harmlessly.
+ * file right after the masthead (emit/scripts.rs), and the read below runs once
+ * the stylesheets in `<head>` have arrived. The shell's `rel="expect"` link
+ * holds the first paint for it, so a theme that owns its masthead never paints
+ * under the float; a browser without that link type may paint the float first.
+ * nav-split.ts imports it for the rest, so theme.js repeats the read on load,
+ * harmlessly.
  */
 
 const MODES = ["compact", "split", "stack", "scroll", "flat", "break"] as const;

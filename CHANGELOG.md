@@ -10,6 +10,7 @@ All notable changes to moss will be documented here.
 - In a narrow editor, the preview of a suggested picture no longer covers the list of suggestions. It stands beside the list where there is room, and under it where there is not.
 - While you type a picture's name after `![[`, the margin no longer marks the half-typed name as a missing file.
 - When blank lines are added to a page and taken out again in quick succession by another program, the preview follows the last change. Before, clicks and scrolling in the preview could stay matched to the lines as they were with the blank lines in.
+- In Chrome and Edge 124 or later, the links in the header of a site whose theme lays out its own header no longer jump once while the page loads on a slow device.
 
 ### Changed
 
