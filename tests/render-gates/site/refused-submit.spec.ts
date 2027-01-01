@@ -16,12 +16,13 @@ const FORMS = [
   { kind: 'comment form', path: '/notes/hello/', form: '#moss-comment-form', first: 'content', missing: /Leave your thoughts.*Name.*Email/ },
 ];
 
-/** Counts every request but a page load and the page-view beacon from here on, and sends none of them. */
+/** Counts every request but a GET and the page-view beacon from here on, and lets only the test site's own GETs out. */
 async function holdPosts(page: Page): Promise<() => number> {
   let sent = 0;
   await page.route('**/*', (route) => {
-    if (route.request().method() === 'GET') return route.continue();
-    if (!new URL(route.request().url()).pathname.endsWith('/beacon')) sent++;
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET') return url.hostname === 'localhost' ? route.continue() : route.abort();
+    if (!url.pathname.endsWith('/beacon')) sent++;
     return route.abort();
   });
   return () => sent;
