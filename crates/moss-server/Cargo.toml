@@ -16,4 +16,4 @@ path = "src/main.rs"
 
 [dependencies]
 moss-build = { path = "../moss-build" }
-axum = "0.7"
+axum = "0.8"
