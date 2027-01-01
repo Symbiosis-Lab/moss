@@ -52,6 +52,6 @@ specta = ["dep:specta"]
 proptest = "1.5"
 # tests/it: components_sync_test.rs, img_contract_test.rs: recursive source-tree walk.
 # Same version as moss-build's own (non-dev) walkdir dependency.
-walkdir = "2.4"
+walkdir = "3.0"
 # tests/it/components_sync_test.rs: class and custom-property scans of the stylesheet.
 regex = "1.12.2"
