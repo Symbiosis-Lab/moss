@@ -645,8 +645,9 @@ fn source_lines_move_without_changing_the_published_page() {
         let page = ServedPath::from_output("index.html").unwrap();
         let html = format!(r#"<p data-source-line="{line}">Same paragraph</p>"#);
         let hash = crate::build::ship::shipped_hash(page.as_str(), &pending.mount(), html.as_bytes());
+        let staged = crate::build::cache::ObjectStore::oid_of(html.as_bytes());
         pending.register_unwritten_page(&page, html);
-        pending.attach_final_bytes(&page, &hash, None);
+        pending.attach_final_bytes(&page, &hash, &staged, false);
         pending.hashes_clone()
     };
     let before = render(SiteHashes::new(), 4);
@@ -666,12 +667,13 @@ fn a_raw_copy_replaces_page_coordinates_even_with_identical_public_bytes() {
     let hash = crate::build::assets::paths::compute_binary_hash(bytes);
     let mut pending = PendingManifest::new(SiteHashes::new());
     pending.register_unwritten_page(&page, r#"<p data-source-line="4">Same paragraph</p>"#.into());
-    pending.attach_final_bytes(&page, &hash, None);
+    pending.attach_final_bytes(&page, &hash, "staged", false);
     let before = pending.hashes_clone();
     assert!(before.preview_pages.contains_key(key));
 
     let mut carry = PendingManifest::new(before.clone());
     carry.register_carried_page(&page, &before.files[key], StageBytes::Sealed);
+    carry.attach_final_bytes(&page, &before.files[key], "staged", false);
     assert!(compute_rebuild_event(&carry.hashes_clone(), &before).is_none());
 
     let mut raw = PendingManifest::new(before.clone());
@@ -4672,4 +4674,116 @@ async fn restoring_the_same_page_after_a_fallback_refreshes_the_frame_once() {
     assert!(!announce(&show_render(&mp, true).0));
     assert_eq!(named(&heard), [["research/index.html"]]);
     assert_eq!(heard.0.lock().unwrap()[0].render_seq, Some(render.seq()));
+}
+
+/// Blank lines added to a page and taken out again, with a build that changes
+/// nothing in between, as two quick outside saves make it. The published bytes
+/// never move, only the page's source lines, and the last build must still name
+/// the page: the preview shows the blank lines' positions until it does.
+/// Here the middle build reads the record of the build before, because the
+/// blank lines' seal has not written `hashes.json` yet or withheld it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_taken_back_is_announced_when_the_build_between_reads_an_older_record() {
+    change_and_take_back(false).await;
+}
+
+/// The same when that seal writes the record while the middle build waits its
+/// turn, so the build has read the older record and its render finds the newer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_taken_back_is_announced_when_the_record_lands_during_the_build_between() {
+    change_and_take_back(true).await;
+}
+
+async fn change_and_take_back(record_lands_mid_build: bool) {
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp");
+    std::fs::create_dir_all(&base).unwrap();
+    let tmp = tempfile::Builder::new().prefix("taken-back-").tempdir_in(&base).unwrap();
+    let folder = tmp.path().canonicalize().unwrap();
+    let (note, other) = (folder.join("note.md"), folder.join("other.md"));
+    let text = "# Note\n\nfirst\n\nsecond\n";
+    std::fs::write(folder.join("index.md"), "# Home\n\nbody\n").unwrap();
+    std::fs::write(&note, text).unwrap();
+    std::fs::write(&other, "# Other\n\nbody\n").unwrap();
+
+    let root = crate::vault::paths::VaultRoot::resolve(&folder);
+    let paths = crate::moss_paths::MossPaths::new(&folder);
+    let session = crate::system::folder_session::FolderSession::new(folder.clone());
+    let _record = crate::build::lifecycle::lock_for(&paths);
+    let build = |trigger: BuildTrigger| {
+        let heard = std::sync::Arc::new(HeardChanges::default());
+        let mut services = crate::types::services::BuildServices::headless();
+        services.session = Some(session.clone());
+        let run = run_pipeline(PipelineConfig {
+            root: root.clone(),
+            progress: crate::build::null_sink(),
+            plugins: PluginMode::Skip,
+            watch: false,
+            start_server: false,
+            host: crate::build::ports::host::HostPorts {
+                events: heard.clone(),
+                spawner: std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner),
+                services,
+                ..crate::build::ports::host::test_host_ports()
+            },
+            trigger, reason: None,
+            exits_after_build: false,
+            site_url_override: None,
+            server_port: None,
+            admission_epoch: None,
+            live_port: None,
+            rename_pairs: Vec::new(),
+        });
+        async move { run.await.map(|_| heard) }
+    };
+    let save = |page: &PathBuf, text: &str| {
+        std::fs::write(page, text).unwrap();
+        BuildTrigger::ContentOnly(vec![page.clone()])
+    };
+    let record = || std::fs::read_to_string(paths.hashes()).unwrap_or_default();
+    // The record a build's detached seal writes, once it differs from `before`.
+    let sealed_after = |before: String| async move {
+        for _ in 0..1500 {
+            let now = record();
+            if now != before && serde_json::from_str::<SiteHashes>(&now).is_ok() {
+                return now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the seal never wrote its record");
+    };
+
+    build(BuildTrigger::Full).await.expect("the first build");
+    let first = sealed_after(String::new()).await;
+    build(save(&note, &text.replace("\n\nsecond", "\n\n\n\n\nsecond"))).await.expect("the build with blank lines");
+    let blank = sealed_after(first.clone()).await;
+
+    std::fs::write(paths.hashes(), &first).unwrap();
+    let unchanged = save(&other, "# Other\n\nbody\n");
+    if record_lands_mid_build {
+        // The build reads the record, takes the folder lock, then waits here.
+        let stage = session.lock_stage_write().await;
+        let between = tokio::spawn(build(unchanged));
+        while let Some(free) = crate::infra::folder_lock::try_acquire_named(root.path(), "build").unwrap() {
+            drop(free);
+            assert!(!between.is_finished(), "the build must wait for the stage");
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        std::fs::write(paths.hashes(), &blank).unwrap();
+        drop(stage);
+        between.await.unwrap().expect("the build between");
+    } else {
+        build(unchanged).await.expect("the build between");
+    }
+    let carried: SiteHashes = serde_json::from_str(&sealed_after(record()).await).unwrap();
+    let page = carried.source_to_output["note.md"].clone();
+    for key in carried.source_to_output.values() {
+        let staged = std::fs::read(paths.staging_dir().join(key)).unwrap();
+        let hash = crate::build::ship::shipped_hash(key, &Default::default(), &staged);
+        assert_eq!(carried.files[key], crate::types::content::file_entry(&hash), "{key}: the sealed record describes the stage");
+    }
+
+    let heard = build(save(&note, text)).await.expect("the build that takes the change back");
+    assert!(named(&heard).iter().flatten().any(|key| *key == page), "the preview is told {page} changed: {:?}", named(&heard));
 }

@@ -418,6 +418,11 @@ fn stage_pages(dir: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// The blob a receipt says the store holds.
+fn blob(receipt: &SlotInjectionReceipt) -> Option<String> {
+    receipt.stored.then(|| receipt.oid.clone())
+}
+
 /// The pass over pages a test already put in the stage `dir`, with nothing
 /// rendered in memory and no record of earlier links, as a new process runs
 /// it: records come from the transform cache, not this process's memo.
@@ -485,13 +490,13 @@ fn the_batch_does_not_vouch_for_a_stage_page_replaced_after_the_pass() {
     let mut links = crate::build::cache::HashIndex::new();
     let mut failures = StoreFailures::default();
     assert!(a.settle(dir.path(), &objects, &transforms, &mut links, &mut failures));
-    let oid = a.oid().to_string();
+    let oid = a.receipt.oid.to_string();
 
     // A newer pass's bytes: a new inode, as every stage write is.
     std::fs::remove_file(dir.path().join("b.html")).unwrap();
     std::fs::write(dir.path().join("b.html"), "<html>newer</html>").unwrap();
     assert!(b.settle(dir.path(), &objects, &transforms, &mut links, &mut failures));
-    assert_eq!(b.oid(), oid, "the blob holds the pass's bytes");
+    assert_eq!(b.receipt.oid, oid, "the blob holds the pass's bytes");
     links.save_merging(&paths.staged_links("pages")).unwrap();
 
     let mut staged = StagedLinks::load(&paths, "pages", dir.path());
@@ -604,7 +609,7 @@ fn inject_slots_into_directory_cached_hit_matches_miss_output_byte_for_byte() {
             .unwrap();
 
     assert_eq!(changed_a, changed_b);
-    assert!(changed_a[0].content_oid.is_some(), "an injected page reports the blob it minted");
+    assert!(blob(&changed_a[0]).is_some(), "an injected page reports the blob it minted");
     let out_a = std::fs::read_to_string(src_dir_a.path().join("index.html")).unwrap();
     let out_b = std::fs::read_to_string(src_dir_b.path().join("index.html")).unwrap();
     assert_eq!(out_a, out_b);
@@ -671,7 +676,7 @@ fn a_page_with_no_marker_is_injected_live_and_keeps_no_record() {
 
     let cold = run();
     assert_eq!(cold.len(), 1);
-    let oid = cold[0].content_oid.clone().expect("a no-op page still gets a blob");
+    let oid = blob(&cold[0]).expect("a no-op page still gets a blob");
     assert_eq!(
         std::fs::read(objects.get_path(&oid).unwrap()).unwrap(),
         html.as_bytes(),
@@ -706,7 +711,7 @@ fn a_page_with_no_marker_is_injected_live_and_keeps_no_record() {
     let warm = run();
     assert_eq!(warm.len(), 1);
     assert_eq!(warm[0].manifest_hash, cold[0].manifest_hash, "the page is injected live, not answered from a record");
-    assert_eq!(warm[0].content_oid.as_deref(), Some(oid.as_str()));
+    assert_eq!(blob(&warm[0]).as_deref(), Some(oid.as_str()));
 }
 
 /// What a cold pass caches is what the next pass may answer from, so it has to
@@ -740,7 +745,7 @@ fn a_cold_pass_caches_a_record_that_matches_the_receipt_it_returned() {
             .unwrap_or_else(|| panic!("{page}: the pass returned a receipt but cached nothing to answer from"));
         assert_eq!(
             Some(&record.content_oid),
-            receipt.content_oid.as_ref(),
+            blob(receipt).as_ref(),
             "{page}: the record must name the blob the receipt names"
         );
         assert_eq!(record.manifest_hash, receipt.manifest_hash, "{page}: and carry the hash the receipt carries");
@@ -773,7 +778,7 @@ fn a_corrupt_injected_blob_is_regenerated_from_the_render() {
     };
 
     let cold = run();
-    let oid = cold[0].content_oid.clone().expect("an injected page gets a blob");
+    let oid = blob(&cold[0]).expect("an injected page gets a blob");
     // The next build renders the page afresh: markers back in the stage.
     std::fs::write(&page, render).unwrap();
     std::fs::write(objects.get_path(&oid).unwrap(), "PLANTED IN THE BLOB").unwrap();
@@ -888,7 +893,7 @@ fn rebuilt_identical_slots_hit_the_injection_cache() {
     let first = slots_with_eight_keys_per_map("");
     let cold =
         inject_staged(dir.path(), &first, &objects, &transforms).unwrap();
-    let oid = cold[0].content_oid.clone().expect("a no-op page still gets a blob");
+    let oid = blob(&cold[0]).expect("a no-op page still gets a blob");
     let (source_oid, params) = slot_cache_key(html, "index.html", &first);
 
     for build in 1..=10 {
@@ -931,7 +936,7 @@ fn a_slot_record_is_the_page_with_its_summary_and_no_blob_of_its_own() {
     let (source_oid, _) = slot_cache_key(html, "index.html", &slots);
     let record = transforms.get_with(&source_oid, crate::build::cache::RecordMode::Request).expect("a record");
     assert_eq!(record.transforms.keys().collect::<Vec<_>>(), vec![SLOT_PAGE_TRANSFORM]);
-    assert_eq!(Some(&record.transforms[SLOT_PAGE_TRANSFORM].oid), receipts[0].content_oid.as_ref());
+    assert_eq!(Some(&record.transforms[SLOT_PAGE_TRANSFORM].oid), blob(&receipts[0]).as_ref());
     let blobs = walkdir::WalkDir::new(cache_dir.path().join("objects")).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()).count();
     assert_eq!(blobs, 1, "only the page's blob");
 }
@@ -947,7 +952,7 @@ fn a_slot_record_from_an_older_build_hits_and_is_not_rewritten() {
     std::fs::write(dir.path().join("index.html"), html).unwrap();
     let slots = head_end_slots("");
     let cold = inject_staged(dir.path(), &slots, &objects, &transforms).unwrap();
-    let oid = cold[0].content_oid.clone().unwrap();
+    let oid = blob(&cold[0]).unwrap();
     std::fs::remove_dir_all(cache_dir.path().join("transforms")).unwrap();
     let (source_oid, params) = slot_cache_key(html, "index.html", &slots);
     let legacy = SlotInjectRecord { content_oid: oid.clone(), manifest_hash: "SENTINEL".to_string(), rewritten: false, residual: vec![] };
@@ -979,7 +984,7 @@ fn a_rebuild_in_the_same_process_reads_no_slot_record() {
     let warm = inject_in_this_process(dir.path(), &slots, &objects, &transforms).unwrap();
 
     assert_eq!(warm[0].manifest_hash, cold[0].manifest_hash);
-    assert_eq!(warm[0].content_oid, cold[0].content_oid);
+    assert_eq!(blob(&warm[0]), blob(&cold[0]));
     assert!(!cache_dir.path().join("transforms").exists(), "the second pass looked its record up again and rewrote it");
 }
 
@@ -1030,7 +1035,7 @@ fn a_cache_sweep_keeps_the_page_a_slot_record_names() {
     std::fs::write(dir.path().join("index.html"), html).unwrap();
     let slots = head_end_slots("<meta name=\"x\">");
 
-    let oid = inject_staged(dir.path(), &slots, &objects, &transforms).unwrap()[0].content_oid.clone().unwrap();
+    let oid = blob(&inject_staged(dir.path(), &slots, &objects, &transforms).unwrap()[0]).unwrap();
     crate::build::cache::gc(&paths, &crate::build::lifecycle::gc_token_for_test()).unwrap();
 
     assert!(objects.get_path(&oid).is_some(), "the sweep collected the page a live record names");
@@ -1070,7 +1075,7 @@ fn a_record_naming_a_collected_blob_is_a_miss_over(
 
     let cold =
         inject_staged(dir.path(), &slots, &objects, &transforms).unwrap();
-    let oid = cold[0].content_oid.clone().unwrap();
+    let oid = blob(&cold[0]).unwrap();
     let cached = cached_slot_record(&transforms, html, "index.html", &slots)
         .expect("fixture: the cold pass cached its page");
     assert_eq!(cached.content_oid, oid, "fixture: the record names the blob about to be collected");
@@ -1084,7 +1089,7 @@ fn a_record_naming_a_collected_blob_is_a_miss_over(
     let warm =
         inject_staged(dir.path(), &slots, &objects, &transforms).unwrap();
 
-    assert_eq!(warm[0].content_oid.as_deref(), Some(oid.as_str()));
+    assert_eq!(blob(&warm[0]).as_deref(), Some(oid.as_str()));
     assert!(objects.get_path(&oid).is_some(), "the miss path must put the blob back");
 }
 
@@ -1121,7 +1126,7 @@ fn an_unwritable_object_store_costs_a_page_its_oid_not_the_pass() {
 
     assert_eq!(receipts.len(), 2);
     for receipt in &receipts {
-        assert_eq!(receipt.content_oid, None, "{}: nothing to name", receipt.page_path);
+        assert_eq!(blob(receipt), None, "{}: nothing to name", receipt.page_path);
         let staged = std::fs::read(dir.path().join(&receipt.page_path)).unwrap();
         assert_eq!(
             receipt.manifest_hash,
@@ -1193,8 +1198,8 @@ fn a_batch_cancelled_mid_run_leaves_the_pages_it_did_not_reach_owed() {
     let mut staged = StagedLinks::load(&paths, "pages", dir.path());
     for (page, settled) in pages.iter().zip(&settled) {
         let stored = *settled == Settled::Stored;
-        assert_eq!(objects.holds(page.oid()), stored, "{} blob", page.receipt.page_path);
-        assert_eq!(page.receipt.content_oid.as_deref(), stored.then(|| page.oid()), "{} receipt", page.receipt.page_path);
+        assert_eq!(objects.holds(&page.receipt.oid), stored, "{} blob", page.receipt.page_path);
+        assert_eq!(page.receipt.stored, stored, "{} receipt", page.receipt.page_path);
         assert_eq!(staged.vouched_oid(&page.receipt.page_path).is_some(), stored, "{} link", page.receipt.page_path);
     }
 }

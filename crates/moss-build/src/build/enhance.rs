@@ -405,11 +405,12 @@ pub struct SlotInjectionReceipt {
     /// Hash of the bytes the SITE serves: the staged bytes after
     /// `ship::apply_transform`.
     pub manifest_hash: String,
-    /// The CAS object holding the staged bytes exactly as they stand after
-    /// injection (before `apply_transform`, which `ship_phase` applies on read).
-    /// `None` when the store could not take them — the page then ships from the
-    /// stage under a fingerprint, as before ship-by-oid existed.
-    pub content_oid: Option<String>,
+    /// The id of the staged bytes exactly as they stand after injection
+    /// (before `apply_transform`, which `ship_phase` applies on read).
+    pub oid: String,
+    /// Whether the object store holds `oid`. A page it could not take ships from
+    /// the stage under a fingerprint.
+    pub stored: bool,
 }
 
 /// Canonical hash of the fully-resolved slot content, for the `slots_hash`
@@ -437,14 +438,13 @@ pub(crate) fn resolved_slots_hash(slots: &ResolvedSlots) -> String {
 /// A page the pass injected and wrote to the stage. Its blob, record and staged
 /// link are written after the preview paints, by [`DeferredPage::settle`].
 pub(crate) struct DeferredPage {
-    oid: String,
     len: u64,
     /// The stage file right after the pass wrote it, the only one the staged
     /// link may vouch for.
     written: Option<crate::build::stat::FileStat>,
     record: Option<SlotRecordKey>,
-    /// What the manifest is told about it. The batch puts the blob's oid on it
-    /// once the blob is stored.
+    /// What the manifest is told about it. The batch marks it stored once the
+    /// blob is.
     pub receipt: SlotInjectionReceipt,
     /// The served path and manifest entry its blob ships under, once the
     /// manifest has registered the page.
@@ -479,7 +479,7 @@ pub(crate) fn settle_pages(
             settled.push(if cancelled() {
                 Settled::Cancelled
             } else if page.settle(stage, objects, transforms, &mut links, &mut failures) {
-                page.receipt.content_oid = Some(page.oid.clone());
+                page.receipt.stored = true;
                 Settled::Stored
             } else {
                 Settled::Failed
@@ -512,10 +512,6 @@ struct SlotRecordKey {
 }
 
 impl DeferredPage {
-    pub(crate) fn oid(&self) -> &str {
-        &self.oid
-    }
-
     /// Store the page's blob from its stage file, then its record, and add its
     /// staged link to `links` if the stage still holds the file the pass wrote.
     /// Whether the blob was stored.
@@ -524,15 +520,15 @@ impl DeferredPage {
         failures: &mut StoreFailures) -> bool {
         let path = stage.join(&self.receipt.page_path);
         let recorded_at = crate::build::stat::recording_clock();
-        if let Err(reason) = objects.store_hashed_file(&path, &self.oid) {
+        if let Err(reason) = objects.store_hashed_file(&path, &self.receipt.oid) {
             failures.fail(reason);
             return false;
         }
         if let Some(key) = &self.record {
-            transforms.put_with_page(SLOT_PAGE_TRANSFORM, &key.source_oid, key.source_len, &key.params, &key.record, (&self.oid, self.len));
+            transforms.put_with_page(SLOT_PAGE_TRANSFORM, &key.source_oid, key.source_len, &key.params, &key.record, (&self.receipt.oid, self.len));
         }
         if let Some(now) = self.still_staged(&path, recorded_at) {
-            links.update_read_at(self.receipt.page_path.clone(), &now, self.oid.clone(), recorded_at);
+            links.update_read_at(self.receipt.page_path.clone(), &now, self.receipt.oid.clone(), recorded_at);
         }
         true
     }
@@ -544,7 +540,7 @@ impl DeferredPage {
         let now = std::fs::symlink_metadata(path).ok().map(|md| crate::build::stat::FileStat::of(&md))?;
         let written = self.written.as_ref()?;
         (written.same_inode_and_write(&now, recorded_at)
-            || (now.inode.is_none() && crate::build::cache::ObjectStore::hash_file(path).is_ok_and(|hash| hash == self.oid)))
+            || (now.inode.is_none() && crate::build::cache::ObjectStore::hash_file(path).is_ok_and(|hash| hash == self.receipt.oid)))
             .then_some(now)
     }
 }
@@ -678,7 +674,7 @@ pub(crate) fn inject_slots_into_directory_cached(
                 let manifest_hash = page.record.as_ref()?.record.manifest_hash.clone();
                 Some((page, manifest_hash))
             }) {
-                deferred.push(DeferredPage { receipt: SlotInjectionReceipt { page_path: page_path.clone(), manifest_hash, content_oid: None }, ship: None, ..page });
+                deferred.push(DeferredPage { receipt: SlotInjectionReceipt { manifest_hash, stored: false, ..page.receipt }, ship: None, ..page });
                 return false;
             }
             let Some(oid) = staged.vouched_oid(page_path).filter(|oid| object_store.holds(oid)) else { return true };
@@ -688,7 +684,7 @@ pub(crate) fn inject_slots_into_directory_cached(
                 remembered.get(page_path).filter(|(_, record)| record.content_oid == oid).map(|(_, record)| record.manifest_hash.clone())
             });
             let Some(manifest_hash) = manifest_hash else { return true };
-            receipts.push(SlotInjectionReceipt { page_path: page_path.clone(), manifest_hash, content_oid: Some(oid) });
+            receipts.push(SlotInjectionReceipt { page_path: page_path.clone(), manifest_hash, oid, stored: true });
             false
         })
         .collect();
@@ -747,14 +743,14 @@ pub(crate) fn inject_slots_into_directory_cached(
             // Its blob may have been collected since: a miss too, re-run live. A
             // receipt must never name a blob `ship_phase` would not find.
             .filter(|record| object_store.get_path(&record.content_oid).is_some());
-        let (changed, manifest_hash, content_oid, injected, owed) = if let (Some(record), Some((source_oid, _))) = (hit, &key) {
+        let (changed, manifest_hash, oid, stored, injected, owed) = if let (Some(record), Some((source_oid, _))) = (hit, &key) {
             kept.insert(page_path.clone(), (source_oid.clone(), record.clone()));
             if !record.residual.is_empty() {
                 residual_files += 1;
                 let residual: Vec<&str> = record.residual.iter().map(String::as_str).collect();
                 log_residual_slot_markers(&page_path, &residual);
             }
-            (record.rewritten, record.manifest_hash, Some(record.content_oid), None, None)
+            (record.rewritten, record.manifest_hash, record.content_oid, true, None, None)
         } else {
             // Miss (or stale record) — do the real work.
             let injected = inject_slots(&html, slots, &page_path);
@@ -783,19 +779,19 @@ pub(crate) fn inject_slots_into_directory_cached(
             // A blob the store holds already (a page with no marker is the same bytes
             // every pass) ships as a hit does; the batch still verifies it before
             // vouching for the stage file.
-            let stored = object_store.holds(&oid).then(|| oid.clone());
-            let owed = (stored.is_none() || record.is_some()).then(|| (oid, injected.len() as u64, record));
-            (changed_page, manifest_hash, stored, Some(injected), owed)
+            let stored = object_store.holds(&oid);
+            let owed = (!stored || record.is_some()).then(|| (injected.len() as u64, record));
+            (changed_page, manifest_hash, oid, stored, Some(injected), owed)
         };
         rewritten += changed as usize;
         if changed || !in_stage {
             let bytes = injected.as_deref();
-            written += place_page(root, &path, content_oid.as_deref(), bytes, object_store, staged)? as usize;
+            written += place_page(root, &path, stored.then_some(oid.as_str()), bytes, object_store, staged)? as usize;
         }
-        let receipt = SlotInjectionReceipt { page_path, manifest_hash, content_oid };
-        if let Some((oid, len, record)) = owed {
+        let receipt = SlotInjectionReceipt { page_path, manifest_hash, oid, stored };
+        if let Some((len, record)) = owed {
             let written = std::fs::symlink_metadata(&path).ok().map(|md| crate::build::stat::FileStat::of(&md));
-            deferred.push(DeferredPage { oid, len, written, record, receipt, ship: None });
+            deferred.push(DeferredPage { len, written, record, receipt, ship: None });
         } else {
             receipts.push(receipt);
         }

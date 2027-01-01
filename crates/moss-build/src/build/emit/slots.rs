@@ -129,8 +129,8 @@ pub fn apply_to_stage_and_manifest(
         // A stage path no page of this build could have (`_moss/...` bundles a
         // search settle laid down last time) is simply not one.
         let sp = crate::build::served_path::ServedPath::from_output(&receipt.page_path).ok()?;
-        let entry = pending.attach_final_bytes(&sp, &receipt.manifest_hash, receipt.content_oid.clone());
-        entry.filter(|_| receipt.content_oid.is_none()).map(|entry| (sp.as_str().to_string(), entry))
+        let entry = pending.attach_final_bytes(&sp, &receipt.manifest_hash, &receipt.oid, receipt.stored);
+        entry.filter(|_| !receipt.stored).map(|entry| (sp.as_str().to_string(), entry))
     };
     for receipt in &pass.receipts {
         attach(receipt);
@@ -239,7 +239,8 @@ impl SlotBatch {
             match settled {
                 Settled::Cancelled => self.pages.push(page),
                 Settled::Stored if !closed => {
-                    if let (Some((rel_path, entry)), Some(oid)) = (page.ship, page.receipt.content_oid) {
+                    if let Some((rel_path, entry)) = page.ship {
+                        let oid = page.receipt.oid;
                         closed = tx.blocking_send(crate::build::coordinator::EmitMessage::Blob { rel_path, entry, oid }).is_err();
                     }
                 }

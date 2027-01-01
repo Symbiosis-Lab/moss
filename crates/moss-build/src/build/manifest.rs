@@ -394,6 +394,8 @@ impl PendingManifest {
     pub fn new(carry_forward: SiteHashes) -> Self {
         let mut inner = carry_forward;
         inner.output_collisions.clear();
+        // They describe the stage, which may be newer than the record carried in.
+        inner.preview_pages.clear();
         for meta in inner.sources.values_mut() {
             meta.stat = meta.stat.without_unsettled_zero_stamps(inner.captured_at);
         }
@@ -590,20 +592,11 @@ impl PendingManifest {
     /// the slot pass, which takes it with [`take_unwritten_pages`][Self::take_unwritten_pages].
     pub(crate) fn register_unwritten_page(&mut self, rel_path: &crate::build::served_path::ServedPath, html: String) {
         self.register(rel_path, html.as_bytes(), HashBucket::Files);
-        // At the root register already hashed the annotated bytes. A mount
-        // computes the shipped hash instead, which omits source coordinates.
-        let key = rel_path.as_str();
-        let preview = if self.mount().is_root() {
-            self.inner.files[key].clone()
-        } else {
-            file_entry(&compute_binary_hash(html.as_bytes()))
-        };
-        self.inner.preview_pages.insert(key.to_owned(), preview);
         self.unwritten_pages.insert(rel_path.as_str().to_string(), html);
     }
 
-    /// Keep the source coordinates of a page the render left in place,
-    /// remembering what its stage bytes are.
+    /// Register a page the render left in place, remembering what its stage
+    /// bytes are.
     pub(crate) fn register_carried_page(&mut self, rel_path: &crate::build::served_path::ServedPath, hash: &str, stage: StageBytes) {
         self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, None);
         self.carried_pages.insert(rel_path.as_str().to_string(), stage);
@@ -638,8 +631,8 @@ impl PendingManifest {
     }
 
     /// A replacement owns the path even when its published bytes match.
-    /// Page carries and final slot receipts keep the original source map
-    /// by calling `register_with_hash` directly.
+    /// Page carries and final slot receipts are no replacement: they call
+    /// `register_with_hash` directly.
     ///
     /// `oid` is `Some` only when the sender already knows the CAS object
     /// backing these exact staged bytes (the deferred-asset walk and the image
@@ -906,7 +899,6 @@ impl PendingManifest {
         for key in &previous.notebook_outputs {
             let Some(entry) = previous.files.get(key) else { continue };
             self.touched.insert(key.clone());
-            self.inner.preview_pages.remove(key);
             self.inner.files.insert(key.clone(), entry.clone());
             self.inner.notebook_outputs.insert(key.clone());
         }
@@ -922,7 +914,7 @@ impl PendingManifest {
     /// Register a path whose hash the caller already holds.
     ///
     /// For output receipts and carried assets. A carried page uses
-    /// `register_carried_page` so its source coordinates survive.
+    /// `register_carried_page`.
     ///
     /// `hash` must be the digest [`register`][PendingManifest::register] would
     /// have produced (or a previous entry, mode prefix and all); a wrong one
@@ -939,9 +931,9 @@ impl PendingManifest {
     }
 
     /// Give a page this build already registered its final bytes: the manifest
-    /// hash of what the site will serve, and the CAS object holding exactly
-    /// those bytes (`None` when the store could not take them, which leaves the
-    /// page to the stage-path fingerprint). Returns the entry now on record, or
+    /// hash of what the site will serve, and the id of its staged bytes, which
+    /// the preview compares. The page ships from that CAS object when `stored`,
+    /// else by the stage-path fingerprint. Returns the entry now on record, or
     /// `None` and changes nothing for a path this build does not own.
     ///
     /// Attach, not register, and the refusal is the point. The slot pass walks
@@ -960,12 +952,14 @@ impl PendingManifest {
         &mut self,
         rel_path: &crate::build::served_path::ServedPath,
         hash: &str,
-        oid: Option<String>,
+        oid: &str,
+        stored: bool,
     ) -> Option<String> {
         if !self.touched.contains(rel_path.as_str()) {
             return None;
         }
-        self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, oid);
+        self.inner.preview_pages.insert(rel_path.as_str().to_string(), oid.to_string());
+        self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, stored.then(|| oid.to_string()));
         self.inner.files.get(rel_path.as_str()).cloned()
     }
 
@@ -1126,7 +1120,6 @@ impl PendingManifest {
             }
         }
         inner.files.retain(|k, _| touched.contains(k));
-        inner.preview_pages.retain(|k, _| touched.contains(k));
         inner.image_outputs.retain(|k| touched.contains(k));
         inner.video_outputs.retain(|k| touched.contains(k));
         inner.notebook_outputs.retain(|k| touched.contains(k));
