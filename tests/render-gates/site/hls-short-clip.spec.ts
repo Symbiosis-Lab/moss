@@ -131,7 +131,7 @@ test.describe("short hero clips through hls.js", () => {
     await page.goto("/");
     const ladder = await rungs(page, "b");
 
-    // Clip a is 8 s; b is warmed with 3 s left, so nothing for b in the first 4 s.
+    // Clip a is 12 s; b is warmed with 3 s left, so nothing for b in the first 4 s.
     await page.waitForTimeout(4_000);
     expect(media, "b's media was fetched long before its turn").toEqual([]);
 
