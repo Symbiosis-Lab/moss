@@ -39,9 +39,9 @@
     "node": ">=18.0.0"
   },
   "devDependencies": {
-    "jsdom": "^26.1.0",
-    "tsdown": "^0.18.4",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
+    "jsdom": "^31.3.0",
+    "tsdown": "^0.23.13",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
