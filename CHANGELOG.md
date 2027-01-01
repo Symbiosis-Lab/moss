@@ -13,7 +13,7 @@ All notable changes to moss will be documented here.
 - Cut after double-clicking a word in the preview takes only that word, the one you clicked when it occurs twice. It could delete the whole paragraph.
 - Cut and Copy in the editor do nothing when nothing is selected. They took the whole line.
 - Cut after clicking a page's name above the file list leaves the page's text alone.
-- On a slow device, the links in the header of a site whose theme lays out its own header no longer jump once while the page loads. This needs Chrome or Edge 124 or later.
+- In Chrome and Edge 124 or later, the links in the header of a site whose theme lays out its own header no longer jump once while the page loads on a slow device.
 
 ### Changed
 

@@ -3533,17 +3533,20 @@ fn test_shell_html_runtime_js_tags_var() {
     );
 }
 
-/// The first paint is held until `<main>` opens, and only on a page whose
-/// masthead carries the inline script.
+/// The first paint is held until the empty element after the masthead's inline
+/// script, and only on a page whose masthead carries that script.
 #[test]
 fn test_shell_holds_the_first_paint_for_the_masthead_script() {
-    const HOLD: &str = r##"<link rel="expect" href="#main-content" blocking="render">"##;
+    const HOLD: &str = r##"<link rel="expect" href="#moss-masthead-end" blocking="render">"##;
+    const END: &str = r#"<script>/*owned*/</script><script id="moss-masthead-end"></script>"#;
     let script = "<script>/*owned*/</script>".to_string();
     let page = |vars| ShellProcessor::new().process(ShellType::Page, vars);
     let held = page(ShellVars { inline_js: script.clone(), ..test_vars() });
     assert!(held.split("</head>").next().unwrap().contains(HOLD), "{held}");
-    assert!(!page(test_vars()).contains(HOLD));
-    assert!(!page(ShellVars { inline_js: script, has_header: false, ..test_vars() }).contains(HOLD));
+    assert!(held.split("</header>").next().unwrap().trim_end().ends_with(END), "{held}");
+    for bare in [page(test_vars()), page(ShellVars { inline_js: script, has_header: false, ..test_vars() })] {
+        assert!(!bare.contains("moss-masthead-end"), "{bare}");
+    }
 }
 
 /// The inline scripts run before the first paint only if nothing below the
@@ -3554,7 +3557,7 @@ fn test_shell_places_inline_js_at_the_end_of_the_header() {
     let vars = ShellVars { inline_js: "<script>/*owned*/</script>".to_string(), ..test_vars() };
     let result = ShellProcessor::new().process(ShellType::Page, vars);
     let nav_end = result.find("</nav>").expect("the test page has a masthead") + "</nav>".len();
-    let rest = result[nav_end..].strip_prefix("<script>/*owned*/</script>");
+    let rest = result[nav_end..].strip_prefix(r#"<script>/*owned*/</script><script id="moss-masthead-end"></script>"#);
     assert!(rest.is_some_and(|r| r.trim_start().starts_with("</header>")), "{}", &result[nav_end..]);
 }
 

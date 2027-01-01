@@ -13,7 +13,7 @@
  *   npx playwright test -c playwright/nav-first-paint.config.ts
  */
 
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, expect, type Page, newPage } from "../../support/browser-test";
 import { holdScript, settle, shifts, themeKeepsNavRightABox } from "./first-paint";
@@ -77,36 +77,55 @@ for (const width of [375, 769, 1280]) {
   });
 }
 
-// The network may end a packet between the masthead and its inline script. The
-// page must not paint there.
-test("a theme-owned masthead does not move when its inline script arrives late", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "layout-shift entries are Chromium's");
+const LATE = 1500;
+/** Opens the owned site's home page at 769px through a server that `send` answers the page with; its `/late.js` takes `LATE` ms. */
+async function openServed(page: Page, send: (html: string, res: ServerResponse) => void): Promise<void> {
   const site = `http://localhost:${gatePort("nav-first-paint:owned")}`;
   const html = await (await fetch(`${site}/`)).text();
-  const script = html.indexOf("<script>", html.indexOf("</nav>"));
-  expect(html.slice(script, html.indexOf("</header>")), "the inline masthead script").toContain("data-nav-owned");
   const server = createServer(async (req, res) => {
-    if (req.url !== "/") {
+    if (req.url === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      send(html, res);
+    } else if (req.url === "/late.js") {
+      setTimeout(() => res.writeHead(200, { "content-type": "text/javascript" }).end(), LATE);
+    } else {
       const file = await fetch(site + req.url);
       res.writeHead(file.status, { "content-type": file.headers.get("content-type") ?? "" });
       res.end(Buffer.from(await file.arrayBuffer()));
-      return;
     }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.write(html.slice(0, script));
-    setTimeout(() => res.end(html.slice(script)), 500);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     await page.setViewportSize({ width: 769, height: 900 });
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { waitUntil: "load" });
     await settle(page);
-    const shift = await shifts(page);
-    expect(shift.total, shift.entries.join("\n")).toBeLessThan(0.01);
   } finally {
     server.closeAllConnections();
     server.close();
   }
+}
+
+// The network may end a packet between the masthead and its inline script. The
+// page must not paint there.
+test("a theme-owned masthead does not move when its inline script arrives late", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "layout-shift entries are Chromium's");
+  await openServed(page, (html, res) => {
+    const script = html.indexOf("<script>", html.indexOf("</nav>"));
+    expect(html.slice(script, html.indexOf("</header>")), "the inline masthead script").toContain("data-nav-owned");
+    res.write(html.slice(0, script));
+    setTimeout(() => res.end(html.slice(script)), 500);
+  });
+  const shift = await shifts(page);
+  expect(shift.total, shift.entries.join("\n")).toBeLessThan(0.01);
+});
+
+// A hero may hold a script from elsewhere, and the parser stops there. What
+// stands above it must show meanwhile.
+test("the first paint does not wait for a late script below the masthead", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium holds the first paint for the masthead");
+  await openServed(page, (html, res) => res.end(html.replace("</header>", '</header><script src="/late.js"></script>')));
+  const painted = await page.evaluate(() => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Infinity);
+  expect(painted).toBeLessThan(LATE);
 });
 
 // 412 is a phone; 700 is high in the phone band, where a foldable trail fits
