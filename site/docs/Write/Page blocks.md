@@ -32,6 +32,6 @@ Type to filter the menu.
 
 To add a grid cell, press **+** on a blank line inside the grid and choose **Cell**.
 
-Press the `:::` beside a grid, gallery or hero to change its options, such as **Per line** and **Width**. Press the `>` beside a callout to change its kind.
+To change a grid, gallery or hero, add options in braces at the end of its opening `:::` line, such as `{per-line=4}` for a grid or gallery, or `{wide}`. Press the `>` beside a callout to change its kind.
 
 [[Writing syntax#Blocks|Write a block in Markdown]].

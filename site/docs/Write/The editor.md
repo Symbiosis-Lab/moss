@@ -30,7 +30,7 @@ Select text to format it. **Comment** adds a private note.
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
-Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Danger** or **Example** callout. Press the `:::` beside a grid, gallery or hero for its options, such as **Per line** and **Width**.
+Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Danger** or **Example** callout. To change a grid, gallery or hero, add options in braces at the end of its opening `:::` line, such as `{per-line=4}` for a grid or gallery, or `{wide}`.
 
 ## Files and folders
 

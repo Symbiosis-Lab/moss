@@ -33,6 +33,6 @@ Bei **Bildbanner** und **Galerie** wählst du zuerst Bilder aus. Ersetze den Bei
 
 Für eine weitere Zelle klicke neben einer leeren Zeile im Raster auf **+** und wähle **Zelle**.
 
-Mit `:::` neben einem Raster, einer Galerie oder einem Bildbanner änderst du Einstellungen wie **Per line** und **Width**. Mit `>` neben einem Hinweis änderst du dessen Art.
+Um ein Raster, eine Galerie oder ein Bildbanner zu ändern, schreibe Einstellungen in geschweiften Klammern ans Ende der öffnenden `:::`-Zeile, zum Beispiel `{per-line=4}` für Raster und Galerien oder `{wide}`. Mit `>` neben einem Hinweis änderst du dessen Art.
 
 [[Schreibweisen#Blöcke|Einen Block in Markdown schreiben]].

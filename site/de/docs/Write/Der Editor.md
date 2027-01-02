@@ -31,7 +31,7 @@ Markiere Text, um ihn zu formatieren. Mit **Kommentar** fügst du eine private N
 
 Mit **+** neben einer leeren Zeile fügst du Listen, Bilder und [[Seitenblöcke|Blöcke]] ein. Tippe `[[`, um [[Links und Einbettungen|eine Seite zu verlinken]]. [[Medien und Dateien|Ziehe eine Datei in den Editor]] oder füge ein Bild ein.
 
-Klicke neben einem Zitat auf `>`, um es als **Hinweis**, **Tipp**, **Warnung**, **Gefahr** oder **Beispiel** hervorzuheben. Neben einem Raster, einer Galerie oder einem Bildbanner öffnet `:::` Einstellungen wie **Per line** und **Width**.
+Klicke neben einem Zitat auf `>`, um es als **Hinweis**, **Tipp**, **Warnung**, **Gefahr** oder **Beispiel** hervorzuheben. Um ein Raster, eine Galerie oder ein Bildbanner zu ändern, schreibe Einstellungen in geschweiften Klammern ans Ende der öffnenden `:::`-Zeile, zum Beispiel `{per-line=4}` für Raster und Galerien oder `{wide}`.
 
 ## Dateien und Ordner
 
