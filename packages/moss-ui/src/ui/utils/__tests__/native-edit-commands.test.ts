@@ -28,6 +28,9 @@ describe('a focused file row and text left selected in the page', () => {
     view.contentDOM.dispatchEvent(event);
 
     expect(clipboard.setData).not.toHaveBeenCalled();
+    // Not cancelled, Copy empties WebKit's clipboard.
+    if (type === 'copy') expect(event.defaultPrevented).toBe(true);
+    else expect(window.getSelection()!.toString()).toBe('');
     expect(view.state.doc.toString()).toBe('Page text behind the list');
     view.destroy();
   });

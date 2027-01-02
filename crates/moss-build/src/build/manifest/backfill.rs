@@ -188,18 +188,15 @@ pub fn published_files(mp: &MossPaths) -> Option<FileSet> {
     published_files_memoized(&MEMO, mp)
 }
 
-/// The generation `state.toml` names as the last deployed one. It may be pruned.
-pub(crate) fn published_dir(mp: &MossPaths) -> Option<PathBuf> {
-    let project = mp.project_root().to_string_lossy().to_string();
-    let id = crate::build::site_config::get_domain_config(&project).ok()?.last_deployed_generation_id?;
-    Some(mp.generation_dir(&id))
-}
-
 /// Testable core of [`published_files`] with the memo passed in, so the
 /// remember-the-failure behaviour can be asserted without reaching into a
 /// process-global that other tests share (and evict from).
 fn published_files_memoized(memo: &Memo<PathBuf, FileSet>, mp: &MossPaths) -> Option<FileSet> {
-    let dir = published_dir(mp)?;
+    let project = mp.project_root().to_string_lossy().to_string();
+    let gen_id = crate::build::site_config::get_domain_config(&project)
+        .ok()?
+        .last_deployed_generation_id?;
+    let dir = mp.generation_dir(&gen_id);
     if let Some(hit) = memo.get(&dir) {
         return hit;
     }

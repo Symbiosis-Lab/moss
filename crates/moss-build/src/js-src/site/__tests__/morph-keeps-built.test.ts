@@ -124,6 +124,57 @@ describe.each(SCRIPTS)("$name after a morph", (script) => {
   });
 });
 
+describe("a looping clip in the text through a morph", () => {
+  const clip = (src: string): string => `<video data-loop src="${src}" muted loop playsinline preload="none"></video>`;
+  const page = (body: string): string => `<html><head></head><body><article>${body}</article></body></html>`;
+  const looping = SCRIPTS.find((s) => s.name === "looping clips")!;
+  const video = (src: string): HTMLVideoElement => document.querySelector(`video[src="${src}"]`)!;
+  const boxes = (): string[] =>
+    Array.from(document.querySelectorAll(".moss-ambient-video"), (box) =>
+      Array.from(box.children, (c) => c.getAttribute("src") ?? c.className).join(" "));
+
+  it.each([
+    ["words above it", `<p>two</p>${clip("/a.mp4")}`],
+    ["a block more above it", `<div>new</div><p>one</p>${clip("/a.mp4")}`],
+    ["another clip above it", `${clip("/b.mp4")}<p>one</p>${clip("/a.mp4")}`],
+    ["a box put around it", `<p>one</p><div class="grid">${clip("/a.mp4")}</div>`],
+  ])("keeps the element: %s", (_label, body) => {
+    load(page(`<p>one</p>${clip("/a.mp4")}`), looping);
+    const kept = video("/a.mp4");
+    for (let edit = 0; edit < 3; edit++) {
+      morph(page(body + `<p>${edit}</p>`));
+      expect(video("/a.mp4")).toBe(kept);
+      expect(boxes()).toContain("/a.mp4 moss-ambient-toggle");
+    }
+  });
+
+  it("keeps the clip that stays when one before it goes", () => {
+    load(page(`${clip("/a.mp4")}<p>one</p>${clip("/b.mp4")}`), looping);
+    const kept = video("/b.mp4");
+    morph(page(`<p>one</p>${clip("/b.mp4")}`));
+    expect(video("/b.mp4")).toBe(kept);
+    expect(boxes()).toEqual(["/b.mp4 moss-ambient-toggle"]);
+  });
+
+  it("tells clips served as several sizes apart", () => {
+    const sized = (name: string): string =>
+      `<video data-loop muted loop playsinline preload="none"><source src="/${name}.m3u8"><source src="/${name}.mp4"></video>`;
+    load(page(`${sized("a")}<p>one</p>${sized("b")}`), looping);
+    const [, kept] = document.querySelectorAll("video");
+    morph(page(`<p>one</p>${sized("b")}`));
+    expect(Array.from(document.querySelectorAll("video"))).toEqual([kept]);
+    expect(document.querySelector("video")).toBe(kept);
+  });
+
+  it("puts in a new element for another source", () => {
+    load(page(clip("/a.mp4")), looping);
+    const old = video("/a.mp4");
+    morph(page(clip("/b.mp4")));
+    expect(video("/b.mp4")).not.toBe(old);
+    expect(boxes()).toEqual(["/b.mp4 moss-ambient-toggle"]);
+  });
+});
+
 describe("sidenotes after a morph", () => {
   it("describes each marker by its margin note again", () => {
     load(served(2), SCRIPTS[0]);

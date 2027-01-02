@@ -4,13 +4,29 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.40] - 2026-12-31
+
+### Fixed
+
+- In the preview, a looping clip in the text plays on while you edit the page around it. Before, an edit could blank the clip and start it again from its first frame.
+- On a Mac, Copy with a file focused in the file list leaves the clipboard as it was.
+- Cut after double-clicking a word in the preview takes only that word, the one you clicked when it occurs twice. It could delete the whole paragraph.
+- Cut and Copy in the editor do nothing when nothing is selected. They took the whole line.
+- Cut after clicking a page's name above the file list leaves the page's text alone.
+- In Chrome and Edge 124 or later, the links in the header of a site whose theme lays out its own header no longer jump once while the page loads on a slow device.
+
+### Changed
+
+- A PDF or another data file is for members only when it is in a members folder, whichever page links to it.
+- On a site hosted by moss, a reader waits less after Subscribe when the bot check gets no answer. A second check starts after eight seconds, the press starts one of its own, and whichever passes first counts.
+
 ## [0.15.39] - 2026-12-31
 
 ### Fixed
 
 - `moss guide` now says that paying readers can come over from Ghost and how: moss writes their addresses to a list in `.moss/lists/`. It said that paid access was not available yet. It also covers iPhone photos, equations and vertical type.
 - A newsletter of a members-only post starts from the part everyone may read. If a draft may still have members' text, the newsletter window says so when you open it.
-- On a Mac, a moss that can't update where it was opened, such as from Downloads or a disk image, says to drag it to Applications in the Finder instead of downloading an update that fails.
+- On a Mac, a moss that can't update where it was opened, such as from a disk image, says to drag it to Applications in the Finder instead of downloading an update that fails.
 
 ### Changed
 
@@ -66,7 +82,6 @@ All notable changes to moss will be documented here.
 
 ### New
 
-- A PDF, CSV or other data file used only below the members-only line of a page is for that page's readers too, as in a members folder. A file a public page also uses stays public. Before a publish, moss names the files of a members page that anyone can open, pictures, video and audio included. In `moss publish --dry-run --json`, `members_files` replaces `public_scripts`: each entry gives the file, its page and who can open it.
 - A `![[clip.mp4|loop]]` clip in the text no longer starts the moment the page opens: it is written without `autoplay`, with its poster and nothing downloaded, and the site script plays it while it is near the window and pauses it when it is away. A clip the reader paused stays paused, and under reduced motion or without scripts it stays the poster. A hero's film still starts at once.
 - A picture names its dark twin with `![[window.png|dark:window-dark.png]]`, the word a hero's `dark=` already is: the figure holds both pictures with one caption and one alt text, the reader's theme shows one and only that one is downloaded, and the build warns when the two are not the same shape. Feeds, newsletters, the sharing picture and the Markdown copy take the light one.
 - A video whose MP4 is under 2 MiB gets no adaptive ladder and no player script and is sent as one file. A small clip used to get seven renditions larger than the clip. A larger video keeps its whole ladder. The next publish of a site with such clips removes their ladder files without counting them toward the refusal of a mass removal, and says how many go ("60 ladder files of 12 clips go (now played as one file each).").

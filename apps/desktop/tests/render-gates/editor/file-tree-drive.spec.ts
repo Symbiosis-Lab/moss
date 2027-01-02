@@ -17,6 +17,7 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { mountFileTree, confirmTrash, TREE_ROOT, DEEP_FILE } from './harness/mount-file-tree';
+import { clipboardCommand } from './harness/clipboard-command';
 import { importBundled } from '../../../scripts/node-bundle.mjs';
 const { navH } = await importBundled<typeof import('@symbiosis-lab/moss-ui/ui/editor/tree/spine-projection')>(
   "export { navH } from '@symbiosis-lab/moss-ui/ui/editor/tree/spine-projection';",
@@ -425,18 +426,13 @@ test('an expanded empty folder keeps its own row without an Empty folder child',
 });
 
 // The Mac menu's ⌘A and ⌘C never reach the tree's keydown: the web view gets the
-// system's own `selectAll:` and `copy:`, which `execCommand` is the same action as.
+// system's own `selectAll:`, which `execCommand` is the same action as, and `copy:`.
 const PAGE = 'Page text behind the file list';
 const addPage = (page: Page) => page.evaluate((text) => {
   document.body.insertAdjacentHTML('beforeend', `<div id="page-text" contenteditable="true">${text}</div>`);
 }, PAGE);
 const selectedText = (page: Page) => page.evaluate(() => window.getSelection()!.toString());
-const native = (page: Page, command: 'selectAll' | 'copy') => page.evaluate((c) => { document.execCommand(c); }, command);
-/** What the system would copy: the selection left once the copy has run. */
-const copied = (page: Page) => page.evaluate(() => {
-  document.execCommand('copy');
-  return window.getSelection()!.toString();
-});
+const nativeSelectAll = (page: Page) => page.evaluate(() => { document.execCommand('selectAll'); });
 
 test("with a file row focused, the system's Select All takes no page text and a copy holds none", async ({ page }) => {
   await mountFileTree(page);
@@ -444,9 +440,9 @@ test("with a file row focused, the system's Select All takes no page text and a 
   // The caret stays in the page when a row takes the focus, and Select All takes its editable.
   await page.click('#page-text');
   await page.click(row('posts/post-03.md'));
-  await native(page, 'selectAll');
+  await nativeSelectAll(page);
   expect(await selectedText(page)).toBe('');
-  expect(await copied(page)).toBe('');
+  expect(await clipboardCommand(page, 'copy', '#page-text')).toBe('');
 });
 
 test('page text left selected is not what a copy takes once a row is focused', async ({ page }) => {
@@ -455,7 +451,7 @@ test('page text left selected is not what a copy takes once a row is focused', a
   await page.click(row('posts/post-03.md'));
   await page.evaluate(() => window.getSelection()!.selectAllChildren(document.getElementById('page-text')!));
   await page.locator(row('posts/post-03.md')).evaluate((el: HTMLElement) => el.focus());
-  expect(await copied(page)).toBe('');
+  expect(await clipboardCommand(page, 'copy', '#page-text')).toBe('');
 });
 
 test("the page's text and the rename field keep their own Select All", async ({ page }) => {
@@ -463,16 +459,16 @@ test("the page's text and the rename field keep their own Select All", async ({ 
   await addPage(page);
   await page.click(row('posts/post-03.md'));
   await page.click('#page-text');
-  await native(page, 'selectAll');
+  await nativeSelectAll(page);
   expect(await selectedText(page)).toBe(PAGE);
-  expect(await copied(page)).toBe(PAGE);
+  expect(await clipboardCommand(page, 'copy', '#page-text')).toBe(PAGE);
 
   await page.click(row('posts/post-04.md'));
   await page.keyboard.press('F2');
   const input = page.locator('#moss-tree-root input');
   await expect(input).toBeFocused();
   await input.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 0));
-  await native(page, 'selectAll');
+  await nativeSelectAll(page);
   expect(await input.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe((await input.inputValue()).length);
 });
 

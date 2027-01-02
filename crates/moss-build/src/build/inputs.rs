@@ -92,9 +92,9 @@ pub struct SealEvidence {
     pub drafts_linked: Vec<crate::build::types::DraftLinkOccurrence>,
     #[serde(default)]
     pub remote_pictures: Vec<crate::build::types::ReferenceOccurrence>,
-    /// The files of members pages and folders whose readers a person may not
-    /// expect; `None` when the build recorded no list.
-    pub members_files: Option<Vec<crate::build::scan::members::MembersFile>>,
+    /// Scripts a members folder published to everyone; `None` when the build
+    /// recorded no list.
+    pub public_scripts: Option<Vec<String>>,
     /// `(old, served)` output paths the seal kept answering.
     pub kept: Vec<(String, String)>,
     /// What the render read and how: the publish refuses a generation without it.
@@ -117,7 +117,7 @@ impl SealEvidence {
             missing_references: missing.to_vec(),
             drafts_linked: drafts.to_vec(),
             remote_pictures: remote_pictures.to_vec(),
-            members_files: records.members_files(folder),
+            public_scripts: records.public_scripts(folder),
             ..Default::default()
         })
     }

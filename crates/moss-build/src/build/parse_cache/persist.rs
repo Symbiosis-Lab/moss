@@ -125,8 +125,6 @@ struct Rest {
     field_errors: std::collections::BTreeMap<String, String>,
     title_block: Option<String>,
     members_gate: Option<moss_core::frontmatter::members::Gate>,
-    members_uses: Option<crate::build::scan::members::MembersUses>,
-    drawn_files: Vec<String>,
     markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     bare: bool,
     uid_derived: bool,
@@ -342,8 +340,6 @@ impl SavedDoc {
             title_block,
             members_full,
             members_gate,
-            members_uses,
-            drawn_files,
             markdown_copy,
             bare,
             contents_list,
@@ -432,8 +428,6 @@ impl SavedDoc {
                 field_errors: field_errors.clone(),
                 title_block: title_block.clone(),
                 members_gate: *members_gate,
-                members_uses: members_uses.clone(),
-                drawn_files: drawn_files.clone(),
                 markdown_copy: markdown_copy.clone(),
                 bare: bare.clone(),
                 uid_derived: *uid_derived,
@@ -511,8 +505,6 @@ impl SavedDoc {
             field_errors,
             title_block,
             members_gate,
-            members_uses,
-            drawn_files,
             markdown_copy,
             bare,
             uid_derived,
@@ -584,8 +576,6 @@ impl SavedDoc {
         doc.field_errors = field_errors;
         doc.title_block = title_block;
         doc.members_gate = members_gate;
-        doc.members_uses = members_uses;
-        doc.drawn_files = drawn_files;
         doc.markdown_copy = markdown_copy;
         doc.bare = bare;
         doc.uid_derived = uid_derived;

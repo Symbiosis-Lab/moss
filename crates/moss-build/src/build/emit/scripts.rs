@@ -56,8 +56,9 @@ pub enum Load {
     /// script calls; the URL is on the `mossTheme` tag.
     ThemeApi,
     /// Written into the page as an inline `<script>` at the end of `<header>`,
-    /// with no file: it runs before the first paint, once the stylesheets in
-    /// `<head>` have arrived, and before anything below the masthead is parsed.
+    /// with no file: it runs once the stylesheets in `<head>` have arrived and
+    /// before anything below the masthead is parsed. The shell's `rel="expect"`
+    /// link holds the first paint for it; a browser without that may paint first.
     /// [`ScriptAssets::inline_tags`] builds the block.
     Inline,
 }
@@ -122,7 +123,8 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
     // so the placeholder is a local working state and a stranger never sees one.
     // It replaced `thumb-swap`, which did have a row here.
     // Whether the theme lays the masthead out itself, decided before the float
-    // layout in site.css can paint under it. theme.js re-reads it on every layout.
+    // layout in site.css paints, where the browser honours the shell's
+    // `rel="expect"` link. theme.js re-reads it on every layout.
     SiteScript {
         name: "nav-owned",
         source: Source::Text { dev_path: "src/assets/js/nav/nav-owned.js", text: || include_str!("../../assets/js/nav/nav-owned.js") },

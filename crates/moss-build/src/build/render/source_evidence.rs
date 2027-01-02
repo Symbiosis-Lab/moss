@@ -90,9 +90,6 @@ pub struct PublishPreflightProjection {
     /// page, and whose home has not said whether they should.
     #[serde(default)]
     pub unlinked_folders: Vec<crate::build::scan::sort_inference::UnlinkedFolder>,
-    /// The files of members pages and folders whose readers a person may not expect.
-    #[serde(default)]
-    pub members_files: Vec<crate::build::scan::members::MembersFile>,
 }
 
 /// A fresh source's bytes as Loop A read them, between parsing and the cache

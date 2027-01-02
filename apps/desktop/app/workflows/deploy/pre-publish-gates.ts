@@ -1,7 +1,7 @@
 /**
  * pre-publish-gates.ts — everything a Publish click asks before it publishes.
  *
- * Nine questions, one shape: evaluate, and either let the publish through or
+ * Eight questions, one shape: evaluate, and either let the publish through or
  * hand back the way out to show instead. They were five hand-written branches
  * inside `handleDeployClick`, all with the same body — which is why a fourth
  * and a fifth grew the file rather than the list. Here the ORDER IS DATA, so
@@ -22,10 +22,9 @@ import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { CredentialModal, type CredentialNeeds } from "./credential-modal";
 import { probeModalIfNotReady, type Probe } from "./setup-probe-modal";
 import type { PublishScope } from './publish-receipt';
-import type { PublishPreflightProjection, PendingRemovals, UnlinkedFolder, MembersFile } from '../../platform/fs';
+import type { PublishPreflightProjection, PendingRemovals, UnlinkedFolder } from '../../platform/fs';
 import {
   refreshAndOpenPublishPreflight,
-  MembersFilesModal,
   RemovedAddressModal,
   UnlinkedFoldersModal,
   hostOf,
@@ -132,9 +131,6 @@ export interface GateDeps {
   /** Write the answer on a folder's home page; resolves to the folders still
    *  unanswered once it has built, or `null` when it could not be written. */
   answerUnlinkedFolder(home: string, links: boolean): Promise<UnlinkedFolder[] | null>;
-  /** The files of members pages not shown to the author yet as they are now,
-   *  and how to record that they have been. */
-  membersFiles(): Promise<{ untold: MembersFile[]; tell(): void }>;
   /** `null` for unreadable as well as unset: both mean "not configured". */
   deployConfig(): Promise<DeployConfigLike | null>;
   setupNeeds(): Promise<PublishSetupLike | null>;
@@ -220,36 +216,6 @@ export function unlinkedGateDeps(
       // Readiness rebuilds for the write, so the answer is never the record before it.
       if ((await commands.readyToPublishFolder(folder)).status === "error") return null;
       return unlinked().catch(() => null);
-    },
-  };
-}
-
-/** What this run has shown for each folder. Publish in the dialog asks the gates
- *  again, so without it an app that cannot store would never get past them. */
-const toldMembersFiles = new Map<string, string[]>();
-
-/** The members-files gate's reads. What was shown is kept with the app, not in
- *  the folder: it is about this person, and changes nothing published. */
-export function membersFilesGateDeps(
-  folder: string,
-  store: PublishPreflightStore<PublishPreflightProjection>,
-): Pick<GateDeps, "membersFiles"> {
-  const key = `moss.members-files.told:${folder}`;
-  const told = (): string[] => {
-    try { return toldMembersFiles.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { return []; }
-  };
-  return {
-    membersFiles: async () => {
-      const files = (await store.refresh(folder).catch(() => null))?.members_files ?? [];
-      const before = new Set(told());
-      return {
-        untold: files.filter((file) => !before.has(JSON.stringify(file))),
-        tell: () => {
-          const now = files.map((file) => JSON.stringify(file));
-          toldMembersFiles.set(key, now);
-          try { localStorage.setItem(key, JSON.stringify(now)); } catch { /* asked again after a restart */ }
-        },
-      };
     },
   };
 }
@@ -351,17 +317,6 @@ export function prePublishGates(deps: GateDeps): PrePublishGate[] {
             onAnswer: deps.answerUnlinkedFolder,
             onPublish: () => deps.retry(true),
           }).open();
-      },
-    },
-    {
-      // Who can open the files of a members page. Each file is shown once, and
-      // again only when that changes.
-      id: "members-files",
-      site: true,
-      check: async () => {
-        const { untold, tell } = await deps.membersFiles();
-        if (!untold.length) return null;
-        return () => new MembersFilesModal({ files: untold, onPublish: () => { tell(); deps.retry(); } }).open();
       },
     },
     {

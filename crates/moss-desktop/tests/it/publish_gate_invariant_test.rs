@@ -170,7 +170,6 @@ fn a_headless_build_leaves_the_verdict_the_gate_reads() {
             }],
             drafts_linked: vec![],
             remote_pictures: vec![], unlinked_folders: Vec::new(),
-            members_files: Vec::new(),
         },
     );
     assert!(

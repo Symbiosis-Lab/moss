@@ -782,15 +782,6 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub members_gate: Option<moss_core::frontmatter::members::Gate>,
-    /// What the whole version names, `paid` included, when it holds more than
-    /// the public part.
-    #[serde(skip)]
-    #[specta(skip)]
-    pub members_uses: Option<crate::build::scan::members::MembersUses>,
-    /// The data files this version draws as tables; their HTML does not name them.
-    #[serde(skip)]
-    #[specta(skip)]
-    pub drawn_files: Vec<String>,
     /// `chrome: none` — the page is drawn without the site's header, nav
     /// island, footer and skip link. The page's own, never cascaded.
     #[serde(skip)]
@@ -926,8 +917,6 @@ impl ParsedDocument {
         ParsedDocument {
             members_full: None,
             members_gate: None,
-            members_uses: None,
-            drawn_files: Vec::new(),
             markdown_copy: None,
             content: full.content.clone(),
             html_content: full.html_content.clone(),

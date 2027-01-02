@@ -8,6 +8,7 @@ import { EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from "@symbiosis-lab/moss-ui/ui/editor/cm-editor";
+import { gotoLine, selectTextNearLine } from "@symbiosis-lab/moss-ui/ui/editor/cm-scroll-sync";
 import { selectWholeDocument } from "@symbiosis-lab/moss-ui/ui/editor/cm/select-all";
 import { ChipBar } from "@symbiosis-lab/moss-ui/ui/editor/chip-bar";
 import { FrontmatterStore } from "@symbiosis-lab/moss-ui/ui/editor/frontmatter-store";
@@ -36,12 +37,16 @@ declare global {
     __editorPath?: string;
     __editor: CmEditor;
     __view: EditorView;
-    mountEditor: (doc: string, title?: string, frontmatter?: Record<string, unknown>) => void;
+    /** `beside` keeps what the page already shows. */
+    mountEditor: (doc: string, title?: string, frontmatter?: Record<string, unknown>, beside?: boolean) => void;
     /** The store and what its single writer was last asked to save (only when mounted with front matter). */
     __store?: FrontmatterStore;
     __saved?: Record<string, unknown>;
     /** What the editor does when the menu's Select All signal arrives. */
     __selectWholePage: () => boolean;
+    /** Where the shell takes the preview's messages. */
+    __gotoLine: typeof gotoLine;
+    __selectTextNearLine: typeof selectTextNearLine;
     __snap: () => CaretSnap;
     /** The parser has reached the end of the document (it works in chunks, so lists far down are decorated late). */
     __parsed: () => boolean;
@@ -51,9 +56,10 @@ declare global {
   }
 }
 
-window.mountEditor = (doc: string, title?: string, frontmatter?: Record<string, unknown>) => {
-  document.body.innerHTML =
-    '<div class="moss-editor" id="moss-editor-root"><div class="moss-editor-cm" id="cm-host"></div></div>';
+window.mountEditor = (doc, title, frontmatter, beside) => {
+  const root = '<div class="moss-editor" id="moss-editor-root"><div class="moss-editor-cm" id="cm-host"></div></div>';
+  if (beside) document.body.insertAdjacentHTML('beforeend', root);
+  else document.body.innerHTML = root;
   // The title is a separate contenteditable above the body, wired the way
   // editor-main.ts wires it: only when asked for, so every other gate keeps
   // the body-only layout.
@@ -132,6 +138,8 @@ function hiddenAt(view: EditorView, head: number): CaretSnap['insideHidden'] {
 }
 
 window.__selectWholePage = () => selectWholeDocument(window.__editor);
+window.__gotoLine = gotoLine;
+window.__selectTextNearLine = selectTextNearLine;
 window.__parsed = () => syntaxTree(window.__view.state).length === window.__view.state.doc.length;
 
 window.__snap = (): CaretSnap => {

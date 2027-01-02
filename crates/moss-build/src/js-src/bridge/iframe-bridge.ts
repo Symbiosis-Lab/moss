@@ -593,8 +593,9 @@ const RULED_OBSERVER = "mutation-observer";
   // Preview-click vocabulary: single click = reveal (editor scrolls + flashes, focus stays here),
   // double click = jump (editor focused, caret placed). Disambiguation is by
   // click count — see click-vocabulary.ts for why there is no delay timer.
-  // Native word-selection from the double click is left alone: we only post a
-  // message, we never touch the selection.
+  // Native word-selection from the double click is left alone: the message
+  // carries the words, so the editor selects the same ones.
+  const selection = installSelectionSync(window);
 
   function postSourceTarget(event: MouseEvent, eventType: 'click' | 'dblclick'): void {
     // Don't interfere with link navigation
@@ -606,9 +607,12 @@ const RULED_OBSERVER = "mutation-observer";
     const target = resolveSourceTarget(event.target as Element);
     if (!target) return;
 
+    const words = interaction === 'dblclick' ? selection.takeWords(event.target as Element) : null;
+    const endLine = target.kind === 'body-line' ? target.endLine ?? target.line : target.kind === 'body-range' ? target.endLine : null;
+
     window.parent.postMessage({
       type: 'moss-source-target',
-      target,
+      target: words && endLine !== null ? { ...target, span: { ...words, endLine } } : target,
       interaction,
     }, '*');
   }
@@ -620,8 +624,6 @@ const RULED_OBSERVER = "mutation-observer";
   installContextMenu(window);
 
   installPoint(window);
-
-  installSelectionSync(window);
 
   // A press here is a different document: it never bubbles into the shell, and
   // blur cannot stand in once focus is already in this iframe — the state a
@@ -720,7 +722,7 @@ const RULED_OBSERVER = "mutation-observer";
   // (images, video thumbnails, converted MP4s) become available.
   // Images: cache-bust src, remove LQIP background on load.
   // Thumbnails: set poster on matching video elements.
-  // Videos: force reload of matching video elements.
+  // Videos: load matching video elements that hold no data yet.
 
   // Apply a single asset swap against the CURRENT DOM. Returns the number of
   // elements matched (0 = nothing in the DOM references this asset yet). Pure
@@ -739,12 +741,17 @@ const RULED_OBSERVER = "mutation-observer";
           }
         });
     } else if (assetType === "video") {
-      // Force reload to pick up the now-available MP4
+      // Pick up the now-available MP4. A rebuild announces every video again, and `load()` stops and rewinds
+      // one that has its file, so only a video holding nothing loads, and goes on if it had been started.
       document
         .querySelectorAll<HTMLVideoElement>("video[data-placeholder-src]")
         .forEach((video) => {
           if (toAbsPath(video.getAttribute("src")) === eventAbsPath) {
-            video.load();
+            if (video.readyState === HTMLMediaElement.HAVE_NOTHING) {
+              const started = !video.paused;
+              video.load();
+              if (started) video.play().catch(() => {});
+            }
             video.removeAttribute("data-placeholder-src");
             matched++;
           }

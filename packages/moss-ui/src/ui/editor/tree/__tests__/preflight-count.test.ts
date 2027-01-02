@@ -141,4 +141,15 @@ describe('keyboard focus across a re-render', () => {
     expect(count(PAGE)).toBeNull();
     expect(document.activeElement).toBe(container.querySelector('[tabindex="0"]'));
   });
+
+  it("a click on the page's name in the strip takes the focus from the page's text, and a re-render keeps it", () => {
+    const text = document.body.appendChild(document.createElement('textarea'));
+    text.focus();
+    const name = () => container.querySelector<HTMLElement>('.nav-bc-strip .bc-current')!;
+    name().click();
+    expect(document.activeElement).toBe(name());
+    fileTree.setPublishPreflight(missing(0, 2));
+    expect(document.activeElement).toBe(name());
+    text.remove();
+  });
 });

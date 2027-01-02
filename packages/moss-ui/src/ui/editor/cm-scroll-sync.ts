@@ -287,13 +287,15 @@ export const roomBelowLastLine = ViewPlugin.fromClass(class {
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
 
 // Use the live Markdown tree so a link destination cannot win a text match.
-// A changed paragraph or a different block at the old line gets only a caret.
+// A changed paragraph gets only a caret; a block that is no paragraph gets the
+// words only if it still ends with the page's block and holds them once.
 function paragraphSelection({ state }: RevealView, line: number, span: ParagraphSpan) {
   const { block, offset, text, endLine } = span;
   if (typeof block !== 'string' || typeof text !== 'string' || !text ||
       !Number.isInteger(offset) || offset < 0 || !block.startsWith(text, offset)) return;
   const mapped = paragraphProjection(state, line, endLine);
-  if (!mapped || mapped.text !== block) return;
+  if (!mapped) return onlyOccurrence(state, line, span);
+  if (mapped.text !== block) return;
   // Replacing a range across a hidden link destination would break the link.
   const anchor = mapped.positions[offset];
   const head = mapped.positions[offset + text.length - 1] + 1;
@@ -302,16 +304,28 @@ function paragraphSelection({ state }: RevealView, line: number, span: Paragraph
 
 const words = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '');
 
+/** In a heading or a list item: the selected words, if its lines still hold the block and hold them once. */
+function onlyOccurrence({ doc }: EditorView['state'], line: number, { block, text, endLine }: ParagraphSpan) {
+  if (!Number.isInteger(endLine) || endLine < line || endLine > doc.lines) return;
+  const from = doc.line(line).from;
+  const source = doc.sliceString(from, doc.line(endLine).to);
+  const at = source.indexOf(text);
+  // The list marker or its number comes before the block's own words.
+  if (at < 0 || source.indexOf(text, at + 1) >= 0 || !words(source).endsWith(words(block))) return;
+  return { anchor: from + at, head: from + at + text.length };
+}
+
 /**
  * The lines of the paragraph the page showed as `span.block`. The page may be
  * older than the document, so its line can hold something else by now: then the
- * only paragraph with the same words wins. None or several: the page's own line.
+ * only paragraph with the same words wins. None or several, or a block the page
+ * does not call findable: the page's own line.
  */
 function paragraphLines({ state }: RevealView, line: number, span: ParagraphSpan): { line: number; endLine: number } {
   const asked = { line, endLine: span.endLine };
   const block = typeof span.block === 'string' ? words(span.block) : '';
   const holds = (at: typeof asked) => words(paragraphProjection(state, at.line, at.endLine)?.text ?? '') === block;
-  if (!block || holds(asked)) return asked;
+  if (!span.findable || !block || holds(asked)) return asked;
   const found: typeof asked[] = [];
   ensureSyntaxTree(state, state.doc.length, 50)?.iterate({ enter(node) {
     if (node.name !== 'Paragraph') return;
@@ -349,7 +363,8 @@ export function paragraphProjection(state: EditorView['state'], line: number, en
 
 /**
  * Put the caret at the start of a 1-based line and reveal it: the jump from
- * the preview (double click, the right-click rows, Style rule).
+ * the preview (double click, the right-click rows, Style rule). With a `span`
+ * whose words are found for certain, those words are selected instead.
  */
 export function gotoLine(view: RevealView, pageLine: number, focus = true, span?: ParagraphSpan): void {
   const at = span && { ...span, ...paragraphLines(view, pageLine, span) };

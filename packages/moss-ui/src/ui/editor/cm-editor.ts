@@ -18,6 +18,7 @@ import { getLocale, t } from "../i18n/index";
 import { csvEditingExtension } from "../csv/cm-csv";
 import { mountCsvEditor, type CsvEditor } from "../csv/csv-view";
 import { UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
+import { editCommandsNeedASelection } from "../utils/native-edit-commands";
 import { installBackgroundClickCaret } from './cm-background-click';
 import { shortcodeDivergenceCheck } from './cm-shortcode-scanner';
 import {
@@ -384,6 +385,7 @@ export class CmEditor {
         if (update.selectionSet || update.docChanged) options.onCaretMove?.(update.docChanged, update.docChanged && shiftsLines(update));
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
+      editCommandsNeedASelection,
       // The title sits in `.cm-scroller` above the text; the band below keeps
       // the caret clear of the fixed insert pill.
       EditorView.scrollMargins.of(view => ({ top: titleMargin(view), bottom: options.bottomBand ? BOTTOM_BAND : 0 })),

@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.34.0] - 2026-12-30
+## [0.34.0] - 2027-01-01
 
 ### Added
 
-- `asset_paths::video_ladder_owed` and `VIDEO_LADDER_MIN_BYTES` say which MP4 is large enough for an adaptive ladder. `render::image::theme_variant_attr` writes the attribute that shows a picture in one theme only. `frontmatter::source_policy::composed` gives a path in composed form (NFC).
+- `asset_paths::video_ladder_owed` and `VIDEO_LADDER_MIN_BYTES` say which MP4 is large enough for an adaptive ladder. `render::image::theme_variant_attr` writes the attribute that shows a picture in one theme only.
 
 ### Changed
 
-- **BREAKING:** `ast::hooks::ImageAttrs` and `media::ImageWords` have a field `dark`, the picture's dark twin. `resolve::ResolveResult` and `resolve::embeds::DeferredResult` have a field `drawn_files`, the files an embed drew into the page. Code that builds or fully destructures one of them needs the new field.
+- **BREAKING:** `ast::hooks::ImageAttrs` and `media::ImageWords` have a field `dark`, the picture's dark twin. Code that builds or fully destructures one of them needs the new field.
 - `content_graph::normalize_component` and `normalize_path` compose (NFC) after lowercasing, so a key normalized again is the same key. A name whose accented capital has a composed form only in lower case (`H` with U+0331) gets the composed key; every other key is unchanged. A stored key of such a name must be made again.
 
 ## [0.33.0] - 2026-12-27

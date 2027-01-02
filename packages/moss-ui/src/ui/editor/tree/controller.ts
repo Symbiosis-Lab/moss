@@ -317,8 +317,8 @@ export class FileTree {
       const el = this.render.rowFor(focusId);
       if (el && !el.classList.contains('bc')) { el.focus(); return; }
     }
-    // Fall back to first visible tree row (bc segs aren't focusable —
-    // they're display-only navigation, never selection targets).
+    // Fall back to first visible tree row (the strip's names are
+    // display-only navigation, never selection targets).
     const firstRow = this.render.body.querySelector<HTMLElement>('[data-path]:not(.bc)');
     firstRow?.focus();
   }
@@ -806,6 +806,8 @@ export class FileTree {
         return;
       }
       const row = rowAt(e.target);
+      // With the focus nowhere, a cancelled Copy empties the clipboard on macOS (Linux WebKit does not show it).
+      if (row?.el.classList.contains('bc')) row.el.focus({ preventScroll: true });
       if (row === null) {
         // Empty area: clear the multi-selection, as Finder / VS Code /
         // Explorer do. Rows return early below, so anything reaching here
