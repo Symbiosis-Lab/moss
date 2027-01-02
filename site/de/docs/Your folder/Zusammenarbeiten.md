@@ -20,17 +20,17 @@ Gib Lesern die Adresse deiner Website. Teile den Ordner nur mit Personen, denen 
 2. Lade die andere Person namentlich ein und erlaube ihr, den Ordner zu bearbeiten. Auf einem eigenen zweiten Computer meldest du dich beim selben Cloudspeicher an.
 
    Teile den Ordner nie über einen öffentlichen Link. Schon mit Leserechten kann jemand veröffentlichen, E-Mails an Abonnenten schicken und Entwürfe und Einsendungen lesen. Eine Kopie bleibt auch nach Ende der Freigabe nutzbar.
-3. Wähle auf dem anderen Computer in moss **Open folder** und öffne den Ordner im Cloudspeicher. Fragt moss, ob du dem Ordner vertraust, aktiviere die Plugins der Website mit **Trust**.
+3. Wähle auf dem anderen Computer in moss **Ordner öffnen** und öffne den Ordner im Cloudspeicher. Fragt moss, ob du dem Ordner vertraust, aktiviere die Plugins der Website mit **Vertrauen**.
 
 ## Veröffentlichen
 
-**Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> veröffentlicht die Änderungen von euch beiden, auch unfertige Texte. Um eine Seite zurückzuhalten, klicke darüber auf **+** und füge **Draft** hinzu.
+**Veröffentlichen** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> veröffentlicht die Änderungen von euch beiden, auch unfertige Texte. Um eine Seite zurückzuhalten, klicke darüber auf **+** und füge **Entwurf** hinzu.
 
 Beim Hosting mit moss prüft moss vor der Veröffentlichung, ob deine Kopie aktuell ist. Andere Anbieter lassen diese Prüfung unter Umständen aus.
 
 ## Wenn ihr beide dieselbe Seite bearbeitet
 
-Ist die Seite geöffnet, führt moss eure Änderungen zusammen. Wenn ihr dieselben Zeilen bearbeitet, behält moss deine Fassung. Die andere findest du per Rechtsklick auf die Seite unter **Versions…**.
+Ist die Seite geöffnet, führt moss eure Änderungen zusammen. Wenn ihr dieselben Zeilen bearbeitet, behält moss deine Fassung. Die andere findest du per Rechtsklick auf die Seite unter **Versionen…**.
 
 Legt der Cloud-Speicher eine zweite Kopie an, etwa `About 2` neben `About`, hält moss die Kopie von deiner Website fern. Übernimm, was du brauchst, in das Original und lösche die Kopie, oder klicke auf **Als eigene Seite veröffentlichen**.
 

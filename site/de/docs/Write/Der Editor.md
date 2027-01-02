@@ -23,39 +23,39 @@ Ziehe an `##`, um einen Abschnitt zu verschieben. [▶](#scene=arrange) Verlinke
 
 ![[write-and-preview.png|Einen Abschnitt im Editor verschieben und einem Link zu einer neuen Seite folgen.||wide]]
 
-Klicke links neben einer leeren Zeile auf **+**. Wähle **Page or folder**, gib einen Namen ein und klicke auf **Create page**. Halte beim Klick auf den Link ⌘ (Mac) oder Strg (Windows oder Linux) gedrückt, um auf der neuen Seite weiterzuschreiben.
+Klicke links neben einer leeren Zeile auf **+**. Wähle **Seite oder Ordner**, gib einen Namen ein und klicke auf **Seite „Name“ anlegen**. Halte beim Klick auf den Link ⌘ (Mac) oder Strg (Windows oder Linux) gedrückt, um auf der neuen Seite weiterzuschreiben.
 
-Klicke doppelt auf ein Wort und unten in der Leiste auf **Bold**.
+Klicke doppelt auf ein Wort und unten in der Leiste auf **Fett**.
 
-Markiere Text, um ihn zu formatieren. Mit **Comment** fügst du eine private Notiz hinzu.
+Markiere Text, um ihn zu formatieren. Mit **Kommentar** fügst du eine private Notiz hinzu.
 
 Mit **+** neben einer leeren Zeile fügst du Listen, Bilder und [[Seitenblöcke|Blöcke]] ein. Tippe `[[`, um [[Links und Einbettungen|eine Seite zu verlinken]]. [[Medien und Dateien|Ziehe eine Datei in den Editor]] oder füge ein Bild ein.
 
-Klicke neben einem Zitat auf `>`, um es als **Note**, **Tip**, **Warning**, **Danger** oder **Example** hervorzuheben. Neben einem Raster, einer Galerie oder einem Titelbild öffnet `:::` Einstellungen wie **Per line** und **Width**.
+Klicke neben einem Zitat auf `>`, um es als **Hinweis**, **Tipp**, **Warnung**, **Gefahr** oder **Beispiel** hervorzuheben. Neben einem Raster, einer Galerie oder einem Bildbanner öffnet `:::` Einstellungen wie **Per line** und **Width**.
 
 ## Dateien und Ordner
 
 Klicke oben auf den Namen der Website, um den Verzeichnisbaum zu öffnen. Klicke auf eine Seite, um sie zu öffnen.<noscript><img width="520" height="520" loading="lazy" src="../../../assets/guides/choose-page-source.png" alt="Im Verzeichnisbaum ist The Tyger ausgewählt."></noscript>
 
-Mit dem Blatt mit Plus oben rechts legst du eine Seite an. Für eine neue Rubrik wählst du im Pfeilmenü **New Folder**.
+Mit dem Blatt mit Plus oben rechts legst du eine Seite an. Für eine neue Rubrik wählst du im Pfeilmenü **Neuer Ordner**.
 
 Verwende eine Seite als [[Vorlagen|Vorlage]].
 
 ## Titel und Einstellungen
 
-Beim Umbenennen einer Seite passt moss die Links an. Mit **Title** änderst du nur den angezeigten Titel.
+Beim Umbenennen einer Seite passt moss die Links an. Mit **Titel** änderst du nur den angezeigten Titel.
 
-Klicke auf eine Eigenschaft über der Seite, um sie zu ändern. Mit **+** fügst du eine hinzu. Per Rechtsklick und **Remove setting** entfernst du sie.
+Klicke auf eine Eigenschaft über der Seite, um sie zu ändern. Mit **+** fügst du eine hinzu. Per Rechtsklick und **Einstellung entfernen** entfernst du sie.
 
-Mit **Date** sortierst du Beiträge nach Datum. **Draft** hält einen Entwurf privat. Für eine eigene Eigenschaft klicke auf **+**, gib den Namen ein und wähle **New setting**. [[Seiteneigenschaften|Alle Seiteneigenschaften]]
+Mit **Datum** sortierst du Beiträge nach Datum. **Entwurf** hält einen Entwurf privat. Für eine eigene Eigenschaft klicke auf **+**, gib den Namen ein und wähle **Neue Einstellung „Name“**. [[Seiteneigenschaften|Alle Seiteneigenschaften]]
 
-Um eine frühere Notiz fortzusetzen, klicke auf **+**, wähle **In reply to** und trage die frühere Seite als `[[Seitenname]]` ein. Beide Seiten zeigen dann den ganzen Verlauf.
+Um eine frühere Notiz fortzusetzen, klicke auf **+**, wähle **Antwort auf** und trage die frühere Seite als `[[Seitenname]]` ein. Beide Seiten zeigen dann den ganzen Verlauf.
 
 ## Versionen
 
-Klicke mit der rechten Maustaste auf eine Seite, einen Ordner oder den Namen der Website und wähle **Versions…**. Öffne eine Version zum Lesen. Mit **Restore** stellst du sie wieder her. [▶](#scene=versions)
+Klicke mit der rechten Maustaste auf eine Seite, einen Ordner oder den Namen der Website und wähle **Versionen…**. Öffne eine Version zum Lesen. Mit **„Name“ wiederherstellen** holst du sie zurück. [▶](#scene=versions)
 
-Um den aktuellen Stand zu behalten, klicke auf **Save a version**, gib der Version bei Bedarf einen Namen und klicke auf **Save**.
+Um den aktuellen Stand zu behalten, klicke auf **Version speichern**, gib der Version bei Bedarf einen Namen und klicke auf **Speichern**.
 
 moss speichert bei jeder Veröffentlichung und vor jeder Wiederherstellung eine Version. So kannst du auch eine Wiederherstellung rückgängig machen.
 

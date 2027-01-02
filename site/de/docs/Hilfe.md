@@ -15,7 +15,7 @@ Was hast du gemacht und was ist passiert? Nenne auch deine moss-Version und dein
 
 [Melde ein Problem mit moss](https://github.com/Symbiosis-Lab/moss/issues/new/choose) oder [mit einem Plugin](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml).
 
-Wähle auf dem Mac **moss › Send Logs…** und gib die LOG-Nummer in deiner Meldung an.
+Wähle auf dem Mac **moss › Protokolle senden…** und gib die LOG-Nummer in deiner Meldung an.
 
 ## Etwas vorschlagen
 

@@ -39,11 +39,11 @@ Schreibe auf einer anderen Seite `![[Öffnungszeiten#^hours]]` in eine eigene Ze
 - `![[Besuch#Anfahrt]]` zeigt einen Abschnitt.
 - `![[Besuch#^hours]]` zeigt einen benannten Absatz.
 
-Klicke im Editor neben einer leeren Zeile auf **+**. Wähle **Page or folder** für eine ganze Seite oder **Part of a page** für einen Abschnitt. Gib dann den Seitennamen oder die Überschrift ein. [[Schreibweisen#Teile einer Seite einbetten|Schreibweise für einen Seitenabschnitt]]
+Klicke im Editor neben einer leeren Zeile auf **+**. Wähle **Seite oder Ordner** für eine ganze Seite oder **Teil einer Seite** für einen Abschnitt. Gib dann den Seitennamen oder die Überschrift ein. [[Schreibweisen#Teile einer Seite einbetten|Schreibweise für einen Seitenabschnitt]]
 
 ### Quelle ohne eigene Seite verwenden
 
-Wähle in den Eigenschaften der Datei **+ › Partial › ✓**, um sie ohne eigene öffentliche Adresse einzubetten. Der Text bleibt überall sichtbar, wo du ihn einbettest.
+Wähle in den Eigenschaften der Datei **+ › Baustein › ✓**, um sie ohne eigene öffentliche Adresse einzubetten. Der Text bleibt überall sichtbar, wo du ihn einbettest.
 
 ## Dateien einbetten
 

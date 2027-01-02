@@ -18,7 +18,7 @@ Sammle Anfragen oder Anmeldungen direkt auf einer Seite. Für Newsletter nutze [
 ## Ein Formular hinzufügen
 
 In moss
-: \+ in einer leeren Zeile › Form
+: \+ in einer leeren Zeile › Formular
 
 Schreibe eine Frage pro Zeile. Wähle Text, E-Mail, Datum oder eine Auswahlliste. Markiere Pflichtfelder mit `*` ([[Schreibweisen#Formular|Beispiel]]).
 
@@ -26,7 +26,7 @@ Sollen nur eingeladene Personen antworten, [[Geschützte Seiten#Ein Formular fü
 
 ## Antworten lesen
 
-Beim **Hosting mit moss** erhältst du jede Antwort per E-Mail. Veröffentliche die Website, um neue Antworten in deinen Ordner zu laden, und lies sie unter Settings › **Forms**. Soll außerdem jede Antwort eine eigene Seite in deinem privaten Ordner `Inbox` bekommen, [[Konfiguration#Formulare|lege fest, welche Angaben sie zeigen darf]]. Verschiebst du eine solche Seite auf deine Website, wird sie öffentlich. Seiten mit Spamverdacht landen in `On hold`, Seiten, die du nach `Rejected` verschiebst, bleiben privat.
+Beim **Hosting mit moss** erhältst du jede Antwort per E-Mail. Veröffentliche die Website, um neue Antworten in deinen Ordner zu laden, und lies sie unter Einstellungen › **Formulare**. Soll außerdem jede Antwort eine eigene Seite in deinem privaten Ordner `Inbox` bekommen, [[Konfiguration#Formulare|lege fest, welche Angaben sie zeigen darf]]. Verschiebst du eine solche Seite auf deine Website, wird sie öffentlich. Seiten mit Spamverdacht landen in `On hold`, Seiten, die du nach `Rejected` verschiebst, bleiben privat.
 
 **Andere Hostinganbieter** benötigen einen [[Konfiguration#Formulare|Endpunkt für Formulare]]. Bis du ihn einrichtest, erscheint das Formular nur in der Vorschau.
 

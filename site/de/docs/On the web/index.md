@@ -2,7 +2,7 @@
 translationKey: docs-section-on-the-web
 title: "Veröffentlichen"
 order: 3
-description: "Mit Publish geht deine Website unter name.mosspub.page oder deiner eigenen Domain online."
+description: "Mit „Veröffentlichen“ geht deine Website unter name.mosspub.page oder deiner eigenen Domain online."
 series: true
 uid: "1b4ee7fa"
 lang: de

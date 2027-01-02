@@ -15,8 +15,8 @@ moss lädt Besuche, Abonnentenlisten, Formulareinträge und Kommentare in `.moss
 
 | Datei | Inhalt | Wann moss die Daten abruft |
 |---|---|---|
-| `events.jsonl` | Jeder gezählte Besuch | Beim Veröffentlichen oder Öffnen von **Analytics** |
-| `email/subscribers.csv` | Abonnenten und ihr Status | Beim Öffnen von **Subscribers** |
+| `events.jsonl` | Jeder gezählte Besuch | Beim Veröffentlichen oder Öffnen von **Statistiken** |
+| `email/subscribers.csv` | Abonnenten und ihr Status | Beim Öffnen von **Abonnierende** |
 | `email/events.jsonl` | Anmeldungen, Bestätigungen und Abmeldungen | Beim Veröffentlichen |
 | `forms/entries.jsonl` | Vollständige Formulareinträge | Beim Veröffentlichen |
 | `comments/comment.jsonl` | Kommentare mit der jeweiligen E-Mail-Adresse | Beim Veröffentlichen |

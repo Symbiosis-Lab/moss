@@ -15,16 +15,16 @@ Auf jeder Seite lässt sich die Sprache wechseln. Die Hauptsprache bleibt auf de
 ## Sprache hinzufügen
 
 In moss
-: Rechtsklick auf den Namen der Website › New Folder
+: Rechtsklick auf den Namen der Website › Neuer Ordner
 
 Benenne den Ordner nach dem Sprachcode, etwa `fr`, `ja` oder `zh-hans`. Lege dann eine Startseite an ([[Ordner und Seiten]]).
 
 ## Seite übersetzen
 
 In moss
-: Pfeil neben dem Symbol für eine neue Seite › 简体中文 version of this page
+: Pfeil neben dem Symbol für eine neue Seite › Version dieser Seite auf 简体中文
 
-Öffne das Original und wähle eine Sprache. moss legt im jeweiligen Sprachordner eine verknüpfte Seite an. Um vorhandene Seiten zu verknüpfen, gib ihnen denselben **Translation Key**.
+Öffne das Original und wähle eine Sprache. moss legt im jeweiligen Sprachordner eine verknüpfte Seite an. Um vorhandene Seiten zu verknüpfen, gib ihnen denselben **Übersetzungsschlüssel**.
 
 ## Was auf der Website erscheint
 

@@ -21,7 +21,7 @@ Die [Datenschutzerklärung von Symbiosis Lab](https://www.symbiosis-lab.org/serv
 moss fragt dich einmal, ob es Absturzberichte und Protokolle an Symbiosis Lab senden darf. Ohne deine Zustimmung bleibt der automatische Versand ausgeschaltet.
 
 In moss
-: Menü moss › Settings › Crash reports and logs
+: Menü moss › Einstellungen… › Absturzberichte und Protokolle
 
 - **Crash reports** zeigen, wo im Code der Fehler auftrat, sowie Zeitmessungen und Warnungen unmittelbar vor dem Absturz.
 - **Automatic logs** sendet während der Beta etwa einmal pro Minute ein Protokoll, solange eine Website geöffnet ist. Es enthält Zeitmessungen, die Quelle von Warnungen und Angaben dazu, bei welchem Plugin du dich angemeldet oder eine Synchronisierung gestartet hast und ob der Vorgang erfolgreich war. Der öffentliche Schlüssel deiner Website dient als Kennung. Symbiosis Lab löscht die Protokolle nach 30 Tagen.
@@ -30,7 +30,7 @@ Beide enthalten die moss-Version, den Computertyp und das Betriebssystem. Sie en
 
 ## Protokoll senden
 
-Mit **Send logs** kannst du auch bei ausgeschaltetem automatischem Versand das vollständige Protokoll der letzten Zeit an Symbiosis Lab senden. moss entfernt E-Mail-Adressen, Kartennummern, Schlüssel und deinen Benutzernamen auf dem Computer. Das Protokoll enthält den Namen und Pfad deines Ordners und kann weitere Datei-, Ordner- und Seitennamen enthalten. Symbiosis Lab löscht es nach 30 Tagen.
+Mit **Protokolle senden** kannst du auch bei ausgeschaltetem automatischem Versand das vollständige Protokoll der letzten Zeit an Symbiosis Lab senden. moss entfernt E-Mail-Adressen, Kartennummern, Schlüssel und deinen Benutzernamen auf dem Computer. Das Protokoll enthält den Namen und Pfad deines Ordners und kann weitere Datei-, Ordner- und Seitennamen enthalten. Symbiosis Lab löscht es nach 30 Tagen.
 
 ## Deine Rechte
 

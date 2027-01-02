@@ -16,7 +16,7 @@ Ein Link führt zu einer anderen Seite. Eine Einbettung zeigt deren Inhalt direk
 
 Tippe `[[` und wähle eine Seite. Der Link bleibt erhalten, wenn du sie verschiebst oder umbenennst.
 
-Für eine neue Seite tippe `[[` und ihren Namen ein. Wähle **Create page**. Halte beim Klick auf den Link **⌘** (Mac) oder **Strg** (Windows und Linux) gedrückt, um dort weiterzuschreiben. [▶](#scene=follow-page)
+Für eine neue Seite tippe `[[` und ihren Namen ein. Wähle **Seite „Name“ anlegen**. Halte beim Klick auf den Link **⌘** (Mac) oder **Strg** (Windows und Linux) gedrückt, um dort weiterzuschreiben. [▶](#scene=follow-page)
 
 ![[write-and-preview.png|Links steht ein Gedicht im Editor, rechts siehst du die Vorschau derselben Seite.||wide]]
 
@@ -37,7 +37,7 @@ Gib einem Absatz einen Namen, um ihn zu verlinken oder auf einer anderen Seite e
 
 ## Bild oder Datei anzeigen
 
-Klicke neben einer leeren Zeile auf **+** und wähle **Picture or file** für Bilder, Videos oder Tonaufnahmen ([[Medien und Dateien]]). Ziehe ein PDF oder eine Tabelle im CSV- oder TSV-Format hinein. Du kannst die Einbettung auch tippen, etwa <code class="whole">!&#91;&#91;hafen.jpg]]</code>.
+Klicke neben einer leeren Zeile auf **+** und wähle **Bild oder Datei** für Bilder, Videos oder Tonaufnahmen ([[Medien und Dateien]]). Ziehe ein PDF oder eine Tabelle im CSV- oder TSV-Format hinein. Du kannst die Einbettung auch tippen, etwa <code class="whole">!&#91;&#91;hafen.jpg]]</code>.
 
 Für YouTube, Vimeo oder CodePen schreibe `![](Adresse)` in eine eigene Zeile. Ersetze `Adresse` durch den Link.
 
@@ -51,6 +51,6 @@ Mit [[Text wiederverwenden|Transklusion]] zeigst du denselben Text, etwa Öffnun
 
 ## Seiten eines Ordners auflisten
 
-Klicke neben einer leeren Zeile auf **+**. Wähle **A folder’s pages** für alle Seiten oder **Latest from a folder** für die drei neuesten, etwa [[Ordner und Seiten#Neueste Beiträge auf der Startseite|auf der Startseite]].
+Klicke neben einer leeren Zeile auf **+**. Wähle **Seiten eines Ordners** für alle Seiten oder **Neueste aus einem Ordner** für die drei neuesten, etwa [[Ordner und Seiten#Neueste Beiträge auf der Startseite|auf der Startseite]].
 
 [[Schreibweisen]]

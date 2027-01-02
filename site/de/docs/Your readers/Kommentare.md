@@ -17,18 +17,18 @@ Leser können einen Beitrag ohne Konto kommentieren. Kommentare erscheinen sofor
 ## Kommentare einschalten
 
 In moss
-: Settings (Zahnrad) › Site › Comments
+: Einstellungen (Zahnrad) › Website › Kommentare
 
-Nutze [[Hosting|Hosting mit moss]] oder [[Konfiguration#Kommentare|einen eigenen Kommentarserver]]. Um Kommentare auf einer einzelnen Seite auszuschalten, deaktiviere **Comments** in den [[Der Editor#Titel und Einstellungen|Seiteneigenschaften]].
+Nutze [[Hosting|Hosting mit moss]] oder [[Konfiguration#Kommentare|einen eigenen Kommentarserver]]. Um Kommentare auf einer einzelnen Seite auszuschalten, deaktiviere **Kommentare** in den [[Der Editor#Titel und Einstellungen|Seiteneigenschaften]].
 
 Wer kommentiert, gibt einen Namen, eine E-Mail-Adresse und auf Wunsch eine Website an. Nur die E-Mail-Adresse bleibt privat. moss benachrichtigt dich per E-Mail über neue Kommentare und die Verfasser über Antworten.
 
 ## Einen Kommentar ausblenden
 
 In moss
-: Editor › Anzahl der Kommentare unter der Seite › Hide oder Spam
+: Editor › Anzahl der Kommentare unter der Seite › Ausblenden oder Spam melden
 
-**Hide** blendet den Kommentar und seine Antworten bei der nächsten Veröffentlichung aus. **Show** macht sie wieder sichtbar. **Spam** blendet den Kommentar ebenfalls aus und kann verlinkte Websites sperren.
+**Ausblenden** blendet den Kommentar und seine Antworten bei der nächsten Veröffentlichung aus. **Einblenden** macht sie wieder sichtbar. **Spam melden** blendet den Kommentar ebenfalls aus und kann verlinkte Websites sperren.
 
 Bei jeder Veröffentlichung kopiert moss die Kommentare in deinen Ordner ([[Deine Daten|deine Daten]]).
 

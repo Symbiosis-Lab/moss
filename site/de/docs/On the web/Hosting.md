@@ -18,7 +18,7 @@ Standardmäßig hostet moss deine Website. Du kannst auch auf deinem eigenen Ser
 
 ## Deine Website veröffentlichen
 
-Klicke unten rechts auf **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">. Klicke für spätere Änderungen erneut auf **Publish**.
+Klicke unten rechts auf **Veröffentlichen** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">. Klicke für spätere Änderungen erneut auf **Veröffentlichen**.
 
 ## Hosting mit moss
 
@@ -26,11 +26,11 @@ Folge beim ersten Veröffentlichen dem Anmeldelink in deiner E-Mail und wähle e
 
 ## Eigener Server
 
-Wähle beim ersten Klick auf **Publish** die Option **Publish to your own server instead**.
+Wähle beim ersten Klick auf **Veröffentlichen** die Option **Stattdessen auf deinem eigenen Server veröffentlichen**.
 
 Gib deine SSH-Anmeldedaten und den vollständigen Pfad zum Webverzeichnis an, etwa `deploy@example.org:/var/www/studio`.
 
-Prüfe die Adresse deiner Website. Falls moss nach dem Fingerabdruck des Servers fragt, gleiche ihn vor dem Bestätigen mit deinem Anbieter ab. **Connect** hinterlegt den Veröffentlichungsschlüssel dieses Computers auf dem Server.
+Prüfe die Adresse deiner Website. Falls moss nach dem Fingerabdruck des Servers fragt, gleiche ihn vor dem Bestätigen mit deinem Anbieter ab. **Verbinden** hinterlegt den Veröffentlichungsschlüssel dieses Computers auf dem Server.
 
 ## Andere Anbieter
 
@@ -53,9 +53,9 @@ Prüfe die Adresse deiner Website. Falls moss nach dem Fingerabdruck des Servers
 
 [Anbieter vorschlagen](https://www.symbiosis-lab.org/services/help/).
 
-Klicke auf das Zahnrad <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, öffne **Host** und wähle über **Add a host…** einen Anbieter. Für Anbieter in der Vorschau aktiviere zuerst [[Plugins#Vorschaufunktionen|Preview features]].
+Klicke auf das Zahnrad <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, öffne **Host** und wähle über **Host hinzufügen…** einen Anbieter. Für Anbieter in der Vorschau aktiviere zuerst [[Plugins#Vorschaufunktionen|Vorschau-Funktionen]].
 
-Beim nächsten Klick auf **Publish** geht die Website an den neuen Anbieter. Die letzte Kopie beim bisherigen Anbieter bleibt, bis du sie löschst. Beim Hosting mit moss kannst du [uns um die Löschung bitten](https://www.symbiosis-lab.org/services/help/).
+Beim nächsten Klick auf **Veröffentlichen** geht die Website an den neuen Anbieter. Die letzte Kopie beim bisherigen Anbieter bleibt, bis du sie löschst. Beim Hosting mit moss kannst du [uns um die Löschung bitten](https://www.symbiosis-lab.org/services/help/).
 
 Mit [[Adresse|deiner eigenen Domain]] behältst du dieselbe Adresse.
 

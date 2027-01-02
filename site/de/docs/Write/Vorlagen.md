@@ -16,7 +16,7 @@ Du kannst auch [[Mit einem KI-Agenten arbeiten#Eine Vorlage für Veranstaltungen
 
 ## Vorlage erstellen
 
-Lass nur die Texte und Eigenschaften stehen, die du wiederverwenden möchtest. Klicke mit der rechten Maustaste auf den Seitennamen, wähle **Save as Template…** und benenne die Vorlage.
+Lass nur die Texte und Eigenschaften stehen, die du wiederverwenden möchtest. Klicke mit der rechten Maustaste auf den Seitennamen, wähle **Als Vorlage speichern…** und benenne die Vorlage.
 
 Jetzt kannst du die ursprüngliche Seite ändern oder löschen.
 
@@ -24,22 +24,22 @@ Jetzt kannst du die ursprüngliche Seite ändern oder löschen.
 
 Klicke oben rechts im Editor auf den Pfeil <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> und wähle die Vorlage. Gib einen Titel als Seitennamen ein.
 
-Im selben Ordner nutzt auch das Blatt mit dem Plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> die Vorlage, sofern es dort nur eine gibt. Für eine leere Seite wählst du im Pfeilmenü **Blank page**.
+Im selben Ordner nutzt auch das Blatt mit dem Plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> die Vorlage, sofern es dort nur eine gibt. Für eine leere Seite wählst du im Pfeilmenü **Leere Seite**.
 
 ## Zielordner wählen
 
-Neue Seiten landen zunächst im ursprünglichen Ordner. Um das zu ändern, öffne **Manage Templates…**, wähle die Vorlage und dann **Folder…**. Gib für einen Unterordner einen Pfad wie `Musik/Konzerte` an.
+Neue Seiten landen zunächst im ursprünglichen Ordner. Um das zu ändern, öffne **Vorlagen verwalten…**, wähle die Vorlage und dann **Ordner…**. Gib für einen Unterordner einen Pfad wie `Musik/Konzerte` an.
 
 <figure class="app-shot">
 <img class="on-light" src="/assets/app/manage-template.en.light.png" width="704" height="432" loading="lazy" alt="Im Menü der Vorlage zeigt der Mauszeiger auf Folder….">
 <img class="on-dark" src="/assets/app/manage-template.en.dark.png" width="704" height="432" loading="lazy" alt="Im Menü der Vorlage zeigt der Mauszeiger auf Folder….">
 </figure>
 
-Nach **Clear folder** landen neue Seiten im gerade geöffneten Ordner.
+Nach **Ordner entfernen** landen neue Seiten im gerade geöffneten Ordner.
 
 ## Vorlage ändern
 
-Erstelle eine Seite aus der Vorlage. Bearbeite die Seite und speichere sie als Vorlage. Lösche dann unter **Manage Templates…** die alte Vorlage mit **Delete**.
+Erstelle eine Seite aus der Vorlage. Bearbeite die Seite und speichere sie als Vorlage. Lösche dann unter **Vorlagen verwalten…** die alte Vorlage mit **Löschen**.
 
 ## Mehrere Sprachen
 

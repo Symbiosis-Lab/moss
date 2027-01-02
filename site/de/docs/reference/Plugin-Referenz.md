@@ -52,7 +52,7 @@ Führe `moss build . --allow-plugins` nur aus, wenn du allen Plugins im Ordner v
 | `process` | Vor jedem Build | Externe Daten abrufen, Dateien vorbereiten |
 | `deploy` | Beim Veröffentlichen | Beim eigenen Anbieter veröffentlichen (ein Deploy-Plugin pro Website) |
 | `publish_copy`, `update_copy`, `find_copy` | Nach der Veröffentlichung | Beiträge an ein anderes Netzwerk senden |
-| `login` | Beim Klick auf **Sign in** | Beim Netzwerk des Kanals anmelden |
+| `login` | Beim Klick auf **Anmelden** | Beim Netzwerk des Kanals anmelden |
 | `listing` | Beim Erstellen einer Ordnerübersicht | Die Seiten im eigenen Stil auflisten |
 
 ### Text aus Dateien auslesen

@@ -14,12 +14,12 @@ Beim Hosting mit moss landen Besuchsstatistiken, Abolisten, Formularantworten un
 
 ## Wann werden die Daten aktualisiert?
 
-moss aktualisiert die Daten, wenn du den Ordner öffnest oder veröffentlichst. Unter **Settings** aktualisiert ein Klick auf **Analytics** oder **Subscribers** die jeweilige Liste.
+moss aktualisiert die Daten, wenn du den Ordner öffnest oder veröffentlichst. Unter **Einstellungen** aktualisiert ein Klick auf **Statistiken** oder **Abonnierende** die jeweilige Liste.
 
 ## Daten öffnen
 
 In moss
-: Settings (Zahnrad) › Subscribers › Export CSV
+: Einstellungen (Zahnrad) › Abonnierende › CSV exportieren
 
 Öffne die Aboliste in einer Tabellenkalkulation. Die übrigen Daten findest du in `.moss/data`, für jedes Anmeldeformular eine eigene Tabelle in `.moss/data/forms`.
 

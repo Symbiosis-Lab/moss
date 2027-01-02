@@ -21,10 +21,10 @@ Um die Domain einer anderen Website zuzuweisen, öffne diese Website und wähle 
 
 ## Eine eigene Domain verbinden
 
-Klicke auf das Zahnrad und gib unter **Domain** den vollständigen Namen ein. Wähle in der Liste **Connect deinname.de**, dann **Connect**.
+Klicke auf das Zahnrad und gib unter **Domain** den vollständigen Namen ein. Wähle in der Liste **deinname.de verbinden**, dann **Verbinden**.
 
 moss zeigt zwei Einträge an. Melde dich dort an, wo du die Domain gekauft hast, und füge beide Einträge in den DNS-Einstellungen hinzu. Klicke in moss auf einen Wert, um ihn zu kopieren.
 
 Entferne nur A-, AAAA- oder CNAME-Einträge für `@` und `www`, die den neuen Einträgen widersprechen. Lass alle anderen stehen. Dein E-Mail-Dienst braucht sie möglicherweise.
 
-DNS-Änderungen können einen Tag dauern. Solange unter **Domain** der Status **Connecting** steht, funktioniert deine moss-Adresse weiter. Teste die neue Adresse, sobald **Live** erscheint.
+DNS-Änderungen können einen Tag dauern. Solange unter **Domain** der Status **Wird verbunden** steht, funktioniert deine moss-Adresse weiter. Teste die neue Adresse, sobald **Online** erscheint.

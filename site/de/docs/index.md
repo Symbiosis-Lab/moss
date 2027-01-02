@@ -84,7 +84,7 @@ Schreibe in [[Markdown]] oder als [[Der Editor#Schreiben|Klartext]] im [[Markdow
 ::: {.docs-start-step}
 ### 3 Veröffentlichen
 
-Klicke auf [[Hosting#Deine Website veröffentlichen|Publish]], melde dich per E-Mail an und gib deiner Website einen Namen. Du kannst auch eine [[Adresse|eigene Domain]] nutzen.
+Klicke auf [[Hosting#Deine Website veröffentlichen|Veröffentlichen]], melde dich per E-Mail an und gib deiner Website einen Namen. Du kannst auch eine [[Adresse|eigene Domain]] nutzen.
 
 - [[Suche auf deiner Website]]
 - [[Mehrsprachige Websites]]

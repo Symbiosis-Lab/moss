@@ -15,7 +15,7 @@ Wenn du Beiträge beim Veröffentlichen an ein soziales Netzwerk senden möchtes
 ## Ein Plugin installieren
 
 In moss
-: Settings (Zahnrad) › + Install plugin
+: Einstellungen (Zahnrad) › + Plugin installieren
 
 Wähle einen Hostinganbieter, ein Netzwerk, einen Newsletterdienst oder ein Werkzeug.
 
@@ -23,14 +23,14 @@ Für ein eigenes Plugin beginne mit [[Plugin-Referenz#Ein einfaches Plugin|einem
 
 ## Vorschaufunktionen
 
-Aktiviere **Preview features** unter **Settings › App Settings**, um Plugins zu sehen, die noch getestet werden.
+Aktiviere **Vorschau-Funktionen** unter **Einstellungen › App-Einstellungen**, um Plugins zu sehen, die noch getestet werden.
 
 ## Ordner von anderen
 
 In moss
-: Entscheidung ändern unter Settings › + Install plugin › Trust oder Stop trusting
+: Entscheidung ändern unter Einstellungen › + Plugin installieren › Vertrauen oder Nicht mehr vertrauen
 
-Ein Plugin führt Code auf deinem Computer aus. Wenn du einen Ordner mit Plugins öffnest, fragt moss deshalb **Trust "folder name"?**. Vertraust du der Quelle nicht, wähle **Open without plugins**. Falls ein Plugin die Website veröffentlicht, wartet **Publish**, bis du dem Ordner vertraust.
+Ein Plugin führt Code auf deinem Computer aus. Wenn du einen Ordner mit Plugins öffnest, fragt moss deshalb **„Ordnername“ vertrauen?**. Vertraust du der Quelle nicht, wähle **Ohne Plugins öffnen**. Falls ein Plugin die Website veröffentlicht, wartet **Veröffentlichen**, bis du dem Ordner vertraust.
 
 ## Schlüssel und Passwörter
 

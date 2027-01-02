@@ -14,7 +14,7 @@ goes_on_to: ["[[Datenschutz]]"]
 Wenn du mit moss veröffentlichst, siehst du, welche Seiten besucht werden und woher die Besucher kommen.
 
 In moss
-: Settings (Zahnrad) › Analytics
+: Einstellungen (Zahnrad) › Statistiken
 
 Wähle einen Zeitraum. Die Statistik zeigt Besuche nach Seite, Land, verweisender Website, Browser und Bildschirmgröße. Klicke auf ein Land, um die Besuche zu filtern. [▶](#scene=analytics-map)
 
@@ -24,7 +24,7 @@ moss zählt Besuche, ohne etwas im Browser zu speichern. Wer am nächsten Tag wi
 
 Sendet der Browser „Global Privacy Control“ oder „Do Not Track“, zählt moss den Besuch nicht. ^skipped
 
-moss aktualisiert [[Deine Daten|deine Daten]], wenn du den Ordner öffnest, veröffentlichst oder **Analytics** aufrufst. Die Speicherfristen findest du in der [Datenschutzerklärung von Symbiosis Lab](https://www.symbiosis-lab.org/services/privacy/).
+moss aktualisiert [[Deine Daten|deine Daten]], wenn du den Ordner öffnest, veröffentlichst oder **Statistiken** aufrufst. Die Speicherfristen findest du in der [Datenschutzerklärung von Symbiosis Lab](https://www.symbiosis-lab.org/services/privacy/).
 
 ## Andere Hostinganbieter
 

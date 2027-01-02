@@ -22,7 +22,7 @@ Ein **fettes** Wort, ein *kursives* und ein [Link](https://example.org).
 > ein Zitat
 ```
 
-Klicke doppelt auf ein Wort und dann auf **Bold**. Nun stehen auf beiden Seiten zwei Sternchen.
+Klicke doppelt auf ein Wort und dann auf **Fett**. Nun stehen auf beiden Seiten zwei Sternchen.
 
 Eine Leerzeile beginnt einen neuen Absatz. Weitere Zeichen erklärt der [Markdown Guide](https://www.markdownguide.org/basic-syntax/).
 
@@ -30,7 +30,7 @@ Eine Leerzeile beginnt einen neuen Absatz. Weitere Zeichen erklärt der [Markdow
 
 - `[[Eine Seite]]` verlinkt eine Seite über ihren Namen. `![[foto.jpg]]` zeigt eine Datei an ([[Links und Einbettungen]]). Du kannst auch [[Text wiederverwenden|Text aus einer anderen Seite einbinden]].
 - `:::` öffnet und schließt Raster, Galerien und andere [[Seitenblöcke|Blöcke]].
-- Über **+** neben einer leeren Zeile findest du **Code Block** und **Math Block**. Mit **Inline Math** setzt du eine Formel in einen Satz. Aus einem Codeblock mit der Kennzeichnung `mermaid` wird ein Diagramm.
+- Über **+** neben einer leeren Zeile findest du **Codeblock** und **Formelblock**. Mit **Formel im Text** setzt du eine Formel in einen Satz. Aus einem Codeblock mit der Kennzeichnung `mermaid` wird ein Diagramm.
 - Die [[Der Editor#Titel und Einstellungen|Seiteneigenschaften]] stehen in den ersten Zeilen der Datei.
 
 ## Fußnoten

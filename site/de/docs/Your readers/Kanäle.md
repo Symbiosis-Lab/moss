@@ -12,7 +12,7 @@ goes_on_to: ["[[Deine Daten]]"]
 cover: false
 ---
 
-**Publish** sendet deinen Beitrag an deine Website und die ausgewählten Netzwerke.
+**Veröffentlichen** sendet deinen Beitrag an deine Website und die ausgewählten Netzwerke.
 
 <!-- /figure -->
 
@@ -20,7 +20,7 @@ Prüfe [[Abonnenten|Newsletter]] vor dem Versand.
 
 ## Einen Kanal hinzufügen
 
-Klicke unten in der [[So funktioniert moss#Die Kanalleiste|Kanalleiste]] auf <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.png" alt="+" width="36" height="36"><img class="app-ico on-dark" src="/assets/app/channel-bar-ico-add.dark.png" alt="+" width="36" height="36">. Wähle **Email Newsletter** ([[Abonnenten]]) oder ein Netzwerk. Melde dich unter **Channels** beim Netzwerk an.
+Klicke unten in der [[So funktioniert moss#Die Kanalleiste|Kanalleiste]] auf <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.png" alt="+" width="36" height="36"><img class="app-ico on-dark" src="/assets/app/channel-bar-ico-add.dark.png" alt="+" width="36" height="36">. Wähle **E-Mail-Newsletter** ([[Abonnenten]]) oder ein Netzwerk. Melde dich unter **Kanäle** beim Netzwerk an.
 
 <!-- providers:channels -->
 <ul class="providers">
@@ -44,11 +44,11 @@ Klicke unten in der [[So funktioniert moss#Die Kanalleiste|Kanalleiste]] auf <im
 
 [Kanal vorschlagen](https://www.symbiosis-lab.org/services/help/).
 
-Aktiviere [[Plugins#Vorschaufunktionen|Preview features]], um Kanäle in der Vorschau zu sehen.
+Aktiviere [[Plugins#Vorschaufunktionen|Vorschau-Funktionen]], um Kanäle in der Vorschau zu sehen.
 
 ## Wohin geht ein Beitrag?
 
-Öffne den Beitrag in der Vorschau und klicke auf das Symbol des Kanals. Ein Punkt bedeutet, dass der Beitrag beim nächsten Klick auf **Publish** gesendet wird. Ein Häkchen zeigt an, dass der Beitrag aktuell ist.
+Öffne den Beitrag in der Vorschau und klicke auf das Symbol des Kanals. Ein Punkt bedeutet, dass der Beitrag beim nächsten Klick auf **Veröffentlichen** gesendet wird. Ein Häkchen zeigt an, dass der Beitrag aktuell ist.
 
 moss sendet, was das Netzwerk annimmt: einen kurzen Beitrag, einen Thread, den ganzen Artikel oder nur Titel, Beschreibung und Link. Kopien verlinken zurück auf deine Seite, und Änderungen werden übernommen, wo das Netzwerk es erlaubt.
 
@@ -58,7 +58,7 @@ moss sendet, was das Netzwerk annimmt: einen kurzen Beitrag, einen Thread, den g
 
 ## Zitate teilen
 
-Öffne über das Zahnrad **Site**, aktiviere **Quote cards** und veröffentliche die Änderung. Leser können eine Textstelle markieren und über **Share** ein Bild mit Zitat, Seitentitel, Adresse und QR-Code speichern.
+Öffne über das Zahnrad **Website**, aktiviere **Zitatkarten** und veröffentliche die Änderung. Leser können eine Textstelle markieren und über **Teilen** ein Bild mit Zitat, Seitentitel, Adresse und QR-Code speichern.
 
 <figure class="app-shot" style="max-inline-size: 23.5rem">
 <img class="on-light" src="/assets/app/quote-card.en.light.png" width="750" height="811" loading="lazy" alt="A quote card: the sentence “Your website is a folder on your computer.”, the words around it faded, and below it the title How moss works, mosspub.com and a square code.">
