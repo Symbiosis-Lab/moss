@@ -795,21 +795,25 @@ describe("shipped morph on a page that runs the site's own script", () => {
   it("an old load timing out during a newer script probe cannot rule out the page", async () => {
     const { w, replies, start } = await framedPage(page("/theme.js"));
     Object.assign(w, { __mossWatch: { mutationObservers: 0 } });
-    w.fetch = vi.fn().mockResolvedValueOnce({ ok: true, text: async () => "draw();" })
-      .mockImplementation(() => new Promise(() => {}));
+    let probeHangs = false;
+    (w as any).fetch = async () => (probeHangs ? new Promise(() => {}) : { ok: true, text: async () => "draw();" });
     const send = (gen: number) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen } }));
     try {
       start();
-      await new Promise(resolve => setTimeout(resolve, 200));
-      send(1);
       const copy = () => w.document.querySelector("iframe[data-moss-scripted-load]");
-      await vi.waitFor(() => expect(copy()).not.toBeNull());
-      send(2);
-      await vi.waitFor(() => expect(copy()).toBeNull(), { timeout: 3500 });
+      // Only its answer to a morph says the page has settled, so ask until it begins the hidden load.
+      let old = 0;
+      await vi.waitFor(() => {
+        if (!copy()) send(++old);
+        expect(copy()).not.toBeNull();
+      }, { timeout: 10_000 });
+      probeHangs = true;
+      send(old + 1);
+      await vi.waitFor(() => expect(copy()).toBeNull(), { timeout: 10_000 });
       expect(w.sessionStorage.getItem("moss-morph-ruled:src:/theme.js")).toBeNull();
-      expect(replies.some(r => r.gen === 1)).toBe(false);
+      expect(replies.some(r => r.gen === old)).toBe(false);
     } finally { w.close(); }
-  });
+  }, 25_000);
 
   it("morphs a page whose theme script is only a comment", async () => {
     const { w, reply } = await morph("/_moss/theme/script.0a1b.js", "/* This site needs no script. */\n");
