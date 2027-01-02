@@ -26,7 +26,7 @@ const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
   const demo = (file) => {
     const url = new URL(`../../home/ui/demo/${file}`, window.mossTheme.base);
-    if (file.endsWith('.js')) url.search = 'v=steps5';
+    if (file.endsWith('.js')) url.search = 'v=steps4';
     return url.href;
   };
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));

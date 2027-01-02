@@ -12,8 +12,8 @@
 // module directly, which is what lets a second surface (a `<moss-preview-demo>`, say) reuse this
 // base with zero changes to this file — only a new surfaces/*.js and a new custom element.
 import { playChain } from './player.js';
-import { createDriver } from './driver.js?v=steps5';
-import { string } from './strings.js?v=steps5';
+import { createDriver } from './driver.js?v=steps4';
+import { string } from './strings.js?v=steps4';
 
 // A browser cuts off a page's requests as it leaves; that is not a failure to report.
 let leaving = false;
@@ -27,7 +27,7 @@ const MODULE_BASE = new URL('.', import.meta.url);
 if (!document.querySelector('link[data-moss-demo]')) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = new URL('demo.css?v=steps5', MODULE_BASE).href;
+  link.href = new URL('demo.css?v=steps4', MODULE_BASE).href;
   link.dataset.mossDemo = '';
   document.head.appendChild(link);
 }

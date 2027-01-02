@@ -1,8 +1,8 @@
-import { string } from './strings.js?v=steps5';
-import './moss-demo-marker.js?v=steps5';
+import { string } from './strings.js?v=steps4';
+import './moss-demo-marker.js?v=steps4';
 import { setTheme } from './surfaces/editor.js';
-import { demoHint, pageTheme, pointerMarkup, reportFailure, resolveChain } from './demo-frame.js?v=steps5';
-import { waitForWindow, runScene } from './window-player.js?v=steps5';
+import { demoHint, pageTheme, pointerMarkup, reportFailure, resolveChain } from './demo-frame.js?v=steps4';
+import { waitForWindow, runScene } from './window-player.js?v=steps4';
 
 const labels = {
   de: {
