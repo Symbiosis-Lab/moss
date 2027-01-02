@@ -2328,9 +2328,11 @@ test('the address copied from a page just made carries no reload stamp', async (
   const { shell, editor, preview } = await openEditor(page);
   await preview.click('a:has-text("To the Chinese pages")');
   await expect.poll(() => editor.evaluate(() => decodeURIComponent(location.search)), { timeout: 15_000 }).toContain('zh-hans/index.md');
-  // A page built before the preview first asks for it is shown at once and never reloaded, so the first ask is
-  // answered with the server's own not-found page, as it is while the page's first build runs.
+  // A page built before the editor asks for its address is shown at once and never reloaded. So until the preview has
+  // asked for the page, the server answers as it does while the first build runs: no address, and its not-found page.
   let asked = false;
+  await page.route((url) => url.pathname === '/__moss/read/resolve_url_for_file', (route) =>
+    asked || !route.request().postData()?.includes('untitled') ? route.fallback() : route.fulfill({ json: null }));
   await page.route((url) => url.pathname === '/zh-hans/untitled/', async (route) => {
     if (asked || route.request().resourceType() !== 'document') return route.fallback();
     asked = true;
