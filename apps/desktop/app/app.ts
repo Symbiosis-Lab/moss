@@ -419,6 +419,7 @@ export class MossApp {
       await onMossEvent('ActionPanelLoaded', () => {
         loadSettled = true;
         panelLoading.clear();
+        hideLoginFailureOverlay(); // a slow page can come after its failure was shown
         // Panel's init script has registered window.__moss_edge by now;
         // re-fire the current hover/drag state so the edge line isn't stuck off.
         resyncActionPanelEdge();

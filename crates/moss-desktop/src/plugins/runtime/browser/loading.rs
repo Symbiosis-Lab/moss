@@ -14,8 +14,10 @@ pub(crate) enum PanelLoad {
     /// The requested page has been revealed at its slot. `finished` is true when
     /// the page reported Finished, false when the deadline revealed it first.
     Shown { finished: bool },
-    /// The page reported a failure. The webview stays hidden under the shell's failure view.
-    Failed,
+    /// No page came by the deadline, or the reachability probe gave up on it
+    /// first. The webview stays hidden under the shell's failure view.
+    /// `navigation`: the one that failed, which the probe may still explain.
+    Failed { navigation: Option<u64> },
     /// A page opened to be revealed after its fill, out of sight with its page
     /// running. `token` is the navigation while `Loading`, and names the park
     /// deadline that applies.
@@ -81,11 +83,18 @@ impl PanelLoad {
     pub(crate) fn fail(&mut self) -> bool {
         match *self {
             PanelLoad::Absent | PanelLoad::Held | PanelLoad::Shown { finished: true } | PanelLoad::Guarded { .. } => false,
-            PanelLoad::Loading { .. } | PanelLoad::Shown { .. } | PanelLoad::Failed | PanelLoad::Parked { .. } => {
-                *self = PanelLoad::Failed;
+            PanelLoad::Loading { .. } | PanelLoad::Shown { .. } | PanelLoad::Failed { .. } | PanelLoad::Parked { .. } => {
+                *self = PanelLoad::Failed { navigation: self.navigation() };
                 true
             }
         }
+    }
+
+    /// A page came after its load was given up on. `true` means show it now.
+    pub(crate) fn arrive_late(&mut self) -> bool {
+        let late = self.is_failed();
+        if late { *self = PanelLoad::Shown { finished: false }; }
+        late
     }
 
     /// Whether a navigation hides the webview until the new page is ready. A
@@ -145,6 +154,15 @@ impl PanelLoad {
         }
     }
 
+    /// A fill ended though its page never came, so it ran on nothing or on the
+    /// page before: the page shows when it loads, as one opened without a fill.
+    /// `false` when not parked.
+    pub(crate) fn fill_missed(&mut self) -> bool {
+        let PanelLoad::Parked { token, .. } = *self else { return false };
+        *self = PanelLoad::Loading { navigation: Some(token) };
+        true
+    }
+
     /// The park deadline `token` passed: reveal a parked page no fill is running on.
     pub(crate) fn park_deadline(&mut self, token: u64) -> bool {
         match *self {
@@ -169,6 +187,10 @@ impl PanelLoad {
         let PanelLoad::Parked { phase, .. } = *self else { return false };
         *self = PanelLoad::Shown { finished: phase != Park::Loading };
         true
+    }
+
+    pub(crate) fn is_failed(&self) -> bool {
+        matches!(*self, PanelLoad::Failed { .. })
     }
 
     /// Whether the webview is parked out of sight for a fill.
@@ -208,10 +230,11 @@ impl PanelLoad {
         *self = PanelLoad::Absent;
     }
 
-    /// The navigation a Finished event belongs to, if one is awaited.
+    /// The navigation a Finished event or the probe's answer belongs to: the one
+    /// awaited, or the one that failed.
     pub(crate) fn navigation(&self) -> Option<u64> {
         match *self {
-            PanelLoad::Loading { navigation } => navigation,
+            PanelLoad::Loading { navigation } | PanelLoad::Failed { navigation } => navigation,
             PanelLoad::Parked { token, phase: Park::Loading } => Some(token),
             _ => None,
         }

@@ -8,7 +8,7 @@ use moss_build::engine::app_host::PanelReveal;
 use tauri::Manager;
 
 use super::fill::step;
-use super::{next_navigation, opener, with_panel_load, BROWSER_PANEL_LABEL};
+use super::{next_navigation, opener, with_panel_load, Deadline, PanelLoad, BROWSER_PANEL_LABEL};
 
 /// How long a parked page waits for a fill to start.
 const PARK_DEADLINE: Duration = Duration::from_secs(30);
@@ -166,17 +166,38 @@ pub(super) fn begin_navigation(app: &tauri::AppHandle) {
     spawn_deadline(app.clone(), id, PARK_DEADLINE);
 }
 
+impl super::PanelRecord {
+    /// The park deadline `token` passed. A page that never came fails even while
+    /// a fill runs: that fill has nothing to put the article in.
+    pub(super) fn on_park_deadline(&mut self, token: u64) -> Deadline {
+        let waits = matches!(self.load, PanelLoad::Parked { token: current, .. } | PanelLoad::Loading { navigation: Some(current) } if current == token);
+        if waits && !self.identity.has_commit() { return self.fail_missing(); }
+        if self.load.park_deadline(token) || self.load.reveal(token, false) { Deadline::Show } else { Deadline::Ignore }
+    }
+
+    /// Whether the fill that ended had no page, which ends the park.
+    pub(super) fn fill_missed(&mut self) -> bool {
+        !self.identity.has_commit() && self.load.fill_missed()
+    }
+}
+
 fn spawn_deadline(app: tauri::AppHandle, token: u64, wait: Duration) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(wait).await;
-        let guarded = with_panel_load(|s| s.is_guarded());
-        if with_panel_load(|s| s.park_deadline(token)) {
-            if guarded {
-                release(&app, "deadline");
-            } else {
-                reveal(&app, "deadline");
+        let on_main = app.clone();
+        // Pages commit on the main thread: decided here, none can come between the decision and the message.
+        let _ = app.run_on_main_thread(move || {
+            let (guarded, outcome) = {
+                let mut record = super::PANEL.lock().unwrap_or_else(|e| e.into_inner());
+                (record.load.is_guarded(), record.on_park_deadline(token))
+            };
+            match outcome {
+                Deadline::Ignore => {}
+                Deadline::Retry { requested } => super::report_not_loaded(&on_main, requested),
+                Deadline::Show if guarded => release(&on_main, "deadline"),
+                Deadline::Show => reveal(&on_main, "deadline"),
             }
-        }
+        });
     });
 }
 
@@ -285,6 +306,9 @@ pub(super) fn fill_started(app: &tauri::AppHandle) {
 /// `refused`: the editor took no paste, so the page shows with its guard on until
 /// the next fill ends; a page already so kept is released instead.
 pub(super) fn fill_ended(app: &tauri::AppHandle, more: bool, refused: bool) {
+    if super::PANEL.lock().unwrap_or_else(|e| e.into_inner()).fill_missed() {
+        return;
+    }
     let guarded = with_panel_load(|s| s.is_guarded());
     if refused && !guarded {
         let token = next_navigation();

@@ -519,7 +519,9 @@ async fn sign_in_account(app: tauri::AppHandle, state: State<'_, AppState>, plug
     let plugin = installed(&manager, &plugin_id).map_err(because(NotInstalled))?;
 
     // Concurrent calls share one `login` run (the singleflight key is
-    // `<plugin>::login`), so two clicks open one sign-in panel.
+    // `<plugin>::login`), so two clicks open one sign-in panel. A run whose
+    // page failed to load opens nothing more, so the press loads it again.
+    super::runtime::browser::retry_failed_page(&app, &plugin.manifest.name).map_err(because(Setup))?;
     Ok(manager.sign_in_asking(&plugin, &context_json, asked).await?.outcome)
 }
 

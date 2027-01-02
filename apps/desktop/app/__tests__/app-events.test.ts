@@ -935,6 +935,15 @@ describe("MossApp event listeners", () => {
     expect(document.querySelector(".moss-login-failure-overlay__message")?.textContent).toBe("Can't reach blog.example.test.");
   });
 
+  test("a channel page that comes after its failure replaces the message", () => {
+    fireMossEvent({ kind: "ActionPanelOpened", payload: { width: 400, title: "Substack", shows_plugin_titlebar: true, hides_edit: true, is_below_titlebar: true, login: null } });
+    fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "not_loaded", host: "" } });
+    expect(document.querySelector(".moss-login-failure-overlay__message")?.textContent).toBe("The page didn't load.");
+
+    fireMossEvent({ kind: "ActionPanelLoaded" });
+    expect(document.querySelector(".moss-login-failure-overlay__message")).toBeNull();
+  });
+
   test("ActionPanelOpened for a PLUGIN (non-Editor title) does NOT restore the editor currentView", () => {
     const mgr = app.getActionPanelManager();
     // Ensure the editor isn't current, then a plugin opens.

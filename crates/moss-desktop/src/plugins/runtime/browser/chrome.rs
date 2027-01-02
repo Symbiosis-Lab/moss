@@ -6,7 +6,6 @@ pub(super) struct Identity {
     revision: u64,
     active: bool,
     pub(super) requested: bool,
-    pub(super) revealed: Option<u64>,
     committed: Option<String>,
     /// Written only by `PanelRecord::hand_to`, so no change of opener skips ending its copy.
     plugin: Option<String>,
@@ -14,7 +13,7 @@ pub(super) struct Identity {
 
 impl Identity {
     pub const fn new() -> Self {
-        Self { instance: 0, revision: 0, active: false, requested: false, revealed: None, committed: None, plugin: None }
+        Self { instance: 0, revision: 0, active: false, requested: false, committed: None, plugin: None }
     }
 
     /// The page now in the panel: a new panel changes the instance, a page
@@ -26,7 +25,6 @@ impl Identity {
     pub fn reset(&mut self, active: bool) {
         self.active = active;
         self.requested = false;
-        self.revealed = None;
         self.revision += 1;
         self.committed = None;
         self.plugin = None;
@@ -263,6 +261,15 @@ impl super::PanelRecord {
         self.filled = None;
         self.identity.plugin = next;
         Leaving { opener, by: by.map(String::from) }
+    }
+
+    /// Open `url` over the page in the panel. A change of fragment alone keeps the
+    /// document and commits nothing, so the page that is there stays committed.
+    pub(super) fn open_in_place(&mut self, url: String, title: Option<String>, login: Option<super::LoginKind>) {
+        let instance = self.identity.instance;
+        let same_document = url.contains('#') && self.identity.is_current(instance, &url);
+        self.open(Some(url.clone()), title, login);
+        if same_document { self.identity.commit(instance, &url); }
     }
 
     /// Close `opener`'s page as its own change, unless another page is up by now.

@@ -165,7 +165,7 @@ fn ghost_deadline_never_reveals_a_missing_document() {
         record.load.begin_navigation(10);
         record.identity.requested = requested;
         assert_eq!(record.on_deadline(7, 10), Deadline::Retry { requested });
-        assert_eq!(record.load, PanelLoad::Failed);
+        assert!(record.load.is_failed());
         assert_eq!(record.on_deadline(7, 10), Deadline::Ignore);
     }
 }
@@ -207,15 +207,141 @@ fn same_address_retry_and_close_supersede_old_login_results() {
     assert_eq!(record.on_deadline(instance, 2), Deadline::Ignore);
 }
 
+/// The probe starts before the deadline and can answer after it: its reason
+/// replaces the general message, until Retry makes that answer an old one.
 #[test]
-fn a_matters_probe_can_finish_after_the_deadline_reveals_its_page() {
+fn a_probe_that_outlasts_the_deadline_still_says_why() {
+    for (login, url) in [(LoginKind::Matters, "https://matters.town/login"), (LoginKind::Ghost, "https://writer.example/ghost/")] {
+        let mut record = shown_for("test", 7);
+        record.open(Some(url.into()), None, Some(login));
+        record.load.begin_navigation(1);
+        let probe = record.pending_login().unwrap();
+        assert_eq!(record.on_deadline(7, 1), Deadline::Retry { requested: false });
+        assert!(record.fail_pending(probe), "the same navigation is still the failed one");
+        assert!(record.load.is_failed());
+
+        record.load.begin_navigation(2);
+        assert!(!record.fail_pending(probe), "an answer about the attempt before");
+        assert_eq!(record.load, PanelLoad::Loading { navigation: Some(2) });
+    }
+}
+
+#[test]
+fn a_deadline_after_the_probes_answer_leaves_its_reason_up() {
     let mut record = shown_for("test", 7);
     record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
     record.load.begin_navigation(1);
     let probe = record.pending_login().unwrap();
-    assert_eq!(record.on_deadline(7, 1), Deadline::Show);
     assert!(record.fail_pending(probe));
-    assert_eq!(record.load, PanelLoad::Failed);
+    assert_eq!(record.on_deadline(7, 1), Deadline::Ignore);
+}
+
+#[test]
+fn a_slow_matters_page_and_a_late_probe_answer_end_on_the_page_in_either_order() {
+    let url = "https://matters.town/login";
+    for answer_first in [true, false] {
+        let mut record = shown_for("test", 7);
+        record.open(Some(url.into()), None, Some(LoginKind::Matters));
+        record.load.begin_navigation(1);
+        let probe = record.pending_login().unwrap();
+        record.on_deadline(7, 1);
+        if answer_first { assert!(record.fail_pending(probe)); }
+        assert!(!record.refuses_late_page());
+        assert!(record.identity.commit(7, url));
+        assert!(record.load.arrive_late());
+        if !answer_first { assert!(!record.fail_pending(probe), "the page is there"); }
+        assert!(record.load.is_shown());
+    }
+}
+
+/// A channel's first connection is refused, times out or is offline: the
+/// webview reports nothing, so all three reach the deadline with no page.
+#[test]
+fn a_channel_page_that_never_comes_fails_and_can_be_loaded_again() {
+    let mut record = shown_for("substack", 7);
+    record.load.begin_navigation(1);
+    record.identity.requested = true;
+    assert_eq!(record.on_deadline(7, 1), Deadline::Retry { requested: true });
+    assert!(record.load.is_failed());
+    assert!(!record.load.is_shown(), "Reload would reload a webview that has no page");
+    assert!(record.failed_for("substack"), "Sign in loads it again");
+    assert!(!record.failed_for("linkedin"));
+
+    record.load.begin_navigation(2);
+    assert!(!record.failed_for("substack"), "a load under way is left alone");
+    assert!(record.identity.commit(7, "https://example.social/editor"));
+    assert!(record.load.reveal(2, true));
+}
+
+#[test]
+fn a_page_that_comes_after_the_failure_replaces_it_unless_it_is_ghosts_sign_in() {
+    let mut record = shown_for("substack", 7);
+    record.load.begin_navigation(1);
+    record.on_deadline(7, 1);
+    assert!(!record.refuses_late_page());
+    assert!(record.load.arrive_late());
+    assert!(record.load.is_shown());
+    assert!(!record.load.arrive_late(), "a page already up is not shown twice");
+
+    record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
+    record.load.begin_navigation(2);
+    record.on_deadline(7, 2);
+    assert!(record.refuses_late_page());
+}
+
+#[test]
+fn a_draft_whose_page_never_comes_fails_though_a_fill_ran() {
+    for fill_ends_first in [true, false] {
+        let mut record = shown_for("substack", 7);
+        record.load.begin_parked_navigation(1);
+        record.load.fill_started();
+        if fill_ends_first { assert!(record.fill_missed()); }
+        assert!(!record.load.is_shown(), "nothing to show yet");
+        assert_eq!(record.on_park_deadline(1), Deadline::Retry { requested: false });
+        assert!(record.load.is_failed());
+        assert!(!record.fill_missed());
+        assert!(!record.load.fill_ended(None), "the fill's end does not show it");
+        assert_eq!(record.on_park_deadline(1), Deadline::Ignore);
+    }
+}
+
+#[test]
+fn a_draft_whose_page_comes_during_or_after_a_fill_is_shown() {
+    let url = "https://example.social/editor";
+    let mut during = shown_for("substack", 7);
+    during.load.begin_parked_navigation(1);
+    during.load.fill_started();
+    assert!(during.identity.commit(7, url));
+    assert_eq!(during.on_park_deadline(1), Deadline::Ignore, "the fill ends by its own deadline");
+    assert!(!during.fill_missed());
+    assert!(during.load.fill_ended(None));
+
+    let mut after = shown_for("substack", 7);
+    after.load.begin_parked_navigation(1);
+    after.load.fill_started();
+    assert!(after.fill_missed());
+    assert!(after.identity.commit(7, url));
+    let mut unfinished = PanelRecord { load: after.load, ..shown_for("substack", 7) };
+    assert!(after.load.reveal(1, true), "no fill is left to wait for");
+    assert_eq!(after.on_park_deadline(1), Deadline::Ignore);
+    assert!(unfinished.identity.commit(7, url));
+    assert_eq!(unfinished.on_park_deadline(1), Deadline::Show, "a page still loading is shown as it is");
+}
+
+/// A change of fragment alone commits nothing: no message may cover that page.
+#[test]
+fn a_page_opened_at_another_place_in_itself_is_not_a_missing_page() {
+    let mut record = shown_for("substack", 7);
+    assert!(record.identity.commit(7, "https://example.social/editor#a"));
+    record.open_in_place("https://example.social/editor#b".into(), None, None);
+    record.load.begin_navigation(1);
+    assert_eq!(record.on_deadline(7, 1), Deadline::Show);
+
+    for next in ["https://example.social/editor", "https://example.social/other#b"] {
+        record.open_in_place(next.into(), None, None);
+        record.load.begin_navigation(2);
+        assert_eq!(record.on_deadline(7, 2), Deadline::Retry { requested: false }, "{next} is loaded anew");
+    }
 }
 
 #[test]

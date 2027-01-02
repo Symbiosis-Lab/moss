@@ -94,7 +94,7 @@ fn failed_hides_a_loading_panel() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
     assert!(s.fail());
-    assert_eq!(s, PanelLoad::Failed);
+    assert_eq!(s, PanelLoad::Failed { navigation: Some(1) });
 }
 
 #[test]
@@ -106,9 +106,9 @@ fn failed_with_no_panel_changes_nothing() {
 
 #[test]
 fn finished_while_failed_does_not_show() {
-    let mut s = PanelLoad::Failed;
+    let mut s = PanelLoad::Failed { navigation: Some(1) };
     assert!(!s.reveal(1, true));
-    assert_eq!(s, PanelLoad::Failed);
+    assert!(s.is_failed());
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn deadline_while_failed_does_not_show() {
     s.begin_navigation(1);
     s.fail();
     assert!(!s.reveal(1, false));
-    assert_eq!(s, PanelLoad::Failed);
+    assert!(s.is_failed());
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn closed_returns_to_absent_from_any_state() {
         PanelLoad::Loading { navigation: Some(3) },
         PanelLoad::Shown { finished: true },
         PanelLoad::Shown { finished: false },
-        PanelLoad::Failed,
+        PanelLoad::Failed { navigation: Some(3) },
     ] {
         s.closed();
         assert_eq!(s, PanelLoad::Absent);
@@ -159,7 +159,7 @@ fn deadline_then_failed_fails_the_page() {
     s.begin_navigation(1);
     assert!(s.reveal(1, false));
     assert!(s.fail());
-    assert_eq!(s, PanelLoad::Failed);
+    assert!(s.is_failed());
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn a_sign_in_reveals_at_once() {
 
 #[test]
 fn fill_steps_leave_a_panel_that_is_not_parked_alone() {
-    for start in [PanelLoad::Absent, PanelLoad::Shown { finished: true }, PanelLoad::Held, PanelLoad::Failed, PanelLoad::Loading { navigation: Some(1) }] {
+    for start in [PanelLoad::Absent, PanelLoad::Shown { finished: true }, PanelLoad::Held, PanelLoad::Failed { navigation: Some(1) }, PanelLoad::Loading { navigation: Some(1) }] {
         let mut s = start;
         s.fill_started();
         assert!(!s.fill_ended(None));
@@ -302,7 +302,7 @@ fn fill_steps_leave_a_panel_that_is_not_parked_alone() {
 fn a_parked_page_that_fails_is_hidden_under_the_failure_view() {
     let mut s = parked_after_load();
     assert!(s.fail());
-    assert_eq!(s, PanelLoad::Failed);
+    assert!(s.is_failed());
     let mut loading = PanelLoad::Absent;
     loading.begin_parked_navigation(2);
     assert!(loading.fail());
