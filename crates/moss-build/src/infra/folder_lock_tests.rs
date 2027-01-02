@@ -201,6 +201,7 @@ fn a_waiter_outlasts_any_number_of_replaced_lock_files() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path().to_path_buf();
         let path = lock_path_named(&folder, "moderation").unwrap();
+        let fresh = path.with_extension("next");
         let open = |path: &Path| open_lock_file(path).unwrap();
 
         let mut held = open(&path);
@@ -209,19 +210,20 @@ fn a_waiter_outlasts_any_number_of_replaced_lock_files() {
         let waiter = std::thread::spawn(move || acquire_named_noting_wait(&folder, "moderation", || waiting_tx.send(()).unwrap()));
         waiting_rx.recv().unwrap();
         for _ in 0..40 {
-            // Another holder takes a fresh file before the old one is released,
-            // so the waiter wakes on a file that is no longer the lock.
+            // Another holder's file takes the path before the old one is released,
+            // so the waiter wakes on a file that is no longer the lock. It is locked
+            // before the rename: a late waiter may take any free file at the path.
             std::thread::sleep(std::time::Duration::from_millis(20));
-            std::fs::remove_file(&path).unwrap();
-            let next = open(&path);
+            let next = open(&fresh);
             next.try_lock().unwrap();
+            std::fs::rename(&fresh, &path).unwrap();
             drop(std::mem::replace(&mut held, next));
         }
         std::fs::remove_file(&path).unwrap();
         drop(held);
 
-        let acquired = waiter.join().unwrap();
-        assert!(acquired.is_ok(), "the waiter gave up: {acquired:?}");
+        let acquired = waiter.join().unwrap().expect("the waiter gave up");
+        assert!(still_named(&acquired.file, &path), "the waiter came away holding a replaced file");
     });
 }
 
